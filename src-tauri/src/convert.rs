@@ -6,13 +6,10 @@ use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
-use crate::dng;
+use crate::tiff;
 
 /// Subfolder the converted raw files and their sidecars move to.
-pub const ORIGINALS: &str = "Originals";
-const RAW_EXT: &[&str] = &[
-    "nef", "nrw", "cr2", "cr3", "crw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq",
-];
+const ORIGINALS: &str = "Originals";
 /// Files per DNG Converter run: progress moves after each run. With -mp a run converts its files in parallel.
 /// Measured on 8 local NEFs (8-core PC): 6 per run without -mp 12.5 s, 8 per run with -mp 7.4 s, two -mp runs of 4
 /// at once 6.6 s. ponytail: run two batches at once (threads + shared progress) if the last ~10% matters.
@@ -21,10 +18,6 @@ const BATCH: usize = 8;
 pub fn converter() -> Option<PathBuf> {
     let exe = PathBuf::from(std::env::var_os("ProgramFiles")?).join(r"Adobe\Adobe DNG Converter\Adobe DNG Converter.exe");
     exe.is_file().then_some(exe)
-}
-
-pub fn is_raw(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| RAW_EXT.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -82,7 +75,7 @@ pub fn run(exe: &Path, files: &[PathBuf], report: impl Fn(&Progress)) {
 fn finish(raw: &Path) -> Result<bool, String> {
     // DNG Converter exits 0 even when it fails, so the DNG itself is the only proof.
     let dng = raw.with_extension("dng");
-    if !dng::info(&dng, false).is_ok_and(|i| !i.previews.is_empty()) {
+    if !tiff::info(&dng, false).is_ok_and(|i| !i.previews.is_empty()) {
         return Err("DNG Converter made no DNG with a preview".into());
     }
     let dir = raw.parent().ok_or("no folder")?.join(ORIGINALS);
@@ -137,7 +130,7 @@ mod tests {
         run(&exe, &copies, |p| *last.lock().unwrap() = p.clone());
         let p = last.into_inner().unwrap();
         let first = &copies[0];
-        let i = dng::info(&first.with_extension("dng"), true).unwrap();
+        let i = tiff::info(&first.with_extension("dng"), true).unwrap();
         let moved = ["20260420_0139.NEF", "20260420_0139.xmp", "20260420_0139.acr"].map(|n| dir.join(ORIGINALS).join(n));
         let result = (p.finished, p.done, p.failed.len(), moved.iter().all(|m| m.is_file()), first.exists(), copies[1].exists());
         fs::remove_dir_all(&dir).unwrap();
@@ -145,11 +138,5 @@ mod tests {
         assert_eq!(p.ai, [first.with_extension("dng").to_string_lossy()], "the photo with AI edits is listed");
         assert!(i.previews.last().is_some_and(|p| p.width.max(p.height) > 2048), "no full-size preview");
         assert_eq!(i.label.as_deref(), Some("Approved"), "sidecar label carried into the DNG");
-    }
-
-    #[test]
-    fn raw_extensions_ignore_case() {
-        assert!(is_raw(Path::new(r"C:\a\b.NEF")) && is_raw(Path::new("x.cr3")));
-        assert!(!is_raw(Path::new("x.dng")) && !is_raw(Path::new("x.jpg")) && !is_raw(Path::new("nef")));
     }
 }

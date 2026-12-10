@@ -5,7 +5,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-pub const FILE: &str = ".index-stacks.json";
+use crate::win;
+
+const FILE: &str = ".index-stacks.json";
 /// The name before the app was called Index: still read, and removed on the next save.
 const OLD_FILE: &str = ".photo-browser-stacks.json";
 
@@ -46,12 +48,10 @@ pub fn save(folder: &Path, stacks: &[Vec<String>]) -> Result<(), String> {
         };
     }
     let text = serde_json::to_string_pretty(&Saved { version: 1, stacks }).map_err(|e| e.to_string())?;
-    let tmp = folder.join(format!("{FILE}.tmp"));
-    fs::write(&tmp, text).map_err(io)?;
     // Windows refuses to replace a hidden file, so it's unhidden first and hidden again after.
-    set_hidden(&path, false);
-    fs::rename(&tmp, &path).map_err(io)?;
-    set_hidden(&path, true);
+    win::set_hidden(&path, false);
+    crate::fs::write_atomic(&path, text.as_bytes()).map_err(io)?;
+    win::set_hidden(&path, true);
     let _ = fs::remove_file(&old);
     Ok(())
 }
@@ -68,14 +68,6 @@ pub fn remap(folder: &Path, pairs: &[(String, String)]) -> Result<(), String> {
         }
     }
     save(folder, &stacks)
-}
-
-fn set_hidden(path: &Path, hidden: bool) {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, SetFileAttributesW};
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let attr = if hidden { FILE_ATTRIBUTE_HIDDEN } else { FILE_ATTRIBUTE_NORMAL };
-    unsafe { SetFileAttributesW(wide.as_ptr(), attr) };
 }
 
 #[cfg(test)]

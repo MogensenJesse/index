@@ -1,0 +1,56 @@
+//! Windows shell calls: open files in their app, show one in Explorer, hide a file.
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+
+use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, SetFileAttributesW};
+use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+
+use crate::fs;
+
+/// A NUL-terminated UTF-16 string, as Win32 calls take them.
+pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
+    s.as_ref().encode_wide().chain([0]).collect()
+}
+
+/// ShellExecute's "open" on a program or file; false when Windows can't.
+fn shell_open(file: impl AsRef<OsStr>, params: Option<&str>) -> bool {
+    let (file, params) = (wide(file), params.map(wide));
+    let p = params.as_ref().map_or(std::ptr::null(), |p| p.as_ptr());
+    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), file.as_ptr(), p, std::ptr::null(), SW_SHOWNORMAL) };
+    r as isize > 32 // ShellExecute returns a value above 32 on success
+}
+
+/// Opens files the way a double-click should: photos in Camera Raw via Photoshop (found through its App Paths
+/// entry, so any version), anything else in its default app. Only existing files; never a command or URL.
+pub fn open(paths: &[String]) -> Result<(), String> {
+    let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
+    let (photos, others): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|p| fs::opens_in_camera_raw(p));
+    if !photos.is_empty() {
+        let params = photos.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" ");
+        if !shell_open("Photoshop.exe", Some(&params)) {
+            return Err("Photoshop wasn't found. Camera Raw opens through Photoshop; install it, then try again.".into());
+        }
+    }
+    for p in others {
+        if !shell_open(p, None) {
+            return Err(format!("Windows has no app to open {}", p.display()));
+        }
+    }
+    Ok(())
+}
+
+/// Shows a file or folder selected in Explorer, or (inside) opens a folder in Explorer. Only existing paths.
+pub fn reveal(path: &Path, inside: bool) -> Result<(), String> {
+    if !path.exists() || (inside && !path.is_dir()) {
+        return Err(format!("{} isn't there anymore", path.display()));
+    }
+    let params = if inside { format!("\"{}\"", path.display()) } else { format!("/select,\"{}\"", path.display()) };
+    if shell_open("explorer.exe", Some(&params)) { Ok(()) } else { Err("Explorer didn't start".into()) }
+}
+
+/// Hides or unhides a file, as Explorer's Hidden checkbox does.
+pub fn set_hidden(path: &Path, hidden: bool) {
+    let attr = if hidden { FILE_ATTRIBUTE_HIDDEN } else { FILE_ATTRIBUTE_NORMAL };
+    unsafe { SetFileAttributesW(wide(path).as_ptr(), attr) };
+}

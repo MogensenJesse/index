@@ -9,7 +9,7 @@ use std::sync::{Condvar, Mutex};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::fs::online_only;
+use crate::fs::{is_local, online_only};
 
 /// Downloads at once. Measured through QSync's relay (away from home): 1 at a time 0.27 MB/s, 4 at once 0.44,
 /// 8 at once 0.50, but then each photo took 20 s instead of 4. Three keeps most of the gain and photos still
@@ -54,10 +54,10 @@ impl Queue {
 }
 
 #[derive(Clone, Serialize)]
-pub struct Event {
-    pub path: String,
+struct Event {
+    path: String,
     /// "downloading", then "done" or "failed".
-    pub state: &'static str,
+    state: &'static str,
 }
 
 /// Runs for the app's lifetime on its own thread (`PARALLEL` of them), taking files from the managed `Queue`.
@@ -66,10 +66,10 @@ pub fn worker(app: AppHandle) {
     loop {
         let path = queue.next();
         let event = |state| Event { path: path.to_string_lossy().into_owned(), state };
-        // Not downloaded meanwhile (by Bridge, QSync or Explorer), nor gone: those are simply done.
+        // Not downloaded meanwhile (by QSync or Explorer), nor gone: those are simply done.
         if std::fs::metadata(&path).is_ok_and(|m| online_only(&m)) {
             let _ = app.emit("download", event("downloading"));
-            let ok = fetch(&path).is_ok() && std::fs::metadata(&path).is_ok_and(|m| !online_only(&m));
+            let ok = fetch(&path).is_ok() && is_local(&path);
             let _ = app.emit("download", event(if ok { "done" } else { "failed" }));
         } else {
             let _ = app.emit("download", event("done"));

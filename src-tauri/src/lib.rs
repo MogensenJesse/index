@@ -1,13 +1,17 @@
 mod convert;
-mod dng;
+mod dates;
 mod download;
 mod fs;
+mod jpeg;
 mod preview;
 mod rename;
 mod stacks;
 mod style;
+mod tiff;
+mod win;
 mod xmp;
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +31,13 @@ struct AppState {
     converting: AtomicBool,
     /// Develop settings copied with Ctrl+Alt+C, waiting to be pasted.
     clip: Mutex<Vec<xmp::Prop>>,
+    /// The app's settings folder (the last folder shown is remembered there).
+    config: PathBuf,
+}
+
+/// A file whose bytes aren't what its type promises.
+pub(crate) fn bad(msg: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
 
 /// Runs `f` on each existing file; returns "name: reason" for each that failed.
@@ -65,13 +76,7 @@ async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(S
     if settings.is_empty() {
         return Err("this photo has no Camera Raw settings to copy".into());
     }
-    let mut groups: Vec<(String, usize)> = Vec::new();
-    for p in &settings {
-        match groups.iter_mut().find(|(g, _)| g == xmp::group(p.name())) {
-            Some((_, n)) => *n += 1,
-            None => groups.push((xmp::group(p.name()).to_string(), 1)),
-        }
-    }
+    let groups = xmp::groups(&settings);
     *state.clip.lock().unwrap() = settings;
     Ok(groups)
 }
@@ -117,33 +122,23 @@ async fn subfolders(path: String) -> Result<Vec<fs::Folder>, String> {
     fs::subfolders(Path::new(&path)).map_err(|e| e.to_string())
 }
 
+/// The folder's files; a newly opened folder is also remembered for the next start.
 #[tauri::command]
-async fn list_files(path: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Vec<fs::FileEntry>, String> {
-    let files = fs::list(Path::new(&path), &state.meta).map_err(|e| e.to_string())?;
+async fn list_files(path: String, state: State<'_, AppState>) -> Result<Vec<fs::FileEntry>, String> {
+    let path = PathBuf::from(path);
+    let files = fs::list(&path, &state.meta).map_err(|e| e.to_string())?;
     let mut watched = state.watched.lock().unwrap();
-    if *watched != Path::new(&path)
-        && let Some(file) = last_folder_file(&app)
-    {
-        let _ = std::fs::create_dir_all(file.parent().unwrap()).and_then(|_| std::fs::write(file, &path));
+    if *watched != path {
+        fs::remember_folder(&state.config, &path);
+        *watched = path;
     }
-    *watched = PathBuf::from(&path);
     Ok(files)
 }
 
-/// Where the folder on screen is remembered: a file, so the installed app and the dev build start in the same place.
-fn last_folder_file(app: &tauri::AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("last-folder.txt"))
-}
-
-/// The folder to start in: the last one opened (`saved`: what an older version remembered) while it still exists,
-/// else the user's Pictures folder.
+/// The folder to start in: the last one shown while it still exists, else the user's Pictures folder.
 #[tauri::command]
-fn start_folder(saved: Option<String>, app: tauri::AppHandle) -> Option<String> {
-    let last = last_folder_file(&app).and_then(|f| std::fs::read_to_string(f).ok());
-    last.into_iter()
-        .chain(saved)
-        .find(|p| Path::new(p).is_dir())
-        .or_else(|| app.path().picture_dir().ok().map(|p| p.to_string_lossy().into_owned()))
+fn start_folder(app: tauri::AppHandle, state: State<'_, AppState>) -> Option<PathBuf> {
+    fs::start_folder(&state.config, app.path().picture_dir().ok())
 }
 
 /// Converts raw files of one folder to DNG in the background, with `convert-progress` events; the originals move to
@@ -151,7 +146,7 @@ fn start_folder(saved: Option<String>, app: tauri::AppHandle) -> Option<String> 
 #[tauri::command]
 async fn convert_to_dng(paths: Vec<String>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let exe = convert::converter().ok_or("Adobe DNG Converter wasn't found. Install it (free, from adobe.com), then try again.")?;
-    let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| convert::is_raw(p) && p.is_file()).collect();
+    let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| fs::is_raw(p) && p.is_file()).collect();
     if files.iter().any(|f| f.parent() != files[0].parent()) {
         return Err("Pick raw files from one folder.".into());
     }
@@ -168,33 +163,10 @@ async fn convert_to_dng(paths: Vec<String>, app: tauri::AppHandle, state: State<
     Ok(())
 }
 
-/// Opens files the way a double-click should: photos in Camera Raw via Photoshop (found through its App Paths
-/// entry, so any version), anything else in its default app. Only existing files; never a command or URL.
+/// Photos in Camera Raw via Photoshop, anything else in its default app (see win.rs).
 #[tauri::command]
 async fn open_files(paths: Vec<String>) -> Result<(), String> {
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
-    let (photos, others): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|p| fs::opens_in_camera_raw(p));
-    let run = |file: &str, params: Option<String>| {
-        let (file, params) = (wide(file), params.as_deref().map(wide));
-        let p = params.as_ref().map_or(std::ptr::null(), |p| p.as_ptr());
-        // Returns a value above 32 on success.
-        let r = unsafe { ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), file.as_ptr(), p, std::ptr::null(), SW_SHOWNORMAL) };
-        r as isize > 32
-    };
-    if !photos.is_empty() {
-        let params = photos.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" ");
-        if !run("Photoshop.exe", Some(params)) {
-            return Err("Photoshop wasn't found. Camera Raw opens through Photoshop; install it, then try again.".into());
-        }
-    }
-    for p in others {
-        if !run(&p.to_string_lossy(), None) {
-            return Err(format!("Windows has no app to open {}", p.display()));
-        }
-    }
-    Ok(())
+    win::open(&paths)
 }
 
 /// How many photos Apply My Style has learned from; None when the tool isn't installed.
@@ -215,20 +187,10 @@ async fn ai_mask_photos(paths: Vec<String>) -> Vec<String> {
     style::ai_masks(&paths)
 }
 
-/// Shows a file or folder selected in Explorer, or (inside) opens a folder in Explorer. Only existing paths.
+/// Shows a file or folder selected in Explorer, or (inside) opens a folder in Explorer.
 #[tauri::command]
 async fn reveal(path: String, inside: bool) -> Result<(), String> {
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    let p = PathBuf::from(&path);
-    if !p.exists() || (inside && !p.is_dir()) {
-        return Err(format!("{path} isn't there anymore"));
-    }
-    let params = if inside { format!("\"{}\"", p.display()) } else { format!("/select,\"{}\"", p.display()) };
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let r = unsafe {
-        ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), wide("explorer.exe").as_ptr(), wide(&params).as_ptr(), std::ptr::null(), SW_SHOWNORMAL)
-    };
-    if r as isize > 32 { Ok(()) } else { Err("Explorer didn't start".into()) }
+    win::reveal(Path::new(&path), inside)
 }
 
 /// Downloads these online-only files in the background, in this order, instead of whatever was still waiting.
@@ -286,12 +248,14 @@ pub fn run() {
         .manage(download::Queue::default())
         .setup(|app| {
             let thumbs = app.path().app_cache_dir().map(|d| d.join("thumbs")).unwrap_or_else(|_| std::env::temp_dir().join("index-thumbs"));
+            let config = app.path().app_config_dir().unwrap_or_else(|_| std::env::temp_dir().join("index"));
             app.manage(AppState {
                 watched: Mutex::default(),
                 meta: fs::MetaCache::default(),
                 thumbs,
                 converting: AtomicBool::new(false),
                 clip: Mutex::default(),
+                config,
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || poll_changes(handle));

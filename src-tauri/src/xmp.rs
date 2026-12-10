@@ -1,9 +1,9 @@
-//! Reads and writes a photo's XMP the way Bridge and Camera Raw do, so ratings, labels and develop settings can be
-//! changed without Bridge: the `.xmp` sidecar for raw files, the XMP inside DNG, TIFF and JPEG files.
+//! Reads and writes a photo's XMP the way Camera Raw does, so ratings, labels and develop settings change without an
+//! Adobe app: the `.xmp` sidecar for raw files, the XMP inside DNG, TIFF and JPEG files.
 //! Writes never touch image data: sidecars and JPEGs are written to a temp file and renamed over; a DNG/TIFF gets the
 //! new packet appended and its XMP tag pointed at it, so a crash midway leaves the old XMP in place.
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -11,7 +11,8 @@ use std::sync::Mutex;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use crate::{convert, dng};
+use crate::fs::{is_raw, write_atomic};
+use crate::{bad, dates, jpeg, tiff};
 
 /// One read-modify-write at a time, so two quick changes to the same file can't interleave.
 pub(crate) static WRITE: Mutex<()> = Mutex::new(());
@@ -28,41 +29,35 @@ enum Store {
 }
 
 fn store(path: &Path) -> Result<Store, String> {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ext = crate::fs::ext(path);
     match ext.as_str() {
-        _ if convert::is_raw(path) => Ok(Store::Sidecar(path.with_extension("xmp"))),
+        _ if is_raw(path) => Ok(Store::Sidecar(path.with_extension("xmp"))),
         "dng" | "tif" | "tiff" => Ok(Store::Tiff),
         "jpg" | "jpeg" => Ok(Store::Jpeg),
-        _ => Err(format!("Index can't write into .{ext} files; use Camera Raw or Bridge for this one")),
+        _ => Err(format!("Index can't write into .{ext} files; use Camera Raw for this one")),
     }
 }
 
 /// The photo's XMP packet, if it has one.
 pub fn read(path: &Path) -> Result<Option<String>, String> {
-    let text = |b: Vec<u8>| String::from_utf8_lossy(&b).trim_end_matches('\0').to_string();
     Ok(match store(path)? {
         Store::Sidecar(side) => fs::read_to_string(&side).ok(),
-        Store::Tiff => match dng::xmp_location(path).map_err(|e| e.to_string())? {
-            Some(at) => Some(text(read_at(path, at.pos, at.len).map_err(|e| e.to_string())?)),
-            None => None,
-        },
+        Store::Tiff => tiff::xmp(path).map_err(|e| e.to_string())?,
         Store::Jpeg => {
-            // The XMP sits in the first segments; 256 KB covers it after an EXIF segment with a thumbnail.
-            let mut head = Vec::new();
-            File::open(path).and_then(|f| f.take(256 << 10).read_to_end(&mut head)).map_err(|e| e.to_string())?;
-            jpeg_xmp(&head).map(|r| text(head[r].to_vec()))
+            let head = jpeg::head(path).map_err(|e| e.to_string())?;
+            jpeg::app1(&head, JPEG_XMP).map(|r| String::from_utf8_lossy(&head[r]).trim_end_matches('\0').to_string())
         }
     })
 }
 
 /// Reads the photo's XMP (or an empty one), lets `change` rewrite it, and writes it back.
 pub fn update(path: &Path, change: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
-    let _one = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = WRITE.lock().unwrap();
     let old = read(path)?;
     let new = change(old.as_deref().unwrap_or(EMPTY))?;
     let io = |e: io::Error| e.to_string();
     match store(path)? {
-        Store::Sidecar(side) => replace(&side, new.as_bytes()).map_err(io),
+        Store::Sidecar(side) => write_atomic(&side, new.as_bytes()).map_err(io),
         Store::Tiff => {
             if old.is_none() {
                 return Err("this file has no XMP block to update".into());
@@ -71,26 +66,9 @@ pub fn update(path: &Path, change: impl FnOnce(&str) -> Result<String, String>) 
         }
         Store::Jpeg => {
             let bytes = fs::read(path).map_err(io)?;
-            replace(path, &with_jpeg_xmp(&bytes, &packet(&new))?).map_err(io)
+            write_atomic(path, &with_jpeg_xmp(&bytes, &packet(&new))?).map_err(io)
         }
     }
-}
-
-fn read_at(path: &Path, pos: u64, len: usize) -> io::Result<Vec<u8>> {
-    let mut f = File::open(path)?;
-    f.seek(SeekFrom::Start(pos))?;
-    let mut b = vec![0; len];
-    f.read_exact(&mut b)?;
-    Ok(b)
-}
-
-/// Written next to the target and renamed over it, so the target is never half-written.
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let tmp = path.with_file_name(format!(".{}.index-tmp", path.file_name().unwrap_or_default().to_string_lossy()));
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = fs::remove_file(&tmp);
-    })
 }
 
 /// Embedded XMP is wrapped in an xpacket with padding, so Adobe's tools can later grow it in place.
@@ -103,8 +81,7 @@ fn packet(xmp: &str) -> Vec<u8> {
 }
 
 fn append_tiff(path: &Path, packet: &[u8]) -> io::Result<()> {
-    let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
-    let at = dng::xmp_location(path)?.ok_or_else(|| bad("no XMP tag"))?;
+    let at = tiff::xmp_location(path)?.ok_or_else(|| bad("no XMP tag"))?;
     let mut f = OpenOptions::new().read(true).write(true).open(path)?;
     let mut end = f.seek(SeekFrom::End(0))?;
     if end % 2 == 1 {
@@ -122,38 +99,9 @@ fn append_tiff(path: &Path, packet: &[u8]) -> io::Result<()> {
     f.sync_data()
 }
 
-/// Byte range of the XMP packet inside a JPEG's APP1 segment.
-fn jpeg_xmp(b: &[u8]) -> Option<Range<usize>> {
-    jpeg_segments(b).into_iter().find_map(|(marker, r)| {
-        (marker == 0xE1 && b[r.clone()].starts_with(JPEG_XMP)).then(|| r.start + JPEG_XMP.len()..r.end)
-    })
-}
-
-/// (marker, payload range) of each segment before the image data.
-pub(crate) fn jpeg_segments(b: &[u8]) -> Vec<(u8, Range<usize>)> {
-    let mut out = Vec::new();
-    if !b.starts_with(&[0xFF, 0xD8]) {
-        return out;
-    }
-    let mut i = 2;
-    while i + 4 <= b.len() && b[i] == 0xFF {
-        let marker = b[i + 1];
-        if marker == 0xDA || marker == 0xD9 {
-            break; // start of scan / end of image
-        }
-        let len = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
-        if len < 2 || i + 2 + len > b.len() {
-            break;
-        }
-        out.push((marker, i + 4..i + 2 + len));
-        i += 2 + len;
-    }
-    out
-}
-
 /// The JPEG with its XMP segment replaced, or inserted after the leading APP0/APP1 segments.
 fn with_jpeg_xmp(b: &[u8], packet: &[u8]) -> Result<Vec<u8>, String> {
-    let segments = jpeg_segments(b);
+    let segments = jpeg::segments(b);
     if segments.is_empty() {
         return Err("not a JPEG file".into());
     }
@@ -350,16 +298,26 @@ pub fn edit(xmp: &str, drop: impl Fn(&str) -> bool, add: &[Prop], namespaces: &[
 /// Sets (Some) or removes (None) simple `xmp:` values such as Rating and Label, and stamps MetadataDate.
 pub fn set_values(xmp: &str, values: &[(&str, Option<String>)]) -> Result<String, String> {
     let mut add: Vec<Prop> = values.iter().filter_map(|(k, v)| v.as_ref().map(|v| Prop::Attr(k.to_string(), escape(v)))).collect();
-    add.push(Prop::Attr("xmp:MetadataDate".into(), now()));
+    add.push(Prop::Attr("xmp:MetadataDate".into(), dates::now_iso()));
     let names: Vec<&str> = values.iter().map(|(k, _)| *k).chain(["xmp:MetadataDate"]).collect();
     edit(xmp, |n| names.contains(&n), &add, &[NS_XMP])
 }
 
 /// Rating and label as Bridge reads them from XMP: no rating is 0, an empty label is none.
 pub fn rating_label(xmp: &str) -> (i64, Option<String>) {
-    let rating = dng::xmp_value(xmp, "xmp:Rating").and_then(|v| v.parse::<f64>().ok()).map_or(0, |r| r as i64);
-    let label = dng::xmp_value(xmp, "xmp:Label").filter(|l| !l.is_empty()).map(str::to_string);
+    let rating = value(xmp, "xmp:Rating").and_then(|v| v.parse::<f64>().ok()).map_or(0, |r| r as i64);
+    let label = value(xmp, "xmp:Label").filter(|l| !l.is_empty()).map(str::to_string);
     (rating, label)
+}
+
+/// `key="value"` or `<key>value</key>`: a quick look that needs no XML parse (the listing reads every photo's).
+fn value<'a>(xmp: &'a str, key: &str) -> Option<&'a str> {
+    if let Some(i) = xmp.find(&format!("{key}=\"")) {
+        return xmp[i + key.len() + 2..].split('"').next();
+    }
+    let open = format!("<{key}>");
+    let i = xmp.find(&open)?;
+    xmp[i + open.len()..].split('<').next()
 }
 
 /// Settings that belong to one photo and never travel: its raw file's name, whether they're baked in.
@@ -400,36 +358,27 @@ pub fn develop(xmp: &str) -> Result<Vec<Prop>, String> {
     props(xmp, |n| n.starts_with("crs:") && !OWN.contains(&n))
 }
 
+/// The groups these settings fall in, in order of first appearance, with how many settings each has.
+pub fn groups(settings: &[Prop]) -> Vec<(String, usize)> {
+    let mut groups: Vec<(String, usize)> = Vec::new();
+    for p in settings {
+        match groups.iter_mut().find(|(g, _)| g == group(p.name())) {
+            Some((_, n)) => *n += 1,
+            None => groups.push((group(p.name()).to_string(), 1)),
+        }
+    }
+    groups
+}
+
 /// Replaces the target's settings in `groups` with `settings`' (a group the source lacks resets to default), keeps
 /// everything else, and marks the photo as edited.
 pub fn paste(xmp: &str, settings: &[Prop], groups: &[String]) -> Result<String, String> {
     let chosen = |n: &str| n.starts_with("crs:") && !OWN.contains(&n) && groups.iter().any(|g| g == group(n));
     let mut add: Vec<Prop> = settings.iter().filter(|p| chosen(p.name())).cloned().collect();
     add.push(Prop::Attr("crs:HasSettings".into(), "True".into()));
-    add.push(Prop::Attr("xmp:MetadataDate".into(), now()));
+    add.push(Prop::Attr("xmp:MetadataDate".into(), dates::now_iso()));
     let edited = edit(xmp, |n| chosen(n) || n == "crs:HasSettings" || n == "xmp:MetadataDate", &add, &[NS_CRS, NS_XMP])?;
     Ok(edited)
-}
-
-/// Now as an XMP date, in UTC.
-fn now() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    iso(secs)
-}
-
-/// Unix seconds as `2026-12-10T13:05:09Z` (H. Hinnant's civil_from_days).
-fn iso(secs: i64) -> String {
-    let (days, rest) = (secs.div_euclid(86400), secs.rem_euclid(86400));
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest / 60 % 60, rest % 60)
 }
 
 #[cfg(test)]
@@ -459,9 +408,14 @@ mod tests {
 </x:xmpmeta>"#;
 
     #[test]
-    fn dates() {
-        assert_eq!(iso(1796824901), "2026-12-09T14:01:41Z");
-        assert_eq!(iso(0), "1970-01-01T00:00:00Z");
+    fn quick_values_and_rating_label() {
+        let xmp = r#"<rdf:Description xmp:Rating="3" xmp:Label="Select"><xmp:CreatorTool>x</xmp:CreatorTool>"#;
+        assert_eq!(value(xmp, "xmp:Rating"), Some("3"));
+        assert_eq!(value(xmp, "xmp:Label"), Some("Select"));
+        assert_eq!(value(xmp, "xmp:CreatorTool"), Some("x"));
+        assert_eq!(value(xmp, "xmp:Nope"), None);
+        assert_eq!(rating_label(xmp), (3, Some("Select".into())));
+        assert_eq!(rating_label(""), (0, None));
     }
 
     #[test]
@@ -479,6 +433,8 @@ mod tests {
         let source = develop(SIDECAR).unwrap();
         let names: Vec<_> = source.iter().map(Prop::name).collect();
         assert_eq!(names, ["crs:Exposure2012", "crs:CropTop", "crs:HasCrop", "crs:ToneCurvePV2012"]);
+        let counted = groups(&source);
+        assert_eq!((counted[0].clone(), counted.iter().map(|g| g.1).sum::<usize>()), (("Basic tone".to_string(), 1), 4));
         assert_eq!((group("crs:Exposure2012"), group("crs:CropTop"), group("crs:PostCropVignetteAmount")), ("Basic tone", "Crop", "Effects"));
         assert_eq!((group("crs:SaturationAdjustmentRed"), group("crs:Saturation"), group("crs:Whatever")), ("Color mixer", "Basic tone", OTHER));
 
@@ -497,9 +453,9 @@ mod tests {
         let jpeg = [&[0xFF, 0xD8, 0xFF, 0xE0, 0, 4, b'J', b'F'][..], &[0xFF, 0xDA, 0, 2, 1, 2, 3]].concat();
         let one = with_jpeg_xmp(&jpeg, b"<x/>").unwrap();
         assert_eq!(&one[one.len() - 7..], &[0xFF, 0xDA, 0, 2, 1, 2, 3], "image data untouched");
-        assert_eq!(&one[jpeg_xmp(&one).unwrap()], b"<x/>");
+        assert_eq!(&one[jpeg::app1(&one, JPEG_XMP).unwrap()], b"<x/>");
         let two = with_jpeg_xmp(&one, b"<longer/>").unwrap();
-        assert_eq!(&two[jpeg_xmp(&two).unwrap()], b"<longer/>");
+        assert_eq!(&two[jpeg::app1(&two, JPEG_XMP).unwrap()], b"<longer/>");
         assert_eq!(two.len(), one.len() + 5, "replaced, not added");
     }
 
@@ -516,7 +472,7 @@ mod tests {
         });
         let mut tried = 0;
         for src in [Some(raw.clone()), Some(raw.with_extension("xmp")), Some(dng), jpg].into_iter().flatten() {
-            if src.is_file() && !std::fs::metadata(&src).is_ok_and(|m| crate::fs::online_only(&m)) {
+            if src.is_file() && crate::fs::is_local(&src) {
                 fs::copy(&src, dir.join(src.file_name().unwrap())).unwrap();
             }
         }
@@ -532,10 +488,10 @@ mod tests {
             assert_eq!(rating_label(&xmp), (4, Some("Second".into())), "{}", copy.display());
             assert!(xmp.contains("crs:Exposure2012=\"+1.25\""), "{}", copy.display());
             if copy.extension().is_some_and(|x| x.eq_ignore_ascii_case("dng")) {
-                let i = dng::info(&copy, true).unwrap();
-                assert!(!i.previews.is_empty() && dng::jpeg(&copy, 256).is_ok(), "previews still decode");
-                assert_eq!((i.rating, i.label.as_deref()), (Some(4), Some("Second")));
-            } else if !convert::is_raw(&copy) {
+                let i = tiff::info(&copy, true).unwrap();
+                assert!(!i.previews.is_empty() && tiff::jpeg(&copy, 256).is_ok(), "previews still decode");
+                assert_eq!((i.rating, i.label.as_deref()), (4, Some("Second")));
+            } else if !is_raw(&copy) {
                 assert!(fs::metadata(&copy).unwrap().len() > before / 2, "image data kept");
             }
             tried += 1;

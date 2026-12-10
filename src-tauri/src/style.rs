@@ -41,7 +41,7 @@ pub fn run(cmd: &str, paths: &[String]) -> Result<String, String> {
     let result = (|| {
         let list = std::env::temp_dir().join(format!("index-style-{}.txt", std::process::id()));
         std::fs::write(&list, paths.join("\n")).map_err(|e| format!("couldn't write the photo list: {e}"))?;
-        let _one = matches!(cmd, "apply" | "clean").then(|| xmp::WRITE.lock().unwrap_or_else(|e| e.into_inner()));
+        let _one = matches!(cmd, "apply" | "clean").then(|| xmp::WRITE.lock().unwrap());
         let out = Command::new(python(&dir))
             .arg("style.py")
             .arg(cmd)
@@ -71,8 +71,7 @@ pub fn ai_masks(paths: &[String]) -> Vec<String> {
         .iter()
         .filter(|p| {
             let xmp = Path::new(p).with_extension("xmp");
-            std::fs::metadata(&xmp).is_ok_and(|m| !fs::online_only(&m))
-                && std::fs::read_to_string(&xmp).is_ok_and(|x| x.contains(AI_MASK))
+            fs::is_local(&xmp) && std::fs::read_to_string(&xmp).is_ok_and(|x| x.contains(AI_MASK))
         })
         .cloned()
         .collect()

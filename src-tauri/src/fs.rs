@@ -1,14 +1,16 @@
 //! The real filesystem: drives, folders and the files in a folder, with what each photo says about itself.
 use std::collections::HashMap;
 use std::fs;
+use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
-use crate::{convert, dng, xmp};
+use crate::dates::unix;
+use crate::{tiff, xmp};
 
 const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4; // FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
 /// Cloud placeholders (QSync, OneDrive, ...): the content lives elsewhere, and reading even one byte makes the sync
@@ -18,15 +20,59 @@ const ONLINE_ONLY: u32 = 0x40_0000 | 0x4_0000 | 0x1000;
 pub fn online_only(meta: &fs::Metadata) -> bool {
     meta.file_attributes() & ONLINE_ONLY != 0
 }
-const MEDIA_EXT: &[&str] = &[
-    "jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "tif", "tiff", "psd", "psb", "dng", "nef", "nrw",
-    "cr2", "cr3", "crw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq", "mp4", "mov",
-];
+
+/// The file is on this PC (exists and isn't an online-only placeholder), so reading it downloads nothing.
+pub fn is_local(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| !online_only(&m))
+}
+
+/// Raw formats Adobe DNG Converter turns into DNG.
+const RAW_EXT: &[&str] = &["nef", "nrw", "cr2", "cr3", "crw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq"];
+/// Photos and videos besides raw files; anything else shows as an icon and never downloads.
+const MEDIA_EXT: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "tif", "tiff", "psd", "psb", "dng", "mp4", "mov"];
+const VIDEO_EXT: &[&str] = &["mp4", "mov"];
 /// Sidecars belong to their photo and are never listed: Camera Raw's settings (.xmp) and AI data (.acr).
 const SIDECAR_EXT: &[&str] = &["xmp", "acr"];
 
-pub fn unix(t: SystemTime) -> u64 {
-    t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+/// The extension in lower case, "" when there is none.
+pub fn ext(path: &Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+pub fn is_raw(path: &Path) -> bool {
+    RAW_EXT.contains(&ext(path).as_str())
+}
+
+/// A file the double-click opens in Camera Raw via Photoshop, rather than in its default app.
+pub fn opens_in_camera_raw(path: &Path) -> bool {
+    let ext = ext(path);
+    (RAW_EXT.contains(&ext.as_str()) || MEDIA_EXT.contains(&ext.as_str())) && !VIDEO_EXT.contains(&ext.as_str())
+}
+
+/// Writes next to the target under a unique hidden name and renames it over, so the target is never half-written
+/// and two writers at once can't mix their bytes.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.{}-{}.index-tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+/// Where Index remembers the folder on screen between runs (a file, so the installed app and the dev build agree).
+fn last_folder_file(config: &Path) -> PathBuf {
+    config.join("last-folder.txt")
+}
+
+pub fn remember_folder(config: &Path, folder: &Path) {
+    let _ = fs::create_dir_all(config).and_then(|_| fs::write(last_folder_file(config), folder.as_os_str().as_encoded_bytes()));
+}
+
+/// The folder to start in: the last one opened while it still exists, else `fallback` (the user's Pictures).
+pub fn start_folder(config: &Path, fallback: Option<PathBuf>) -> Option<PathBuf> {
+    fs::read_to_string(last_folder_file(config)).ok().map(PathBuf::from).filter(|p| p.is_dir()).or(fallback)
 }
 
 /// Drive roots like `C:\`. GetLogicalDrives never touches the drives, so a disconnected network drive can't hang it.
@@ -104,12 +150,12 @@ pub struct Meta {
     pub width: Option<i64>,
     pub height: Option<i64>,
     #[serde(flatten)]
-    pub exif: dng::Exif,
+    pub exif: tiff::Exif,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { rating: 0, label: None, rotation: 1, width: None, height: None, exif: dng::Exif::default() }
+        Meta { rating: 0, label: None, rotation: 1, width: None, height: None, exif: tiff::Exif::default() }
     }
 }
 
@@ -146,7 +192,7 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
         let path = entry.path();
         let modified = meta.modified().map(unix).unwrap_or(0);
         let online = online_only(&meta);
-        let raw = convert::is_raw(&path);
+        let raw = RAW_EXT.contains(&ext);
         let stem = lower.rsplit_once('.').map_or(lower.as_str(), |(s, _)| s);
         // A sidecar on this PC counts even when its raw file is online-only.
         let sidecar = sidecars.get(stem).filter(|&&(_, off)| raw && !off).map(|&(t, _)| t);
@@ -163,7 +209,7 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
             bytes: meta.len(),
             modified,
             raw,
-            media: MEDIA_EXT.contains(&ext),
+            media: raw || MEDIA_EXT.contains(&ext),
             online,
             preview,
             meta: m,
@@ -178,18 +224,18 @@ fn read(path: &Path, ext: &str, raw: bool, online: bool, modified: u64, sidecar:
     let mut preview = None;
     if !online && (ext == "dng" || raw) {
         // A DNG keeps its XMP inside; a raw file's is the sidecar, read below.
-        if let Ok(i) = dng::info(path, ext == "dng") {
+        if let Ok(i) = tiff::info(path, ext == "dng") {
             // Pixel size only from a full-size preview; a medium one would understate it.
             let full = i.previews.last().filter(|p| p.width.max(p.height) > 2048);
             (m.width, m.height) = (full.map(|p| p.width as i64), full.map(|p| p.height as i64));
             m.rotation = i.orientation as i64;
-            (m.rating, m.label) = (i.rating.unwrap_or(0), i.label);
+            (m.rating, m.label) = (i.rating, i.label);
             let date = if ext == "dng" { i.rendered.unwrap_or(modified) } else { modified };
             preview = i.previews.last().map(|_| Render { date, full: full.is_some() });
             m.exif = i.exif;
         }
     } else if !online && matches!(ext, "jpg" | "jpeg") {
-        if let Ok((exif, orientation, size)) = dng::jpeg_file_info(path) {
+        if let Ok((exif, orientation, size)) = tiff::jpeg_file_info(path) {
             (m.exif, m.rotation) = (exif, orientation as i64);
             (m.width, m.height) = (size.map(|s| s.0 as i64), size.map(|s| s.1 as i64));
         }
@@ -220,12 +266,6 @@ pub fn signature(folder: &Path) -> u64 {
         let m = e.metadata().ok();
         sum.wrapping_add(seed.hash_one((e.file_name(), m.as_ref().map(|m| m.len()), m.and_then(|m| m.modified().ok()))))
     })
-}
-
-/// A file the double-click opens in Camera Raw via Photoshop, rather than in its default app.
-pub fn opens_in_camera_raw(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    MEDIA_EXT.contains(&ext.as_str()) && !matches!(ext.as_str(), "mp4" | "mov")
 }
 
 #[cfg(test)]
@@ -271,20 +311,50 @@ mod tests {
         shown.sort();
         assert_eq!(shown, [("photo.jpg", true), ("report.pdf", false)]);
         assert!(opens_in_camera_raw(Path::new("x.NEF")) && !opens_in_camera_raw(Path::new("x.mov")));
+        assert!(is_raw(Path::new(r"C:\a\b.NEF")) && is_raw(Path::new("x.cr3")));
+        assert!(!is_raw(Path::new("x.dng")) && !is_raw(Path::new("x.jpg")) && !is_raw(Path::new("nef")));
     }
 
-    /// A folder of QSync online-only DNGs must list without opening them: one open downloads the whole file first.
-    /// Skipped where the folder isn't on this PC, or where its DNGs aren't all online-only (so a broken check can
-    /// never make this test download anything).
+    /// Index starts in the folder it showed last, or in the fallback (Pictures) once that folder is gone.
+    #[test]
+    fn starts_in_the_last_folder_while_it_exists() {
+        let config = std::env::temp_dir().join(format!("index-start-{}", std::process::id()));
+        let last = config.join("photos");
+        let pictures = Some(PathBuf::from(r"C:\Pictures"));
+        let _ = fs::remove_dir_all(&config);
+        let fresh = start_folder(&config, pictures.clone());
+        fs::create_dir_all(&last).unwrap();
+        remember_folder(&config, &last);
+        let remembered = start_folder(&config, pictures.clone());
+        fs::remove_dir_all(&last).unwrap();
+        let gone = start_folder(&config, pictures.clone());
+        fs::remove_dir_all(&config).unwrap();
+        assert_eq!((fresh, remembered, gone), (pictures.clone(), Some(last), pictures));
+    }
+
+    /// The target is replaced whole and no temp file stays behind.
+    #[test]
+    fn atomic_writes_replace_and_leave_nothing() {
+        let dir = std::env::temp_dir().join(format!("index-atomic-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.xmp");
+        fs::write(&file, "old").unwrap();
+        write_atomic(&file, b"new").unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        let count = fs::read_dir(&dir).unwrap().count();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((text.as_str(), count), ("new", 1));
+    }
+
+    /// A placeholder that gets downloaded (only its online-only flag changes) shows its preview in the next listing.
     #[test]
     fn a_download_shows_in_the_next_listing() {
-        use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_OFFLINE, SetFileAttributesW};
         let dir = std::env::temp_dir().join(format!("index-dl-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let jpg = dir.join("photo.jpg");
         fs::write(&jpg, b"not really a jpeg").unwrap();
-        let wide: Vec<u16> = jpg.as_os_str().encode_wide().chain([0]).collect();
+        let wide = crate::win::wide(&jpg);
         let cache = MetaCache::default();
         unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_OFFLINE) }; // stands in for a cloud placeholder
         let before = list(&dir, &cache).unwrap()[0].preview.is_some();
@@ -294,6 +364,9 @@ mod tests {
         assert_eq!((before, after), (false, true));
     }
 
+    /// A folder of QSync online-only DNGs must list without opening them: one open downloads the whole file first.
+    /// Skipped where the folder isn't on this PC, or where its DNGs aren't all online-only (so a broken check can
+    /// never make this test download anything).
     #[test]
     fn online_only_files_are_listed_without_reading() {
         let dir = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\online");

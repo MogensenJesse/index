@@ -56,10 +56,8 @@ const theme = { ...themeDark, gap: 6 }; // spaced panels over the Mica backgroun
 export default function App() {
   const loupe = useApp((s) => s.loupe);
   useEffect(() => {
-    // The folder from last time, else Pictures; a folder an older version kept here only counts as a hint.
-    const saved = useApp.getState().folder;
-    useApp.setState({ folder: null });
-    api.startFolder(saved).then((f) => {
+    // The folder from last time, else Pictures.
+    api.startFolder().then((f) => {
       if (f) useApp.getState().open(f);
     });
     const off = api.onCacheChanged(() => useApp.getState().refresh());

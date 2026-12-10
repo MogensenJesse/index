@@ -48,8 +48,8 @@ export const api = {
   drives: () => invoke<string[]>("drives"),
   subfolders: (path: string) => invoke<Folder[]>("subfolders", { path }),
   listFiles: (path: string) => invoke<FileEntry[]>("list_files", { path }),
-  /** The folder to start in: the last one opened (saved: what an older version remembered), else Pictures. */
-  startFolder: (saved: string | null) => invoke<string | null>("start_folder", { saved }),
+  /** The folder to start in: the last one shown while it still exists, else Pictures. */
+  startFolder: () => invoke<string | null>("start_folder"),
   /** Starts converting raw files of one folder to DNG; progress arrives through onConvertProgress. */
   convertToDng: (paths: string[]) => invoke<void>("convert_to_dng", { paths }),
   onConvertProgress: (handler: (p: ConvertProgress) => void) => listen<ConvertProgress>("convert-progress", (e) => handler(e.payload)),

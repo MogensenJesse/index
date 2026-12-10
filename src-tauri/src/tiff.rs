@@ -9,16 +9,14 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::{bad, dates, jpeg, xmp};
+
 /// Raw files' camera JPEGs: offset and length in tags 513/514, the size only in the JPEG itself.
 const OLD_JPEG: u32 = 6;
 const JPEG: u32 = 7;
 const JPEG_XL: u32 = 52546;
 const XMP: u16 = 700;
 const PREVIEW_DATE: u16 = 50971;
-
-fn bad(msg: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, msg.into())
-}
 
 struct Tiff {
     f: File,
@@ -122,17 +120,8 @@ impl Tiff {
     /// Width and height from the frame header of the JPEG at `off`.
     fn jpeg_size(&mut self, off: u64) -> Option<(u32, u32)> {
         let head = self.bytes(off, 64 << 10).or_else(|_| self.bytes(off, 4 << 10)).ok()?;
-        jpeg_size(&head)
+        jpeg::size(&head)
     }
-}
-
-/// Width and height from a JPEG's frame header (SOFn), if it comes before the image data.
-pub fn jpeg_size(jpeg: &[u8]) -> Option<(u32, u32)> {
-    let (_, r) = crate::xmp::jpeg_segments(jpeg)
-        .into_iter()
-        .find(|(m, r)| matches!(m, 0xC0..=0xCF) && !matches!(m, 0xC4 | 0xC8 | 0xCC) && r.len() >= 5)?;
-    let be = |i: usize| u16::from_be_bytes([jpeg[r.start + i], jpeg[r.start + i + 1]]) as u32;
-    Some((be(3), be(1)))
 }
 
 /// What the camera recorded, as the Metadata panel shows it.
@@ -172,12 +161,10 @@ fn exif(t: &mut Tiff, ifd0: &Ifd) -> Exif {
 
 /// A JPEG file's EXIF, orientation and pixel size, from its first segments.
 pub fn jpeg_file_info(path: &Path) -> io::Result<(Exif, u32, Option<(u32, u32)>)> {
-    let mut head = Vec::new();
-    File::open(path)?.take(256 << 10).read_to_end(&mut head)?;
-    let size = jpeg_size(&head);
-    let app1 = crate::xmp::jpeg_segments(&head).into_iter().find(|(m, r)| *m == 0xE1 && head[r.clone()].starts_with(b"Exif\0\0"));
-    let Some((_, r)) = app1 else { return Ok((Exif::default(), 1, size)) };
-    let (mut t, first) = Tiff::open_at(File::open(path)?, r.start as u64 + 6)?;
+    let head = jpeg::head(path)?;
+    let size = jpeg::size(&head);
+    let Some(r) = jpeg::app1(&head, b"Exif\0\0") else { return Ok((Exif::default(), 1, size)) };
+    let (mut t, first) = Tiff::open_at(File::open(path)?, r.start as u64)?;
     let ifd0 = t.ifd(first)?;
     Ok((exif(&mut t, &ifd0), ifd0.one(274).unwrap_or(1), size))
 }
@@ -199,21 +186,26 @@ pub struct Info {
     pub orientation: u32,
     /// When the previews were rendered (unix seconds), if the file says.
     pub rendered: Option<u64>,
-    /// From the file's XMP, only read when asked for.
-    pub rating: Option<i64>,
+    /// From the file's XMP, only read when asked for (else 0 and none).
+    pub rating: i64,
     pub label: Option<String>,
     /// Camera, exposure and capture time: a converted DNG's file date is the conversion date, so sorting by date
     /// and stacks need the EXIF one.
     pub exif: Exif,
 }
 
-/// Where IFD0's XMP value lives, so it can be replaced.
+/// Where IFD0's XMP tag is, so it can be pointed at a new packet.
 pub struct XmpAt {
     pub le: bool,
     /// File position of the 12-byte IFD entry (count at +4, offset at +8).
     pub entry: u64,
-    pub pos: u64,
-    pub len: usize,
+}
+
+/// The XMP packet inside a DNG or TIFF, if it has one.
+pub fn xmp(path: &Path) -> io::Result<Option<String>> {
+    let (mut t, first) = Tiff::open(path)?;
+    let ifd0 = t.ifd(first)?;
+    Ok(t.text(&ifd0, XMP, 16 << 20))
 }
 
 pub fn xmp_location(path: &Path) -> io::Result<Option<XmpAt>> {
@@ -223,9 +215,7 @@ pub fn xmp_location(path: &Path) -> io::Result<Option<XmpAt>> {
     let raw = t.bytes(first + 2, n * 12)?;
     for (i, e) in raw.chunks_exact(12).enumerate() {
         if t.u16(&e[0..]) == XMP && matches!(t.u16(&e[2..]), 1 | 7) {
-            let (len, entry) = (t.u32(&e[4..]) as usize, first + 2 + i as u64 * 12);
-            let pos = if len <= 4 { entry + 8 } else { t.u32(&e[8..]) as u64 };
-            return Ok(Some(XmpAt { le: t.le, entry, pos, len }));
+            return Ok(Some(XmpAt { le: t.le, entry: first + 2 + i as u64 * 12 }));
         }
     }
     Ok(None)
@@ -263,16 +253,10 @@ pub fn info(path: &Path, with_xmp: bool) -> io::Result<Info> {
         })
         .collect();
     previews.sort_by_key(|p| p.width.max(p.height));
-    let rendered = t.text(&ifd0, PREVIEW_DATE, 64).and_then(|s| unix_time(&s));
+    let rendered = t.text(&ifd0, PREVIEW_DATE, 64).and_then(|s| dates::parse_iso(&s));
     let xmp = if with_xmp { t.text(&ifd0, XMP, 16 << 20).unwrap_or_default() } else { String::new() };
-    Ok(Info {
-        previews,
-        orientation: ifd0.one(274).unwrap_or(1),
-        rendered,
-        rating: xmp_value(&xmp, "xmp:Rating").and_then(|v| v.parse::<f64>().ok()).map(|r| r as i64),
-        label: xmp_value(&xmp, "xmp:Label").filter(|l| !l.is_empty()).map(str::to_string),
-        exif: exif(&mut t, &ifd0),
-    })
+    let (rating, label) = xmp::rating_label(&xmp);
+    Ok(Info { previews, orientation: ifd0.one(274).unwrap_or(1), rendered, rating, label, exif: exif(&mut t, &ifd0) })
 }
 
 /// The smallest preview whose long edge is at least `edge` (the largest if none is), as JPEG bytes.
@@ -298,11 +282,7 @@ pub fn jpeg(path: &Path, edge: u32) -> io::Result<Vec<u8>> {
             rgb[dst..dst + cols * 3].copy_from_slice(&tile[y * tw * 3..(y * tw + cols) * 3]);
         }
     }
-    let mut out = Vec::new();
-    jpeg_encoder::Encoder::new(&mut out, 90)
-        .encode(&rgb, p.width as u16, p.height as u16, jpeg_encoder::ColorType::Rgb)
-        .map_err(|e| bad(e.to_string()))?;
-    Ok(out)
+    jpeg::encode(&rgb, p.width as u16, p.height as u16, 90)
 }
 
 /// One JPEG XL codestream to 8-bit RGB in its own colour space (sRGB for Camera Raw previews).
@@ -313,64 +293,18 @@ fn decode_jxl(bytes: &[u8]) -> io::Result<(usize, usize, Vec<u8>)> {
     let (w, h, c) = (stream.width() as usize, stream.height() as usize, stream.channels() as usize);
     let mut buf = vec![0u8; w * h * c];
     stream.write_to_buffer(&mut buf);
-    let rgb = match c {
-        3 => buf,
-        1 => buf.iter().flat_map(|&v| [v, v, v]).collect(),
-        _ => buf.chunks_exact(c).flat_map(|p| [p[0], p[1], p[2]]).collect(),
-    };
-    Ok((w, h, rgb))
-}
-
-/// `key="value"` or `<key>value</key>` from an XMP packet.
-pub fn xmp_value<'a>(xmp: &'a str, key: &str) -> Option<&'a str> {
-    if let Some(i) = xmp.find(&format!("{key}=\"")) {
-        return xmp[i + key.len() + 2..].split('"').next();
-    }
-    let open = format!("<{key}>");
-    let i = xmp.find(&open)?;
-    xmp[i + open.len()..].split('<').next()
-}
-
-/// "2026-12-09T15:01:41+01:00" (also "Z" or no zone) to unix seconds.
-fn unix_time(s: &str) -> Option<u64> {
-    let n = |a: usize, b: usize| s.get(a..b)?.parse::<i64>().ok();
-    let (y, mo, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
-    let (h, mi, se) = (n(11, 13)?, n(14, 16)?, n(17, 19)?);
-    // Days since 1970-01-01 for a proleptic Gregorian date (H. Hinnant's days_from_civil).
-    let y = if mo <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (mo + if mo > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
-    let zone = match s.get(19..20) {
-        Some(sign @ ("+" | "-")) => (n(20, 22)? * 3600 + n(23, 25)? * 60) * if sign == "-" { -1 } else { 1 },
-        _ => 0,
-    };
-    u64::try_from(days * 86400 + h * 3600 + mi * 60 + se - zone).ok()
+    Ok((w, h, jpeg::rgb(buf, c)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn dates_and_xmp_values() {
-        assert_eq!(unix_time("2026-12-09T15:01:41+01:00"), Some(1796824901));
-        assert_eq!(unix_time("2026-12-09T14:01:41Z"), Some(1796824901));
-        assert_eq!(unix_time("2025-02-28T23:00:00-01:00"), unix_time("2025-03-01T00:00:00Z"));
-        assert_eq!(unix_time("garbage"), None);
-        let xmp = r#"<rdf:Description xmp:Rating="3" xmp:Label="Select"><xmp:CreatorTool>x</xmp:CreatorTool>"#;
-        assert_eq!(xmp_value(xmp, "xmp:Rating"), Some("3"));
-        assert_eq!(xmp_value(xmp, "xmp:Label"), Some("Select"));
-        assert_eq!(xmp_value(xmp, "xmp:CreatorTool"), Some("x"));
-        assert_eq!(xmp_value(xmp, "xmp:Nope"), None);
-    }
-
     /// A NEF's two camera JPEGs (no size tags: read from the JPEG) and its EXIF; skipped where it isn't on this PC.
     #[test]
     fn raw_camera_jpegs_and_exif() {
         let nef = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\raw\20260420_0139.NEF");
-        if !std::fs::metadata(&nef).is_ok_and(|m| !crate::fs::online_only(&m)) {
+        if !crate::fs::is_local(&nef) {
             return eprintln!("skipped: {} not on this PC", nef.display());
         }
         let i = info(&nef, false).unwrap();
@@ -381,7 +315,7 @@ mod tests {
         assert!(e.shutter.is_some_and(|s| s > 0.0) && e.aperture.is_some_and(|a| a >= 1.0), "{e:?}");
         assert!(e.iso.is_some() && e.focal_length.is_some() && e.compensation.is_some(), "{e:?}");
         assert!(e.created.as_deref().is_some_and(|c| c.starts_with("2026-04-20 ")), "{e:?}");
-        assert_eq!(jpeg_size(&jpeg(&nef, 512).unwrap()), Some((1620, 1080)));
+        assert_eq!(jpeg::size(&jpeg(&nef, 512).unwrap()), Some((1620, 1080)));
     }
 
     /// EXIF inside a JPEG file (an APP1 segment holding a TIFF structure); skipped where the folder is absent.
@@ -391,7 +325,7 @@ mod tests {
         let Some(jpg) = std::fs::read_dir(&dir).ok().and_then(|d| {
             d.flatten().map(|e| e.path()).find(|p| {
                 p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jpg"))
-                    && std::fs::metadata(p).is_ok_and(|m| !crate::fs::online_only(&m))
+                    && crate::fs::is_local(p)
             })
         }) else {
             return eprintln!("skipped: no local JPEG in {}", dir.display());
@@ -413,7 +347,7 @@ mod tests {
         let sizes: Vec<_> = i.previews.iter().map(|p| (p.width, p.jxl)).collect();
         // A 256 px JPEG and a 1024 px JPEG XL ("Medium" previews); the fast-load-data proxies are left out.
         assert_eq!(sizes, [(256, false), (1024, true)], "{:?}", i.previews);
-        assert_eq!((i.orientation, i.rendered), (1, unix_time("2025-08-04T11:16:31+02:00")));
+        assert_eq!((i.orientation, i.rendered), (1, dates::parse_iso("2025-08-04T11:16:31+02:00")));
         assert_eq!(i.label.as_deref(), Some("Review"));
         for (edge, name) in [(256, "256"), (2048, "largest")] {
             let jpg = jpeg(&dng, edge).unwrap();
