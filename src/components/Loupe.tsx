@@ -1,7 +1,9 @@
 // Full-screen loupe on the lead photo: ← → browse the grid's order, click or Z toggles 100 %, Esc closes.
 import { useEffect } from "react";
-import { previewUrl } from "./api";
-import { useApp, useLead, useVisible } from "./store";
+import { previewUrl } from "../api";
+import { nextIndex } from "../arrange";
+import { GLYPH, Icon } from "../icons";
+import { useApp, useLead, useVisible } from "../store";
 import { Zoomable } from "./Zoom";
 
 export default function Loupe() {
@@ -15,13 +17,12 @@ export default function Loupe() {
     // Capture phase, so the grid and the app's shortcuts don't also act on these keys.
     const keys = (e: KeyboardEvent) => {
       const s = useApp.getState();
-      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
       if (e.key === "Escape" && s.zoom) s.setZoom(false); // Esc first goes back to fit
       else if (e.key === "Escape" || e.key === " " || e.key === "Enter") s.setLoupe(false);
-      else if (step) {
+      else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         // Read the lead from the store: with key repeat, presses come faster than React re-renders.
-        const next = visible.findIndex((f) => f.path === s.lead) + step;
-        if (visible[next]) s.select(visible, next, "single");
+        const i = visible.findIndex((f) => f.path === s.lead);
+        s.select(visible, nextIndex(e.key, i, visible.length, visible.length)!, "single");
       } else if (e.key === "z" || e.key === "Z") {
         if (full) s.setZoom(!s.zoom);
       } else return;
@@ -41,12 +42,12 @@ export default function Loupe() {
         <span className="dim">
           {index + 1} / {visible.length}
         </span>
-        <span className="spacer" />
+        <span className="grow" />
         <span className="dim">
           ← → browse · {full ? (zoom ? "click or Z: fit · drag to pan" : "click or Z: 100 %") : "no full-size preview"} · Esc close
         </span>
         <button className="tool" title="Close (Esc)" onClick={close}>
-          <span className="icon">{""}</span>
+          <Icon glyph={GLYPH.close} />
         </button>
       </header>
       {/* A DNG's middle preview is only 1024 px, too soft full-screen: use its full-size one. */}

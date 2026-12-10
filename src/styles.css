@@ -58,7 +58,7 @@ select.tool option { background: #2b2b2b; }
 
 /* Right-click menu and dialogs */
 .menu.context { position: fixed; z-index: 200; margin: 0; min-width: 230px; max-height: calc(100vh - 8px); overflow-y: auto; }
-.menu .grow, .dialog .grow { flex: 1; }
+.grow { flex: 1; }
 .menu .keys { color: var(--dim); font-size: 11px; }
 .menu button:disabled { opacity: 0.4; }
 .stars-row { display: flex; padding: 2px 4px; }
@@ -207,7 +207,6 @@ select.tool option { background: #2b2b2b; }
 /* Loupe */
 .loupe { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: #121212; }
 .loupe-bar { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 8px 0 16px; flex: none; }
-.loupe-bar .spacer { flex: 1; }
 .dim { color: var(--dim); }
 /* My Style panel: the Bridge panel's buttons, its log below */
 .style-panel { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }

@@ -1,16 +1,16 @@
+// The app's state: the open folder, what's selected and shown, and the actions that change them. Rules that need no
+// state (sorting, filters, stacks) are in arrange.ts.
 import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api, type DownloadEvent, type FileEntry, type Folder } from "./api";
+import { NO_FILTERS, arrange, awaitsDownload, type Facet, type Filters, type SortKey } from "./arrange";
 
-export type SortKey = "name" | "date" | "rating";
 /** An online-only photo's download: waiting its turn, running, finished or failed. */
-export type Fetch = "queued" | "downloading" | "done" | "failed";
-export type Facet = "label" | "rating" | "type" | "orientation";
-export type Filters = Record<Facet, string[]>;
-export type SelectMode = "single" | "toggle" | "range";
-
-const NO_FILTERS: Filters = { label: [], rating: [], type: [], orientation: [] };
+type Fetch = "queued" | "downloading" | "done" | "failed";
+type SelectMode = "single" | "toggle" | "range";
+export type Menu = { x: number; y: number; here?: boolean };
+export type Dialog = "paste" | "rename" | "stack";
 
 interface AppState {
   folder: string | null;
@@ -43,8 +43,8 @@ interface AppState {
   notice: { text: string; error: boolean } | null;
   /** Right-click menu position (here: on empty space, so it's about the open folder); the open dialog; Camera Raw
    * settings copied (source name, groups with counts). */
-  menu: { x: number; y: number; here?: boolean } | null;
-  dialog: "paste" | "rename" | "stack" | null;
+  menu: Menu | null;
+  dialog: Dialog | null;
   clip: { from: string; groups: [string, number][] } | null;
   /** The folder's stacks as lower-case name stems (saved in the folder); expanded: stack keys shown open. */
   stacks: string[][];
@@ -67,6 +67,14 @@ interface AppState {
   /** Selects items[index] (a folder or file): alone, toggled (Ctrl) or as a range from the anchor (Shift). */
   select: (items: { path: string }[], index: number, mode: SelectMode) => void;
   selectAll: (items: { path: string }[]) => void;
+  /** Exactly these paths selected; `lead` (also the new anchor) when given. */
+  selectPaths: (paths: Iterable<string>, lead?: string | null) => void;
+  clearSelection: () => void;
+  setMenu: (menu: Menu | null) => void;
+  setDialog: (dialog: Dialog | null) => void;
+  setClip: (clip: AppState["clip"]) => void;
+  /** These DNGs got pasted settings now: their previews are outdated until Camera Raw saves them. */
+  markPasted: (paths: string[]) => void;
   setLoupe: (loupe: boolean) => void;
   setZoom: (zoom: boolean) => void;
   onDownload: (e: DownloadEvent) => void;
@@ -107,7 +115,7 @@ export const useApp = create<AppState>()(
             // First listing of this folder: in "all" mode its online-only photos download in grid order (a new
             // folder starts unfiltered). Either way this drops what another folder still had waiting.
             set({ fetchedFor: path });
-            get().queueDownloads(get().downloadMode === "all" ? onlineInOrder() : []);
+            get().queueDownloads(get().downloadMode === "all" ? orderedNow().filter(awaitsDownload).map((f) => f.path) : []);
           }
         } catch (e) {
           if (get().folder === path) set({ error: String(e), loading: false });
@@ -137,6 +145,8 @@ export const useApp = create<AppState>()(
         clip: null,
         stacks: [],
         expanded: new Set(),
+        downloadMode: "all",
+        pasted: {},
 
         setStacks: async (stacks) => {
           const { folder, stacks: before } = get();
@@ -222,15 +232,21 @@ export const useApp = create<AppState>()(
           }
         },
         selectAll: (visible) => set({ selected: new Set(visible.map((f) => f.path)) }),
+        selectPaths: (paths, lead) => set({ selected: new Set(paths), ...(lead === undefined ? {} : { lead, anchor: lead }) }),
+        clearSelection: () => set({ selected: new Set(), anchor: null, lead: null }),
+        setMenu: (menu) => set({ menu }),
+        setDialog: (dialog) => set({ dialog }),
+        setClip: (clip) => set({ clip }),
+        markPasted: (paths) => {
+          const now = Math.floor(Date.now() / 1000);
+          set({ pasted: { ...get().pasted, ...Object.fromEntries(paths.map((p) => [p, now])) } });
+        },
         setLoupe: (loupe) => set({ loupe, zoom: false }),
         setZoom: (zoom) => set({ zoom }),
         onDownload: ({ path, state }) => set({ fetching: { ...get().fetching, [path]: state } }),
-        downloadMode: "all",
-        pasted: {},
         setDownloadMode: (downloadMode) => {
           set({ downloadMode });
-          const s = get();
-          s.queueDownloads(downloadMode === "all" ? onlineInOrder() : chosenNow().filter((f) => f.online && f.media).map((f) => f.path));
+          get().queueDownloads((downloadMode === "all" ? orderedNow() : chosenNow()).filter(awaitsDownload).map((f) => f.path));
         },
         queueDownloads: (paths) => {
           // Running, finished and failed downloads keep their state; anything still waiting is replaced.
@@ -251,114 +267,19 @@ export const useApp = create<AppState>()(
   ),
 );
 
-/** "20260420_0139.NEF" → "20260420_0139": stacks and renames work on stems, so RAW+JPEG pairs stay together. */
-export const stemOf = (name: string) => name.replace(/\.[^.]*$/, "").toLowerCase();
-
-/** A stack as shown: key (its first saved stem) and member files, oldest shot first. */
-export interface Stack {
-  key: string;
-  files: FileEntry[];
-}
-
-/**
- * The folder's files after filters and sort, each stack's members kept together at its first member's place.
- * ordered: every file; visible: what the grid shows (a collapsed stack only as its top photo).
- */
-export function arrange(s: Pick<AppState, "files" | "filters" | "sort" | "stacks" | "expanded">) {
-  const sorted = [...filterFiles(s.files, s.filters)].sort(ORDER[s.sort]);
-  const which = new Map<string, number>();
-  s.stacks.forEach((stack, i) => stack.forEach((stem) => which.set(stem, i)));
-  const members = new Map<number, FileEntry[]>();
-  for (const f of sorted) {
-    const i = which.get(stemOf(f.name));
-    if (i !== undefined) members.set(i, [...(members.get(i) ?? []), f]);
-  }
-  const stackOf = new Map<string, Stack>();
-  for (const [i, files] of members) {
-    if (files.length < 2) continue; // a stack with one photo left (filtered, deleted) is just a photo
-    const stack = { key: s.stacks[i][0], files: files.sort((a, b) => taken(a) - taken(b) || byName(a, b)) };
-    files.forEach((f) => stackOf.set(f.path, stack));
-  }
-  const ordered: FileEntry[] = [];
-  const visible: FileEntry[] = [];
-  const done = new Set<Stack>();
-  for (const f of sorted) {
-    const stack = stackOf.get(f.path);
-    if (!stack) {
-      ordered.push(f);
-      visible.push(f);
-    } else if (!done.has(stack)) {
-      done.add(stack);
-      ordered.push(...stack.files);
-      visible.push(...(s.expanded.has(stack.key) ? stack.files : [stack.files[0]]));
-    }
-  }
-  return { ordered, visible, stackOf };
-}
-
 /** The selected files in grid order (collapsed stacks' hidden photos included), for shortcuts and menus. */
 export function chosenNow() {
   const s = useApp.getState();
   return arrange(s).ordered.filter((f) => s.selected.has(f.path));
 }
 
-/** Opens files the way a double-click does: photos in Camera Raw via Photoshop, other files in their default app.
- * A slow start shows in the status bar, problems too. Resolves to whether it worked. */
-export function openFiles(paths: string[]) {
-  const s = useApp.getState();
-  const slow = setTimeout(() => s.notify("Opening Camera Raw…"), 700);
-  return api
-    .openFiles(paths)
-    .then(
-      () => true,
-      (e) => (s.notify(String(e), true), false),
-    )
-    .finally(() => clearTimeout(slow));
-}
-
 /** Every file in grid order, for actions on "all" when nothing is selected. */
 export const orderedNow = () => arrange(useApp.getState()).ordered;
 
-/** The folder's online-only photos in grid order: what "Download all" fetches. */
-const onlineInOrder = () => orderedNow().filter((f) => f.online && f.media).map((f) => f.path);
-
-/** C:\Users\me → [C:\, C:\Users, C:\Users\me] with display names. */
-export function crumbs(path: string) {
-  const parts = path.split("\\").filter(Boolean);
-  return parts.map((name, i) => ({ name, path: i === 0 ? `${name}\\` : parts.slice(0, i + 1).join("\\") }));
-}
-
-/** Capture time from EXIF when the photo records it, else the file's modified time (unix seconds). */
-export const taken = (f: FileEntry) => (f.created ? Date.parse(f.created.replace(" ", "T")) / 1000 : f.modified);
-const byName = (a: FileEntry, b: FileEntry) => a.name.localeCompare(b.name, undefined, { numeric: true });
-const ORDER: Record<SortKey, (a: FileEntry, b: FileEntry) => number> = {
-  name: byName,
-  date: (a, b) => taken(a) - taken(b) || byName(a, b),
-  rating: (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byName(a, b),
-};
-
-/** Width/height as displayed: orientations 5–8 turn the photo a quarter. */
-export function displaySize(f: FileEntry): [number, number] | null {
-  if (!f.width || !f.height) return null;
-  return (f.rotation ?? 1) >= 5 ? [f.height, f.width] : [f.width, f.height];
-}
-
-/** The value each photo has for a filter facet, as shown in the Filter panel. */
-export const FACETS: Record<Facet, (f: FileEntry) => string> = {
-  label: (f) => f.label || "No label",
-  rating: (f) => (f.rating === -1 ? "Rejected" : f.rating ? "★".repeat(f.rating) : "No rating"),
-  type: (f) => f.name.split(".").pop()!.toUpperCase(),
-  orientation: (f) => {
-    const size = displaySize(f);
-    if (!size) return "Unknown";
-    return size[0] > size[1] ? "Landscape" : size[0] < size[1] ? "Portrait" : "Square";
-  },
-};
-
-/** Within a facet any ticked value matches; across facets all must match (as in Bridge). */
-export function filterFiles(files: FileEntry[], filters: Filters) {
-  const active = (Object.keys(filters) as Facet[]).filter((k) => filters[k].length);
-  return active.length ? files.filter((f) => active.every((k) => filters[k].includes(FACETS[k](f)))) : files;
+/** The selected files, or every file when nothing is selected. */
+export function chosenOrAll() {
+  const chosen = chosenNow();
+  return chosen.length ? chosen : orderedNow();
 }
 
 export function useArranged() {

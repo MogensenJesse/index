@@ -1,10 +1,11 @@
 // Bridge-style filters: tick values to narrow the grid. Counts are for the whole folder.
 import { useMemo } from "react";
-import { LABEL_COLORS } from "../bits";
-import { FACETS, useApp, useVisible, type Facet } from "../store";
+import { FACETS, LABEL_COLORS, LABELS, type Facet } from "../arrange";
+import { plural } from "../format";
+import { useApp, useVisible } from "../store";
 
 const SECTIONS: { facet: Facet; title: string; order: string[] }[] = [
-  { facet: "label", title: "Labels", order: ["Select", "Second", "Approved", "Review", "To Do", "No label"] },
+  { facet: "label", title: "Labels", order: [...LABELS, "No label"] },
   { facet: "rating", title: "Ratings", order: ["★★★★★", "★★★★", "★★★", "★★", "★", "No rating", "Rejected"] },
   { facet: "type", title: "File type", order: [] },
   { facet: "orientation", title: "Orientation", order: ["Landscape", "Portrait", "Square", "Unknown"] },
@@ -32,7 +33,7 @@ export default function Filter() {
   return (
     <div className="panel filters">
       <div className="filter-head">
-        <span>{active ? `${shown} of ${files.length} shown` : `${files.length} photos`}</span>
+        <span>{active ? `${shown} of ${files.length} shown` : plural(files.length, "file")}</span>
         {active && (
           <button className="link" onClick={clearFilters}>
             Clear

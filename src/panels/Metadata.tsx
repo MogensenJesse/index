@@ -1,13 +1,13 @@
 // Basic metadata the photo itself records (EXIF, XMP) for the selected photo, or a summary of several.
 import type { ReactNode } from "react";
 import type { FileEntry } from "../api";
-import { LabelDot, Stars } from "../bits";
-import { displaySize, useChosen } from "../store";
-
-const fileSize = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${(bytes / 1e6).toFixed(1)} MB`);
+import { displaySize } from "../arrange";
+import { LabelDot, Stars } from "../components/Photo";
+import { exifDate, formatBytes, plural } from "../format";
+import { useChosen } from "../store";
 
 function date(text: string) {
-  const d = new Date(text.replace(" ", "T"));
+  const d = exifDate(text);
   return isNaN(d.getTime()) ? text : d.toLocaleString();
 }
 
@@ -34,7 +34,7 @@ function rows(f: FileEntry): [string, ReactNode][] {
     ["ISO", f.iso ? String(f.iso) : null],
     ["Focal length", f.focalLength ? `${round(f.focalLength)} mm` : null],
     ["Dimensions", size ? `${size[0]} × ${size[1]}` : null],
-    ["File size", fileSize(f.bytes)],
+    ["File size", formatBytes(f.bytes)],
     ["Label", f.label ? <><LabelDot label={f.label} />{f.label}</> : null],
     ["Rating", f.rating ? <Stars rating={f.rating} /> : null],
     ["Modified", new Date(f.modified * 1000).toLocaleString()],
@@ -48,8 +48,8 @@ export default function Metadata() {
     chosen.length === 1
       ? rows(chosen[0])
       : [
-          ["Selected", `${chosen.length} photos`],
-          ["Total size", fileSize(chosen.reduce((sum, f) => sum + f.bytes, 0))],
+          ["Selected", plural(chosen.length, "photo")],
+          ["Total size", formatBytes(chosen.reduce((sum, f) => sum + f.bytes, 0))],
         ];
   return (
     <div className="panel">

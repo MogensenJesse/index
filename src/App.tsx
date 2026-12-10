@@ -1,19 +1,25 @@
+// The window: toolbar, the dockview panels, the status bar, and what floats over them (loupe, menu, dialogs).
 import { Component, useEffect, type ReactNode } from "react";
 import { DockviewReact, themeDark, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { api } from "./api";
-import { ContextMenu, PasteDialog, editKey } from "./Edit";
-import { RenameDialog, StackDialog } from "./Organize";
+import { awaitsDownload } from "./arrange";
+import { ContextMenu } from "./components/ContextMenu";
+import Loupe from "./components/Loupe";
+import { StatusBar } from "./components/StatusBar";
+import Toolbar from "./components/Toolbar";
+import { PasteDialog } from "./dialogs/PasteDialog";
+import { RenameDialog } from "./dialogs/RenameDialog";
+import { StackDialog } from "./dialogs/StackDialog";
+import { installShortcuts } from "./keys";
 import { initLayout } from "./layout";
-import { chosenNow, useApp } from "./store";
-import Toolbar from "./Toolbar";
-import Loupe from "./Loupe";
-import Folders from "./panels/Folders";
 import Content from "./panels/Content";
-import Preview from "./panels/Preview";
 import Filter from "./panels/Filter";
+import Folders from "./panels/Folders";
 import Metadata from "./panels/Metadata";
+import Preview from "./panels/Preview";
 import Style from "./panels/Style";
+import { chosenNow, useApp } from "./store";
 
 /** A crash in one panel shows in that panel, instead of blanking the whole window. */
 class PanelBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -62,32 +68,13 @@ export default function App() {
     });
     const off = api.onFolderChanged(() => useApp.getState().refresh());
     const offDownload = api.onDownload((e) => useApp.getState().onDownload(e));
-    const keys = (e: KeyboardEvent) => {
-      const s = useApp.getState();
-      if (editKey(e)) return;
-      if (e.altKey && e.key === "ArrowLeft") s.goBack();
-      else if (e.altKey && e.key === "ArrowRight") s.goForward();
-      else if (e.key === "F5" || (e.ctrlKey && e.key === "r")) s.refresh(); // instead of reloading the page
-      else return;
-      e.preventDefault();
-    };
-    // The mouse's back (3) and forward (4) buttons, like the arrows and Alt+Left/Right.
-    const mouse = (e: MouseEvent) => {
-      if (e.button === 3) useApp.getState().goBack();
-      else if (e.button === 4) useApp.getState().goForward();
-      else return;
-      e.preventDefault();
-    };
-    window.addEventListener("keydown", keys);
-    window.addEventListener("mouseup", mouse);
+    const offKeys = installShortcuts();
     // "Download selected": the chosen online-only photos download, instead of whatever was still waiting.
     const offSelect = useApp.subscribe((s, prev) => {
-      if (s.downloadMode === "selected" && s.selected !== prev.selected)
-        s.queueDownloads(chosenNow().filter((f) => f.online && f.media).map((f) => f.path));
+      if (s.downloadMode === "selected" && s.selected !== prev.selected) s.queueDownloads(chosenNow().filter(awaitsDownload).map((f) => f.path));
     });
     return () => {
-      window.removeEventListener("keydown", keys);
-      window.removeEventListener("mouseup", mouse);
+      offKeys();
       offSelect();
       off.then((unlisten) => unlisten());
       offDownload.then((unlisten) => unlisten());
@@ -106,6 +93,7 @@ export default function App() {
           onReady={(e) => initLayout(e.api)}
         />
       </div>
+      <StatusBar />
       {loupe && <Loupe />}
       <ContextMenu />
       <PasteDialog />

@@ -1,10 +1,10 @@
+// The folder tree, lazily loaded from the drives down; the open folder's ancestors open automatically.
 import { useEffect, useRef, useState } from "react";
 import { api, type Folder } from "../api";
-import { crumbs, useApp } from "../store";
+import { crumbs } from "../format";
+import { GLYPH, Icon } from "../icons";
+import { useApp } from "../store";
 
-const CHEVRON = { closed: "", open: "" };
-
-/** Lazy folder tree from the drives down; the current folder's ancestors open automatically. */
 export default function Folders() {
   const folder = useApp((s) => s.folder);
   const open = useApp((s) => s.open);
@@ -55,7 +55,7 @@ export default function Folders() {
           className={"tree-row" + (isCurrent ? " current" : "")} style={{ paddingLeft: 6 + depth * 14 }}>
           <button className="twisty" tabIndex={-1} aria-label={isOpen ? "Collapse" : "Expand"}
             style={{ visibility: !f.hasChildren || (kids && !kids.length) ? "hidden" : undefined }} onClick={() => toggle(f.path)}>
-            <span className="icon">{isOpen ? CHEVRON.open : CHEVRON.closed}</span>
+            <Icon glyph={isOpen ? GLYPH.chevronDown : GLYPH.chevronRight} />
           </button>
           <button className="tree-name" onClick={() => open(f.path)} onDoubleClick={() => toggle(f.path)}>
             {f.name}

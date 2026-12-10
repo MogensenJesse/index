@@ -1,0 +1,39 @@
+// Text the UI shows: counts, sizes, file names, paths and dates. Pure functions, tested in format.test.ts.
+
+/** "1 photo", "3 photos"; `many` for words whose plural isn't word + "s". */
+export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+
+/** 1024-based like Explorer: 51.4 MB. */
+export function formatBytes(n: number) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const i = n > 0 ? Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024))) : 0;
+  return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+
+/** "C:\Photos\a.NEF" → "a.NEF". */
+export const basename = (path: string) => path.slice(path.lastIndexOf("\\") + 1);
+
+/** "a.b.NEF" → "a.b". */
+export const withoutExt = (name: string) => name.replace(/\.[^.]*$/, "");
+
+/** "20260420_0139.NEF" → "20260420_0139": stacks and renames work on lower-case stems, so RAW+JPEG pairs stay together. */
+export const stemOf = (name: string) => withoutExt(name).toLowerCase();
+
+/** "a.jpg" → "JPG"; "FILE" for a name without an extension. */
+export const typeOf = (name: string) => (name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toUpperCase() : "FILE");
+
+/** EXIF's "YYYY-MM-DD HH:MM:SS" (camera's local time) as a Date. */
+export const exifDate = (text: string) => new Date(text.replace(" ", "T"));
+
+/** C:\Users\me → [C:\, C:\Users, C:\Users\me] with display names. */
+export function crumbs(path: string) {
+  const parts = path.split("\\").filter(Boolean);
+  return parts.map((name, i) => ({ name, path: i === 0 ? `${name}\\` : parts.slice(0, i + 1).join("\\") }));
+}
+
+/** `"C:/Photos/"` → `C:\Photos`: Explorer's "Copy as path" quotes, forward slashes, a bare drive letter. */
+export function cleanPath(raw: string) {
+  let p = raw.trim().replace(/^"(.*)"$/, "$1").replace(/\//g, "\\");
+  if (/^[a-z]:$/i.test(p)) p += "\\";
+  return p.length > 3 ? p.replace(/\\+$/, "") : p;
+}

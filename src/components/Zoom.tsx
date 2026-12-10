@@ -1,8 +1,8 @@
 // A photo fitted to its box that zooms to 100 %: click zooms in on the clicked point, drag pans, a click without
 // dragging (or Esc) goes back to fit. Used by the loupe and by the Preview panel.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { previewUrl, type FileEntry, type Size } from "./api";
-import { Photo } from "./bits";
+import { previewUrl, type FileEntry, type Size } from "../api";
+import { Photo } from "./Photo";
 
 const TURN: Record<number, number> = { 3: 180, 6: 90, 8: -90 }; // EXIF orientation → degrees
 
@@ -16,10 +16,9 @@ interface Props {
   onZoom: (zoom: boolean) => void;
   /** Given, a single click waits a moment, so a double-click does this instead of zooming in and out. */
   onDoubleClick?: () => void;
-  className?: string;
 }
 
-export function Zoomable({ file, sizes, zoom, onZoom, onDoubleClick, className = "" }: Props) {
+export function Zoomable({ file, sizes, zoom, onZoom, onDoubleClick }: Props) {
   const full = previewUrl(file, "full");
   const spot = useRef<Spot | null>(null);
   const timer = useRef(0);
@@ -28,7 +27,7 @@ export function Zoomable({ file, sizes, zoom, onZoom, onDoubleClick, className =
   if (zoom && full) return <Actual key={file.path} file={file} src={full} spot={spot.current} onExit={() => onZoom(false)} />;
   return (
     <div
-      className={`fit${full ? " zoomable" : ""} ${className}`}
+      className={full ? "fit zoomable" : "fit"}
       onClick={(e) => {
         if (!full) return;
         const box = e.currentTarget.getBoundingClientRect();
@@ -57,7 +56,7 @@ function Actual({ file, src, spot, onExit }: { file: FileEntry; src: string; spo
   const scroller = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<[number, number] | null>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
-  const turn = TURN[file.rotation ?? 1] ?? 0;
+  const turn = TURN[file.rotation] ?? 0;
   const [w, h] = natural ? [natural[0] / devicePixelRatio, natural[1] / devicePixelRatio] : [0, 0];
   const [boxW, boxH] = Math.abs(turn) === 90 ? [h, w] : [w, h]; // the space the turned image takes
 
@@ -66,7 +65,7 @@ function Actual({ file, src, spot, onExit }: { file: FileEntry; src: string; spo
     if (!el || !natural) return;
     el.scrollLeft = spot ? spot.fx * boxW - spot.x : (el.scrollWidth - el.clientWidth) / 2;
     el.scrollTop = spot ? spot.fy * boxH - spot.y : (el.scrollHeight - el.clientHeight) / 2;
-  }, [natural]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [natural]); // only once the image's size is known; spot and box are fixed by then
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), onExit());

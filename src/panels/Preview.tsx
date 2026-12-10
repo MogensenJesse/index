@@ -1,7 +1,8 @@
+// The selected photo fitted to the panel (click zooms to 100 %), or a contact sheet of several.
 import { useEffect, useRef, useState } from "react";
-import { Photo } from "../bits";
+import { Photo } from "../components/Photo";
+import { Zoomable } from "../components/Zoom";
 import { useApp, useChosen } from "../store";
-import { Zoomable } from "../Zoom";
 
 const SHEET_MAX = 60; // contact sheet size; more selected photos show as "+N more"
 const SHEET_GAP = 6;

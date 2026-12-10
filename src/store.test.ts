@@ -1,0 +1,46 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import { useApp } from "./store";
+
+const items = ["a", "b", "c", "d", "e"].map((p) => ({ path: p }));
+const state = () => {
+  const s = useApp.getState();
+  return { selected: [...s.selected].sort().join(""), anchor: s.anchor, lead: s.lead };
+};
+
+describe("selection", () => {
+  beforeEach(() => useApp.getState().clearSelection());
+
+  test("a click selects one item", () => {
+    const { select } = useApp.getState();
+    select(items, 1, "single");
+    select(items, 3, "single");
+    expect(state()).toEqual({ selected: "d", anchor: "d", lead: "d" });
+  });
+
+  test("Ctrl+click adds and removes", () => {
+    const { select } = useApp.getState();
+    select(items, 0, "single");
+    select(items, 2, "toggle");
+    expect(state()).toEqual({ selected: "ac", anchor: "c", lead: "c" });
+    select(items, 2, "toggle");
+    expect(state()).toEqual({ selected: "a", anchor: "c", lead: "a" });
+  });
+
+  test("Shift+click selects the range from the anchor, either way", () => {
+    const { select } = useApp.getState();
+    select(items, 1, "single");
+    select(items, 3, "range");
+    expect(state()).toEqual({ selected: "bcd", anchor: "b", lead: "d" });
+    select(items, 0, "range");
+    expect(state()).toEqual({ selected: "ab", anchor: "b", lead: "a" });
+  });
+
+  test("selectPaths keeps the lead unless given one", () => {
+    const { select, selectPaths } = useApp.getState();
+    select(items, 4, "single");
+    selectPaths(["a", "b"]);
+    expect(state()).toEqual({ selected: "ab", anchor: "e", lead: "e" });
+    selectPaths(["a", "b"], "b");
+    expect(state()).toEqual({ selected: "ab", anchor: "b", lead: "b" });
+  });
+});

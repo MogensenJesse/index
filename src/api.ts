@@ -27,7 +27,7 @@ export interface FileEntry {
   preview: { date: number; full: boolean } | null;
   rating: number;
   label: string | null;
-  /** EXIF orientation (1, 3, 6, 8); previews are stored unrotated. */
+  /** EXIF orientation (1–8); previews are stored unrotated. */
   rotation: number;
   width: number | null;
   height: number | null;

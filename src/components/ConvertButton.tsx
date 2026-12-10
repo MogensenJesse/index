@@ -1,15 +1,11 @@
 // Raw files to DNG with Adobe DNG Converter: the toolbar's convert button, with live progress and failures.
 import { useEffect, useState } from "react";
-import { api, type ConvertProgress } from "./api";
-import { openFiles, useApp, useArranged, useChosen } from "./store";
+import { openFiles } from "../actions";
+import { api, type ConvertProgress } from "../api";
+import { basename, plural } from "../format";
+import { GLYPH, Icon } from "../icons";
+import { useApp, useArranged, useChosen } from "../store";
 
-// Segoe Fluent Icons: switch (convert), sync (running), warning, check mark.
-const ICON = { convert: "", running: "", warn: "", done: "" };
-const Icon = ({ glyph, spin }: { glyph: string; spin?: boolean }) => (
-  <span className={`icon${spin ? " spin" : ""}`} aria-hidden>
-    {glyph}
-  </span>
-);
 const hide = (id: string) => document.getElementById(id)?.hidePopover();
 
 export function ConvertButton() {
@@ -46,7 +42,7 @@ export function ConvertButton() {
   if (progress && !progress.finished)
     return (
       <span className="tool text" role="status" title="Adobe DNG Converter runs in the background; new DNGs appear as each batch finishes.">
-        <Icon glyph={ICON.running} spin /> Converting to DNG · {progress.done} of {progress.total}
+        <Icon glyph={GLYPH.sync} spin /> Converting to DNG · {progress.done} of {progress.total}
       </span>
     );
   const problems = error ? [error] : (progress?.failed ?? []);
@@ -56,7 +52,7 @@ export function ConvertButton() {
     return (
       <>
         <button className="tool warn" popoverTarget="convert-problem">
-          <Icon glyph={ICON.warn} />{" "}
+          <Icon glyph={GLYPH.warning} />{" "}
           {error ? "Couldn't convert" : problems.length ? `${problems.length} not converted` : `${ai.length} need AI edits updated`}
         </button>
         <div id="convert-problem" popover="auto" className="menu">
@@ -70,12 +66,12 @@ export function ConvertButton() {
           {ai.length > 0 && (
             <>
               <p className="note">
-                {ai.length} photo{ai.length > 1 ? "s" : ""} had AI edits (masks, Remove, Denoise), which DNG Converter doesn't
+                {plural(ai.length, "photo")} had AI edits (masks, Remove, Denoise), which DNG Converter doesn't
                 carry over. In Camera Raw, click Update AI edits on each, then Done.
               </p>
               <ul className="failed">
                 {ai.map((p) => (
-                  <li key={p}>{p.split("\\").pop()}</li>
+                  <li key={p}>{basename(p)}</li>
                 ))}
               </ul>
             </>
@@ -97,7 +93,7 @@ export function ConvertButton() {
   if (clean)
     return (
       <span className="tool text" role="status">
-        <Icon glyph={ICON.done} /> Converted {progress.total} to DNG
+        <Icon glyph={GLYPH.check} /> Converted {progress.total} to DNG
       </span>
     );
   if (!targets.length) return null;
@@ -107,7 +103,7 @@ export function ConvertButton() {
       onClick={start}
       title="Converts with Adobe DNG Converter. Each DNG gets a full-size preview with your Camera Raw edits; the originals and their .xmp and .acr move to an Originals subfolder."
     >
-      <Icon glyph={ICON.convert} /> Convert {targets.length} to DNG
+      <Icon glyph={GLYPH.convert} /> Convert {targets.length} to DNG
     </button>
   );
 }

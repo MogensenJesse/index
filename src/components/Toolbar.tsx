@@ -1,20 +1,13 @@
+// The bar above the panels: back/forward, the folder path (crumbs, or typed), convert, download mode, sort, tile
+// size, refresh, and the panels menu.
 import { useReducer, useState } from "react";
-import { api } from "./api";
-import { ConvertButton } from "./Convert";
-import { PANEL_LIST, isOpen, resetLayout, togglePanel } from "./layout";
-import { crumbs, useApp, type SortKey } from "./store";
-
-// Segoe Fluent Icons glyphs (built into Windows 11).
-const ICON = { back: "", forward: "", refresh: "", more: "", build: "", next: "" };
-const Icon = ({ glyph }: { glyph: string }) => <span className="icon" aria-hidden>{glyph}</span>;
-const CLOUD = "";
-
-/** `"C:/Photos/"` → `C:\Photos`: Explorer's "Copy as path" quotes, forward slashes, a bare drive letter. */
-export function cleanPath(raw: string) {
-  let p = raw.trim().replace(/^"(.*)"$/, "$1").replace(/\//g, "\\");
-  if (/^[a-z]:$/i.test(p)) p += "\\";
-  return p.length > 3 ? p.replace(/\\+$/, "") : p;
-}
+import { api } from "../api";
+import { awaitsDownload, type SortKey } from "../arrange";
+import { cleanPath, crumbs } from "../format";
+import { GLYPH, Icon } from "../icons";
+import { PANEL_LIST, isOpen, resetLayout, togglePanel } from "../layout";
+import { useApp } from "../store";
+import { ConvertButton } from "./ConvertButton";
 
 /** The path bar while typing: Enter opens the folder if it exists, Esc or clicking away goes back to the crumbs. */
 function PathInput({ folder, done }: { folder: string | null; done: () => void }) {
@@ -52,7 +45,7 @@ function PathInput({ folder, done }: { folder: string | null; done: () => void }
 /** Online-only photos (QSync): download all of the folder's, or only the ones you select. */
 function DownloadToggle() {
   const mode = useApp((s) => s.downloadMode);
-  const any = useApp((s) => s.files.some((f) => f.online && f.media));
+  const any = useApp((s) => s.files.some(awaitsDownload));
   if (!any) return null;
   const all = mode === "all";
   return (
@@ -64,21 +57,26 @@ function DownloadToggle() {
         : "Downloading only the online-only photos you select. Click to download every one in this folder."}
       onClick={() => useApp.getState().setDownloadMode(all ? "selected" : "all")}
     >
-      <Icon glyph={CLOUD} /> {all ? "Download all" : "Download selected"}
+      <Icon glyph={GLYPH.cloud} /> {all ? "Download all" : "Download selected"}
     </button>
   );
 }
 
 export default function Toolbar() {
-  const { folder, back, forward, sort, thumbSize, open, goBack, goForward, refresh, setSort, setThumbSize } = useApp();
+  const folder = useApp((s) => s.folder);
+  const canBack = useApp((s) => s.back.length > 0);
+  const canForward = useApp((s) => s.forward.length > 0);
+  const sort = useApp((s) => s.sort);
+  const thumbSize = useApp((s) => s.thumbSize);
+  const { open, goBack, goForward, refresh, setSort, setThumbSize } = useApp.getState();
   // Bumped when the menu opens: panel checkmarks live outside React.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [typing, setTyping] = useState(false);
 
   return (
     <header className="toolbar">
-      <button className="tool" title="Back (Alt+Left)" disabled={!back.length} onClick={goBack}><Icon glyph={ICON.back} /></button>
-      <button className="tool" title="Forward (Alt+Right)" disabled={!forward.length} onClick={goForward}><Icon glyph={ICON.forward} /></button>
+      <button className="tool" title="Back (Alt+Left)" disabled={!canBack} onClick={goBack}><Icon glyph={GLYPH.back} /></button>
+      <button className="tool" title="Forward (Alt+Right)" disabled={!canForward} onClick={goForward}><Icon glyph={GLYPH.forward} /></button>
 
       {typing ? (
         <PathInput folder={folder} done={() => setTyping(false)} />
@@ -87,7 +85,7 @@ export default function Toolbar() {
         <nav className="crumbs" aria-label="Folder path" onClick={(e) => e.target === e.currentTarget && setTyping(true)}>
           {folder && crumbs(folder).map((c, i, all) => (
             <span key={c.path} className="crumb">
-              {i > 0 && <Icon glyph={ICON.next} />}
+              {i > 0 && <Icon glyph={GLYPH.chevronRight} />}
               <button aria-current={i === all.length - 1 ? "page" : undefined} onClick={() => open(c.path)}>{c.name}</button>
             </span>
           ))}
@@ -103,9 +101,9 @@ export default function Toolbar() {
       </select>
       <input className="size" type="range" min={96} max={320} step={8} value={thumbSize} aria-label="Thumbnail size"
         onChange={(e) => setThumbSize(Number(e.target.value))} />
-      <button className="tool" title="Refresh (F5)" disabled={!folder} onClick={refresh}><Icon glyph={ICON.refresh} /></button>
+      <button className="tool" title="Refresh (F5)" disabled={!folder} onClick={refresh}><Icon glyph={GLYPH.refresh} /></button>
 
-      <button className="tool" title="Panels and layout" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={ICON.more} /></button>
+      <button className="tool" title="Panels and layout" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={GLYPH.more} /></button>
       <div id="layout-menu" popover="auto" className="menu">
         {PANEL_LIST.map((p) => (
           <button key={p.id} role="menuitemcheckbox" aria-checked={isOpen(p.id)} onClick={() => { togglePanel(p.id); rerender(); }}>
