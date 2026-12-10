@@ -21,7 +21,7 @@ export function StackDialog() {
       <p className="dim">Groups photos taken in quick succession, like HDR brackets and panorama rows, so they can be merged in Camera Raw together.</p>
       <label>
         Shots at most
-        <input type="number" min={0} max={600} step={1} value={gap} onChange={(e) => setGap(Math.max(0, Number(e.target.value)))} style={{ width: 64 }} />
+        <input type="number" min={0} max={600} step={1} value={gap} onChange={(e) => setGap(Math.max(0, Number(e.target.value)))} className="field" />
         seconds apart
       </label>
       <p className="dim" style={{ marginTop: 12 }}>
@@ -29,11 +29,11 @@ export function StackDialog() {
           ? `${plural(found.length, "stack")} from ${found.flat().length} of ${plural(files.length, "photo")}.`
           : `No photos among these ${files.length} are that close together.`}
       </p>
-      <div className="row">
+      <div className="dialog-actions">
         <span className="grow" />
-        <button onClick={close}>Cancel</button>
+        <button className="btn" onClick={close}>Cancel</button>
         <button
-          className="primary"
+          className="btn primary"
           disabled={!found.length}
           onClick={() => {
             useApp.getState().setStacks([...useApp.getState().stacks, ...found]);

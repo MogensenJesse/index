@@ -30,10 +30,10 @@ class PanelBoundary extends Component<{ children: ReactNode }, { error: Error | 
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div className="panel empty">
+      <div className="panel empty-state">
         <p>
           This panel hit an error: {this.state.error.message}{" "}
-          <button className="link" onClick={() => this.setState({ error: null })}>
+          <button className="btn link" onClick={() => this.setState({ error: null })}>
             Try again
           </button>
         </p>
@@ -57,7 +57,7 @@ const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> =
   style: guard(Style),
 };
 
-const theme = { ...themeDark, gap: 6 }; // spaced panels over the Mica background; colours in styles.css
+const theme = { ...themeDark, gap: 6 }; // spaced cards on the window background; colours in styles.css
 
 export default function App() {
   const loupe = useApp((s) => s.loupe);

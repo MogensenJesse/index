@@ -10,7 +10,7 @@ export const LabelDot = ({ label }: { label: string | null }) =>
   label ? <span className="dot" style={{ background: LABEL_COLORS[label] ?? "#888" }} title={label} /> : null;
 
 export const Stars = ({ rating }: { rating: number }) =>
-  rating === -1 ? <span className="rejected">Rejected</span> : rating ? <span className="stars">{"★".repeat(rating)}</span> : null;
+  rating === -1 ? <span className="pill danger">Rejected</span> : rating ? <span className="stars">{"★".repeat(rating)}</span> : null;
 
 const Note = ({ glyph, text, title, busy }: { glyph: string; text: string; title: string; busy?: boolean }) => (
   <span className={`none${busy ? " busy" : ""}`} title={title}>

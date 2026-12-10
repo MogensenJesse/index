@@ -182,7 +182,7 @@ export default function Content() {
         {...drag.handlers}
       >
         {message ? (
-          <div className="empty fill">{message}</div>
+          <div className="empty-state">{message}</div>
         ) : (
           width > 0 && (
             <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>

@@ -221,9 +221,10 @@ img { image-orientation: none; }
 .o3 { transform: rotate(180deg); }
 .o6 { transform: rotate(90deg); }
 .o8 { transform: rotate(-90deg); }
+.frame { position: relative; width: 100%; aspect-ratio: 1; }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .stars { color: var(--star); font-size: 10px; letter-spacing: 1px; white-space: nowrap; }
-.none { padding: 8px; color: var(--text-3); font-size: var(--text-small); text-align: center; }
+.none { padding: 8px; color: var(--text-2); font-size: var(--text-small); text-align: center; }
 .none.busy { color: var(--accent); }
 .type { display: grid; justify-items: center; gap: 6px; color: var(--text-2); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; }
 .type .icon { font-size: 36px; }
@@ -234,7 +235,6 @@ img { image-orientation: none; }
 .tile:hover { background: var(--hover); }
 .tile.selected { background: var(--press); box-shadow: inset 0 0 0 1px var(--line-2); }
 .tile.lead { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.tile .frame { position: relative; width: 100%; aspect-ratio: 1; }
 .caption { display: flex; align-items: center; gap: 6px; height: 26px; color: var(--text-2); font-size: var(--text-small); }
 .caption .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .caption .pill { height: 18px; padding: 0 6px; }

@@ -48,17 +48,17 @@ export function RenameDialog() {
         {"{name}"}, {"{date}"}, {"{time}"} and {"{n}"}.
       </p>
       <div className="row">
-        <input type="text" aria-label="New name" value={template} onChange={(e) => setTemplate(e.target.value)} className="grow" spellCheck={false} autoFocus />
+        <input type="text" aria-label="New name" value={template} onChange={(e) => setTemplate(e.target.value)} className="field grow" spellCheck={false} autoFocus />
         <label>
           {"{n}"} from
-          <input type="number" min={0} value={start} onChange={(e) => setStart(Math.max(0, Number(e.target.value)))} style={{ width: 70 }} />
+          <input type="number" min={0} value={start} onChange={(e) => setStart(Math.max(0, Number(e.target.value)))} className="field" />
         </label>
         <label>
           digits
-          <input type="number" min={1} max={8} value={digits} onChange={(e) => setDigits(Math.min(8, Math.max(1, Number(e.target.value))))} style={{ width: 52 }} />
+          <input type="number" min={1} max={8} value={digits} onChange={(e) => setDigits(Math.min(8, Math.max(1, Number(e.target.value))))} className="field" />
         </label>
       </div>
-      <table className="renames">
+      <table className="table renames">
         <tbody>
           {plan.slice(0, SHOWN).map((r) => (
             <tr key={r.old}>
@@ -71,10 +71,10 @@ export function RenameDialog() {
       </table>
       {plan.length > SHOWN && <p className="dim">… and {plan.length - SHOWN} more</p>}
       {why && <p className="error">{why}</p>}
-      <div className="row">
+      <div className="dialog-actions">
         <span className="grow" />
-        <button onClick={close}>Cancel</button>
-        <button className="primary" disabled={busy || !!why || !changes.length} onClick={apply}>
+        <button className="btn" onClick={close}>Cancel</button>
+        <button className="btn primary" disabled={busy || !!why || !changes.length} onClick={apply}>
           {busy ? "Renaming…" : `Rename ${changes.length}`}
         </button>
       </div>

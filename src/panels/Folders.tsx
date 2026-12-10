@@ -52,7 +52,7 @@ export default function Folders() {
     return (
       <div key={f.path} role="none">
         <div ref={isCurrent ? current : undefined} role="treeitem" aria-expanded={isOpen} aria-selected={isCurrent}
-          className={"tree-row" + (isCurrent ? " current" : "")} style={{ paddingLeft: 6 + depth * 14 }}>
+          className={"list-item tree-row" + (isCurrent ? " current" : "")} style={{ paddingLeft: 6 + depth * 14 }}>
           <button className="twisty" tabIndex={-1} aria-label={isOpen ? "Collapse" : "Expand"}
             style={{ visibility: !f.hasChildren || (kids && !kids.length) ? "hidden" : undefined }} onClick={() => toggle(f.path)}>
             <Icon glyph={isOpen ? GLYPH.chevronDown : GLYPH.chevronRight} />

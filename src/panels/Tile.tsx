@@ -51,7 +51,7 @@ export const Tile = memo(function Tile({ file, index, selected, lead, big, stack
         <Photo file={file} sizes={big ? ["medium", "thumb"] : ["thumb", "medium"]} />
         {stackKey ? (
           <button
-            className="badge"
+            className="pill solid accent badge"
             title={stackOpen ? "Collapse stack" : `Stack of ${stackSize}: expand`}
             onClick={(e) => (e.stopPropagation(), useApp.getState().toggleStack(stackKey))}
             onDoubleClick={(e) => e.stopPropagation()}
@@ -59,10 +59,10 @@ export const Tile = memo(function Tile({ file, index, selected, lead, big, stack
             {STACK_ICON} {stackOpen ? `1/${stackSize}` : stackSize}
           </button>
         ) : (
-          stackOpen && <span className="chip" title={`Photo ${stackPos} of a stack of ${stackSize}`}>{stackPos}/{stackSize}</span>
+          stackOpen && <span className="pill solid stack chip" title={`Photo ${stackPos} of a stack of ${stackSize}`}>{stackPos}/{stackSize}</span>
         )}
         {outdated && (
-          <span className="outdated" title="Pasted settings don't show yet: open it in Camera Raw, change anything and click Done to update the preview">
+          <span className="pill solid warn outdated" title="Pasted settings don't show yet: open it in Camera Raw, change anything and click Done to update the preview">
             {"↻"}
           </span>
         )}

@@ -45,17 +45,17 @@ export function PasteDialog() {
       <div className="checks">
         {clip.groups.map(([g, n]) => (
           <label key={g}>
-            <input type="checkbox" checked={!off.includes(g)} onChange={(e) => setOff(e.target.checked ? off.filter((x) => x !== g) : [...off, g])} />
+            <input className="check" type="checkbox" checked={!off.includes(g)} onChange={(e) => setOff(e.target.checked ? off.filter((x) => x !== g) : [...off, g])} />
             {g} <span className="dim">({n})</span>
           </label>
         ))}
       </div>
-      <div className="row">
-        <button className="link" onClick={() => setOff([])}>All</button>
-        <button className="link" onClick={() => setOff(clip.groups.map(([g]) => g))}>None</button>
+      <div className="dialog-actions">
+        <button className="btn link" onClick={() => setOff([])}>All</button>
+        <button className="btn link" onClick={() => setOff(clip.groups.map(([g]) => g))}>None</button>
         <span className="grow" />
-        <button onClick={close}>Cancel</button>
-        <button className="primary" disabled={busy || !on.length || !targets.length} onClick={paste}>
+        <button className="btn" onClick={close}>Cancel</button>
+        <button className="btn primary" disabled={busy || !on.length || !targets.length} onClick={paste}>
           {busy ? "Pasting…" : "Paste"}
         </button>
       </div>

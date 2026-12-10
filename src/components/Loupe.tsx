@@ -46,7 +46,7 @@ export default function Loupe() {
         <span className="dim">
           ← → browse · {full ? (zoom ? "click or Z: fit · drag to pan" : "click or Z: 100 %") : "no full-size preview"} · Esc close
         </span>
-        <button className="tool" title="Close (Esc)" onClick={close}>
+        <button className="btn ghost icon" title="Close (Esc)" onClick={close}>
           <Icon glyph={GLYPH.close} />
         </button>
       </header>

@@ -48,3 +48,25 @@ In `src/`:
 - `components/`: toolbar, status bar, right-click menu, loupe, photo and zoom. `dialogs/`: paste, auto-stack, rename.
 - `panels/`: the dockview panels; the layout is saved in localStorage.
 - Tests sit next to the code as `*.test.ts`.
+
+## UI kit
+
+Every style comes from the kit in `src/ui/`; `src/styles.css` only lays out Index's own panels with it.
+
+- `tokens.css`: the values. Neutral greys with no hue cast (`--bg-0` window, `--bg-1` panels, `--bg-2` controls,
+  `--bg-3` menus and dialogs), text in three strengths, one lavender `--accent`, status colours with a soft tint each,
+  the Bridge label colours, type sizes, 4 px spacing steps, radii.
+- `kit.css`: the components (button, segmented control, field, slider, checkbox, pill, menu, dialog, card and tabs,
+  table, list item, breadcrumbs, toolbar, empty state, status bar, photo tile). Use these classes before adding CSS.
+- `kit/*.html`: one example per component. With `pnpm dev` (or `pnpm tauri dev`) running, open
+  <http://localhost:1420/kit.html> to see them all; the build leaves the page out.
+- Rules: photo selection stays neutral so colours read true; lavender only for primary actions, checkboxes, focus,
+  the active tab, the slider and the lead photo. Text uses Cal Sans Flex's UI form, titles its Geo form
+  (`font-variation-settings: "GEOM" 100`). Icons are Segoe Fluent Icons (`src/icons.tsx`).
+
+The font is Cal Sans Flex, trimmed to the axes Index uses (optical size, geometric form 25–100, weight 400–700):
+
+```powershell
+python -m fontTools.varLib.instancer CalSansFlexVF.ttf ital=0 SHRP=0 YTAS=1440 GE1M=0 GE2M=0 GE3M=0 GEOM=25:100 -o calsans.ttf
+python -m fontTools.ttLib.woff2 compress -o src\ui\fonts\CalSansFlex.woff2 calsans.ttf
+```

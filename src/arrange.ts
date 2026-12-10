@@ -11,11 +11,11 @@ export const NO_FILTERS: Filters = { label: [], rating: [], type: [], orientatio
 
 /** Bridge's default label colours, in its order: Ctrl+6 to Ctrl+9 set the first four. */
 export const LABEL_COLORS: Record<string, string> = {
-  Select: "#e5484d",
-  Second: "#f5c33b",
-  Approved: "#46a758",
-  Review: "#3e8ce6",
-  "To Do": "#8e4ec6",
+  Select: "var(--label-select)",
+  Second: "var(--label-second)",
+  Approved: "var(--label-approved)",
+  Review: "var(--label-review)",
+  "To Do": "var(--label-todo)",
 };
 export const LABELS = Object.keys(LABEL_COLORS);
 

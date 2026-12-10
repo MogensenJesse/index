@@ -55,9 +55,9 @@ export function ContextMenu() {
   if (!paths.length) return null;
   const fail = (e: unknown) => notify(String(e), true);
   const item = (label: ReactNode, keys: string, run: () => void, disabled = false) => (
-    <button role="menuitem" disabled={disabled} onClick={() => (close(), run())}>
+    <button className="menu-item" role="menuitem" disabled={disabled} onClick={() => (close(), run())}>
       <span className="grow">{label}</span>
-      <span className="keys">{keys}</span>
+      <span className="kbd">{keys}</span>
     </button>
   );
   const copyPaths = () =>
@@ -70,7 +70,7 @@ export function ContextMenu() {
       {item(paths.length > 1 ? `Copy ${paths.length} paths` : "Copy path", "", copyPaths)}
       {photos.length > 0 && (
         <>
-          <hr />
+          <hr className="menu-sep" />
           <div className="stars-row" role="group" aria-label="Rating">
             {[0, 1, 2, 3, 4, 5].map((n) => (
               <button key={n} title={n ? `${plural(n, "star")} (Ctrl+${n})` : "No rating (Ctrl+0)"} onClick={() => (close(), rate(n))}>
@@ -79,22 +79,22 @@ export function ContextMenu() {
             ))}
           </div>
           {item("Reject", "Alt+Del", () => rate(-1))}
-          <hr />
+          <hr className="menu-sep" />
           {LABELS.map((l, i) => (
-            <button key={l} role="menuitem" onClick={() => (close(), toggleLabel(l))}>
+            <button key={l} className="menu-item" role="menuitem" onClick={() => (close(), toggleLabel(l))}>
               <span className="dot" style={{ background: LABEL_COLORS[l] }} />
               <span className="grow">{l}</span>
-              <span className="keys">{i < 4 ? `Ctrl+${i + 6}` : ""}</span>
+              <span className="kbd">{i < 4 ? `Ctrl+${i + 6}` : ""}</span>
             </button>
           ))}
-          <hr />
+          <hr className="menu-sep" />
           {item("Copy Camera Raw settings", "Ctrl+Alt+C", copySettings)}
           {item("Paste Camera Raw settings…", "Ctrl+Alt+V", pasteSettings, !clip)}
-          <hr />
+          <hr className="menu-sep" />
           {item("Stack", "Ctrl+G", stackChosen)}
           {item("Unstack", "Ctrl+Shift+G", unstackChosen)}
           {item("Auto-stack…", "", () => setDialog("stack"))}
-          <hr />
+          <hr className="menu-sep" />
           {item("Batch rename…", "Ctrl+Shift+R", () => setDialog("rename"))}
         </>
       )}
@@ -112,14 +112,14 @@ function StyleSection({ photos, folders, close }: { photos: FileEntry[]; folders
   const raws = photos.filter((f) => f.raw).map((f) => f.path);
   if (!raws.length && !folders.length) return null;
   const item = (label: string, run: () => void, disabled = false, title?: string) => (
-    <button role="menuitem" disabled={busy || disabled} title={title} onClick={() => (close(), run())}>
+    <button className="menu-item" role="menuitem" disabled={busy || disabled} title={title} onClick={() => (close(), run())}>
       <span className="grow">{label}</span>
     </button>
   );
   return (
     <>
-      <hr />
-      <div className="menu-head">My style · {learned} learned</div>
+      <hr className="menu-sep" />
+      <div className="menu-label">My style · {learned} learned</div>
       {raws.length > 0 && (
         <>
           {item(`Apply my style to ${plural(raws.length, "photo")}`, () => style.apply(raws), !learned, learned ? TIP.apply : TIP.unlearned)}

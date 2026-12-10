@@ -15,7 +15,7 @@ export default function Preview() {
   const [zoom, setZoom] = useState(false);
   const one = chosen.length === 1 ? chosen[0] : null;
   useEffect(() => setZoom(false), [one?.path]); // another photo starts fitted
-  if (!chosen.length) return <div className="panel empty">Select a photo</div>;
+  if (!chosen.length) return <div className="panel empty-state">Select a photo</div>;
   if (one)
     return (
       <div className="panel preview">

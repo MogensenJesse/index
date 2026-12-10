@@ -15,7 +15,7 @@ export function StatusBar() {
   const hidden = total - ordered.length;
   const picked = folderPicks + chosen.length;
   return (
-    <footer className="status" role="status">
+    <footer className="statusbar" role="status">
       {notice ? (
         <span className={notice.error ? "error" : undefined}>{notice.text}</span>
       ) : (

@@ -41,7 +41,7 @@ export function ConvertButton() {
   if (!folder) return null;
   if (progress && !progress.finished)
     return (
-      <span className="tool text" role="status" title="Adobe DNG Converter runs in the background; new DNGs appear as each batch finishes.">
+      <span className="btn ghost accent" role="status" title="Adobe DNG Converter runs in the background; new DNGs appear as each batch finishes.">
         <Icon glyph={GLYPH.sync} spin /> Converting to DNG · {progress.done} of {progress.total}
       </span>
     );
@@ -51,7 +51,7 @@ export function ConvertButton() {
   if (problems.length || ai.length)
     return (
       <>
-        <button className="tool warn" popoverTarget="convert-problem">
+        <button className="btn ghost warn" popoverTarget="convert-problem">
           <Icon glyph={GLYPH.warning} />{" "}
           {error ? "Couldn't convert" : problems.length ? `${problems.length} not converted` : `${ai.length} need AI edits updated`}
         </button>
@@ -65,7 +65,7 @@ export function ConvertButton() {
           )}
           {ai.length > 0 && (
             <>
-              <p className="note">
+              <p className="menu-note">
                 {plural(ai.length, "photo")} had AI edits (masks, Remove, Denoise), which DNG Converter doesn't
                 carry over. In Camera Raw, click Update AI edits on each, then Done.
               </p>
@@ -76,30 +76,30 @@ export function ConvertButton() {
               </ul>
             </>
           )}
-          <div className="actions">
+          <div className="menu-actions">
             {ai.length > 0 && (
               <button
-                className="primary"
+                className="btn primary"
                 onClick={() => (dismiss(), openFiles(ai))}
               >
                 Open {ai.length} in Camera Raw
               </button>
             )}
-            <button onClick={dismiss}>Dismiss</button>
+            <button className="btn" onClick={dismiss}>Dismiss</button>
           </div>
         </div>
       </>
     );
   if (clean)
     return (
-      <span className="tool text" role="status">
+      <span className="btn ghost accent" role="status">
         <Icon glyph={GLYPH.check} /> Converted {progress.total} to DNG
       </span>
     );
   if (!targets.length) return null;
   return (
     <button
-      className="tool text"
+      className="btn ghost accent"
       onClick={start}
       title="Converts with Adobe DNG Converter. Each DNG gets a full-size preview with your Camera Raw edits; the originals and their .xmp and .acr move to an Originals subfolder."
     >

@@ -1,6 +1,6 @@
 // The bar above the panels: back/forward, the folder path (crumbs, or typed), convert, download mode, sort, tile
 // size, refresh, and the panels menu.
-import { useReducer, useState } from "react";
+import { useReducer, useState, type CSSProperties } from "react";
 import { api } from "../api";
 import { awaitsDownload, type SortKey } from "../arrange";
 import { cleanPath, crumbs } from "../format";
@@ -25,7 +25,7 @@ function PathInput({ folder, done }: { folder: string | null; done: () => void }
   }
   return (
     <input
-      className={`path${error ? " bad" : ""}`}
+      className={`field path${error ? " invalid" : ""}`}
       aria-label="Folder path"
       title={error ?? undefined}
       value={value}
@@ -50,7 +50,7 @@ function DownloadToggle() {
   const all = mode === "all";
   return (
     <button
-      className="tool text"
+      className="btn ghost"
       aria-pressed={all}
       title={all
         ? "Downloading every online-only photo in this folder. Click to download only the photos you select."
@@ -61,6 +61,9 @@ function DownloadToggle() {
     </button>
   );
 }
+
+const SORTS: [SortKey, string][] = [["name", "Name"], ["date", "Date"], ["rating", "Rating"]];
+const [MIN, MAX] = [96, 320]; // tile size range, px
 
 export default function Toolbar() {
   const folder = useApp((s) => s.folder);
@@ -75,8 +78,8 @@ export default function Toolbar() {
 
   return (
     <header className="toolbar">
-      <button className="tool" title="Back (Alt+Left)" disabled={!canBack} onClick={goBack}><Icon glyph={GLYPH.back} /></button>
-      <button className="tool" title="Forward (Alt+Right)" disabled={!canForward} onClick={goForward}><Icon glyph={GLYPH.forward} /></button>
+      <button className="btn ghost icon" title="Back (Alt+Left)" disabled={!canBack} onClick={goBack}><Icon glyph={GLYPH.back} /></button>
+      <button className="btn ghost icon" title="Forward (Alt+Right)" disabled={!canForward} onClick={goForward}><Icon glyph={GLYPH.forward} /></button>
 
       {typing ? (
         <PathInput folder={folder} done={() => setTyping(false)} />
@@ -94,24 +97,25 @@ export default function Toolbar() {
 
       <ConvertButton />
       <DownloadToggle />
-      <select className="tool" aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-        <option value="name">Name</option>
-        <option value="date">Date</option>
-        <option value="rating">Rating</option>
-      </select>
-      <input className="size" type="range" min={96} max={320} step={8} value={thumbSize} aria-label="Thumbnail size"
+      <div className="segmented" role="radiogroup" aria-label="Sort by">
+        {SORTS.map(([key, label]) => (
+          <button key={key} role="radio" aria-checked={sort === key} onClick={() => setSort(key)}>{label}</button>
+        ))}
+      </div>
+      <input className="slider" type="range" min={MIN} max={MAX} step={8} value={thumbSize} aria-label="Thumbnail size"
+        style={{ "--fill": `${((thumbSize - MIN) / (MAX - MIN)) * 100}%` } as CSSProperties}
         onChange={(e) => setThumbSize(Number(e.target.value))} />
-      <button className="tool" title="Refresh (F5)" disabled={!folder} onClick={refresh}><Icon glyph={GLYPH.refresh} /></button>
+      <button className="btn ghost icon" title="Refresh (F5)" disabled={!folder} onClick={refresh}><Icon glyph={GLYPH.refresh} /></button>
 
-      <button className="tool" title="Panels and layout" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={GLYPH.more} /></button>
+      <button className="btn ghost icon" title="Panels and layout" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={GLYPH.more} /></button>
       <div id="layout-menu" popover="auto" className="menu">
         {PANEL_LIST.map((p) => (
-          <button key={p.id} role="menuitemcheckbox" aria-checked={isOpen(p.id)} onClick={() => { togglePanel(p.id); rerender(); }}>
-            <span className="check">{isOpen(p.id) ? "\u2713" : ""}</span>{p.title}
+          <button key={p.id} className="menu-item" role="menuitemcheckbox" aria-checked={isOpen(p.id)} onClick={() => { togglePanel(p.id); rerender(); }}>
+            <span className="tick">{isOpen(p.id) ? "\u2713" : ""}</span>{p.title}
           </button>
         ))}
-        <hr />
-        <button onClick={() => { resetLayout(); rerender(); }}>Reset layout</button>
+        <hr className="menu-sep" />
+        <button className="menu-item" onClick={() => { resetLayout(); rerender(); }}>Reset layout</button>
       </div>
     </header>
   );

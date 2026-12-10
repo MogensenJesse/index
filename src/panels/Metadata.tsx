@@ -43,7 +43,7 @@ function rows(f: FileEntry): [string, ReactNode][] {
 
 export default function Metadata() {
   const chosen = useChosen();
-  if (!chosen.length) return <div className="panel empty">Select a photo</div>;
+  if (!chosen.length) return <div className="panel empty-state">Select a photo</div>;
   const list: [string, ReactNode][] =
     chosen.length === 1
       ? rows(chosen[0])

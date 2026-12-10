@@ -19,7 +19,7 @@ export default function Style() {
 
   if (learned === undefined) return <div className="panel" />;
   if (learned === null)
-    return <div className="panel empty">Apply My Style wasn't found in Documents\Tools\ApplyMyStyle.</div>;
+    return <div className="panel empty-state">Apply My Style wasn't found in Documents\Tools\ApplyMyStyle.</div>;
   // Nothing selected: AI-mask updates look through the whole folder.
   const maskTargets = raws.length ? raws : ordered.filter((f) => f.raw).map((f) => f.path);
   return (
@@ -27,22 +27,22 @@ export default function Style() {
       <p className="dim">
         {learned ? `${plural(learned, "edited photo")} learned` : "Nothing learned yet: open a folder of edited photos and click Learn from this folder."}
       </p>
-      <button disabled={busy || !folder} title={TIP.learnFolder} onClick={() => style.learnFolders([folder!])}>
+      <button className="btn" disabled={busy || !folder} title={TIP.learnFolder} onClick={() => style.learnFolders([folder!])}>
         Learn from this folder
       </button>
-      <button disabled={busy || !raws.length} onClick={() => style.learn(raws)}>
+      <button className="btn" disabled={busy || !raws.length} onClick={() => style.learn(raws)}>
         Learn from selected photos
       </button>
-      <button className="primary" disabled={busy || !raws.length || !learned} title={learned ? TIP.apply : TIP.unlearned} onClick={() => style.apply(raws)}>
+      <button className="btn primary" disabled={busy || !raws.length || !learned} title={learned ? TIP.apply : TIP.unlearned} onClick={() => style.apply(raws)}>
         Apply to {raws.length ? plural(raws.length, "photo") : "selected photos"}
       </button>
-      <button disabled={busy || !maskTargets.length} onClick={() => style.openAiMasks(maskTargets)}>
+      <button className="btn" disabled={busy || !maskTargets.length} onClick={() => style.openAiMasks(maskTargets)}>
         Open AI-mask updates in Camera Raw
       </button>
-      <button disabled={busy || !raws.length} title={TIP.clean} onClick={() => style.clean(raws)}>
+      <button className="btn" disabled={busy || !raws.length} title={TIP.clean} onClick={() => style.clean(raws)}>
         Remove style keywords
       </button>
-      <button disabled={busy || !learned} onClick={() => (reset ? (setReset(false), style.reset()) : setReset(true))}>
+      <button className={reset ? "btn danger" : "btn"} disabled={busy || !learned} onClick={() => (reset ? (setReset(false), style.reset()) : setReset(true))}>
         {reset ? `Forget all ${learned}? Click again` : "Reset learning"}
       </button>
       <pre className="log" aria-live="polite">{report || "Select raw photos, then click a button."}</pre>

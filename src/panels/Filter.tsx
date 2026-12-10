@@ -27,7 +27,7 @@ export default function Filter() {
     return out;
   }, [files]);
 
-  if (!files.length) return <div className="panel empty">No photos to filter</div>;
+  if (!files.length) return <div className="panel empty-state">No photos to filter</div>;
   const { toggleFilter, clearFilters } = useApp.getState();
   const active = Object.values(filters).some((v) => v.length);
   return (
@@ -35,14 +35,14 @@ export default function Filter() {
       <div className="filter-head">
         <span>{active ? `${shown} of ${files.length} shown` : plural(files.length, "file")}</span>
         {active && (
-          <button className="link" onClick={clearFilters}>
+          <button className="btn link" onClick={clearFilters}>
             Clear
           </button>
         )}
       </div>
       {SECTIONS.map(({ facet, title, order }) => (
         <section key={facet}>
-          <h3>{title}</h3>
+          <h3 className="t-caption">{title}</h3>
           {[...counts[facet].keys()]
             .sort((a, b) => rank(order, a) - rank(order, b) || a.localeCompare(b))
             .map((value) => {
@@ -50,12 +50,12 @@ export default function Filter() {
               return (
                 <button
                   key={value}
-                  className={`filter-row${on ? " on" : ""}`}
+                  className="list-item filter-row"
                   role="checkbox"
                   aria-checked={on}
                   onClick={() => toggleFilter(facet, value)}
                 >
-                  <span className="box">{on ? "✓" : ""}</span>
+                  <span className="check" />
                   {facet === "label" && LABEL_COLORS[value] && <span className="dot" style={{ background: LABEL_COLORS[value] }} />}
                   <span className="value">{value}</span>
                   <span className="count">{counts[facet].get(value)}</span>
