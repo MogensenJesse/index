@@ -1,7 +1,9 @@
-// The right-click menu, for what's selected: folders and photos get Open, Explorer and Copy path; photos also rating,
-// label, Camera Raw settings, stacks, rename and My Style. On empty space it's about the open folder.
+// The right-click menu. For what's selected in the grid: folders and photos get Open, Explorer and Copy path; photos
+// also rating, label, Camera Raw settings, stacks, rename and My Style; on empty space it's about the open folder.
+// Elsewhere (tabs, the tree, Favorites, text fields) it shows the list of items it was given.
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { copySettings, openFiles, pasteSettings, rate, stackChosen, toggleLabel, unstackChosen } from "../actions";
+import { createPortal } from "react-dom";
+import { copySettings, copyText, openFiles, pasteSettings, rate, stackChosen, toggleLabel, unstackChosen } from "../actions";
 import { api, type FileEntry } from "../api";
 import { LABELS, LABEL_COLORS } from "../arrange";
 import { plural } from "../format";
@@ -20,7 +22,7 @@ export function ContextMenu() {
 
   useEffect(() => {
     if (!at) return;
-    ref.current?.querySelector("button")?.focus();
+    if (!at.items) ref.current?.querySelector("button")?.focus(); // a list of items leaves the focus: Paste needs the field
     const away = (e: Event) => !ref.current?.contains(e.target as Node) && close();
     const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("mousedown", away);
@@ -48,7 +50,26 @@ export function ContextMenu() {
     return () => observer.disconnect();
   }, [at]);
 
-  if (!at || !folder) return null;
+  if (!at) return null;
+  // In a modal dialog the rest of the window takes no clicks: the menu goes into the dialog.
+  const host = document.querySelector("dialog[open]") ?? document.body;
+  if (at.items)
+    return createPortal(
+      <div ref={ref} className="menu context" role="menu" style={{ left: at.x, top: at.y }}>
+        {at.items.map((e, i) =>
+          e ? (
+            <button key={i} className="menu-item" role="menuitem" disabled={e.disabled} onMouseDown={(ev) => ev.preventDefault()} onClick={() => (close(), e.run())}>
+              <span className="grow">{e.label}</span>
+              {e.keys && <span className="kbd">{e.keys}</span>}
+            </button>
+          ) : (
+            <hr key={i} className="menu-sep" />
+          ),
+        )}
+      </div>,
+      host,
+    );
+  if (!folder) return null;
   const photos = at.here ? [] : chosenNow();
   const subs = at.here ? [] : folders.filter((f) => selected.has(f.path));
   const paths = at.here ? [folder] : [...subs.map((f) => f.path), ...photos.map((f) => f.path)];
@@ -60,14 +81,16 @@ export function ContextMenu() {
       <span className="kbd">{keys}</span>
     </button>
   );
-  const copyPaths = () =>
-    navigator.clipboard.writeText(paths.join("\r\n")).then(() => notify(paths.length > 1 ? `Copied ${paths.length} paths` : `Copied ${paths[0]}`), fail);
-  return (
+  const copyPaths = () => copyText(paths.join("\r\n"), paths.length > 1 ? `Copied ${paths.length} paths` : `Copied ${paths[0]}`);
+  const pinnable = at.here || (subs.length === 1 && !photos.length);
+  const pinned = useApp.getState().pinned.includes(paths[0]);
+  return createPortal(
     <div ref={ref} className="menu context" role="menu" style={{ left: at.x, top: at.y }}>
       {subs.length === 1 && !photos.length && item("Open", "Enter", () => useApp.getState().open(subs[0].path))}
       {photos.length > 0 && item("Open in Camera Raw", "Double-click", () => openFiles(photos.map((f) => f.path)))}
       {item(at.here ? "Open in Explorer" : "Show in Explorer", "", () => api.reveal(paths[0], !!at.here).catch(fail))}
       {item(paths.length > 1 ? `Copy ${paths.length} paths` : "Copy path", "", copyPaths)}
+      {pinnable && item(pinned ? "Unpin from Favorites" : "Pin to Favorites", "", () => useApp.getState().togglePin(paths[0]))}
       {photos.length > 0 && (
         <>
           <hr className="menu-sep" />
@@ -99,7 +122,8 @@ export function ContextMenu() {
         </>
       )}
       <StyleSection photos={photos} folders={at.here ? [folder] : subs.map((f) => f.path)} close={close} />
-    </div>
+    </div>,
+    host,
   );
 }
 

@@ -21,6 +21,7 @@ export default function Content() {
   const { visible, stackOf } = useArranged();
   const expanded = useApp((s) => s.expanded);
   const pasted = useApp((s) => s.pasted);
+  const query = useApp((s) => s.search).trim();
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   // Everything the grid shows, in order: subfolders, then photos. Selection and the keyboard work on this list.
@@ -175,6 +176,7 @@ export default function Content() {
       <div
         ref={scroller}
         className="grid"
+        data-scrollbar
         tabIndex={0}
         onClick={onClick}
         onDoubleClick={onDoubleClick}
@@ -196,7 +198,7 @@ export default function Content() {
                   {Array.from({ length: Math.min(cols, count - row.index * cols) }, (_, j) => {
                     const k = row.index * cols + j;
                     const path = items[k].path;
-                    if (isFolder(k)) return <FolderTile key={path} folder={folders[k]} index={k} selected={selected.has(path)} lead={path === lead} />;
+                    if (isFolder(k)) return <FolderTile key={path} folder={folders[k]} index={k} selected={selected.has(path)} lead={path === lead} query={query} />;
                     const f = visible[k - folders.length];
                     const stack = stackOf.get(f.path);
                     return (
@@ -212,6 +214,7 @@ export default function Content() {
                         stackPos={stack ? stack.files.indexOf(f) + 1 : 0}
                         stackOpen={!!stack && expanded.has(stack.key)}
                         outdated={(f.preview?.date ?? 0) < (pasted[f.path] ?? 0)}
+                        query={query}
                       />
                     );
                   })}

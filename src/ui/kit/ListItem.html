@@ -1,15 +1,20 @@
-<!-- @dsCard group="Navigation" height=230 -->
+<!-- @dsCard group="Navigation" height=250 -->
 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px">
   <div>
-    <div class="list-item" style="padding-left: 6px"><span class="icon dim" style="font-size: 9px">&#xE70D;</span> Photos</div>
-    <div class="list-item" style="padding-left: 20px"><span class="icon dim" style="font-size: 9px">&#xE76C;</span> 2025 Tryout</div>
-    <div class="list-item" style="padding-left: 20px"><span class="icon dim" style="font-size: 9px">&#xE70D;</span> 2026 Huisje</div>
-    <div class="list-item current" style="padding-left: 34px"><span style="width: 9px"></span> _RAW</div>
+    <div class="list-item" style="padding-left: 6px"><span class="icon dim" style="font-size: 9px">&#xE70D;</span><span class="icon place" style="color: var(--place-drive)">&#xEDA2;</span>C:</div>
+    <div class="list-item" style="padding-left: 20px"><span class="icon dim" style="font-size: 9px">&#xE70D;</span><span class="icon place" style="color: var(--place-home)">&#xE80F;</span>sam</div>
+    <div class="list-item" style="padding-left: 34px"><span class="icon dim" style="font-size: 9px">&#xE76C;</span><span class="icon place" style="color: var(--place-desktop)">&#xE7F4;</span>Desktop</div>
+    <div class="list-item" style="padding-left: 34px"><span class="icon dim" style="font-size: 9px">&#xE70D;</span><span class="icon place" style="color: var(--place-pictures)">&#xE8B9;</span>Pictures</div>
+    <div class="list-item current" style="padding-left: 48px"><span style="width: 9px"></span><span class="icon place"></span>2026 Huisje</div>
+    <div class="list-item" style="padding-left: 34px"><span class="icon dim" style="font-size: 9px">&#xE76C;</span><span class="icon place" style="color: var(--place-cloud)">&#xE753;</span>QSync</div>
   </div>
   <div>
     <div class="t-caption" style="margin: 0 8px 4px">Labels</div>
     <button class="list-item" aria-pressed="true"><span class="check"></span><span class="dot" style="background: var(--label-select)"></span><span class="value">Select</span><span class="count">3</span></button>
     <button class="list-item" aria-pressed="false"><span class="check"></span><span class="dot" style="background: var(--label-second)"></span><span class="value">Second</span><span class="count">1</span></button>
     <button class="list-item" aria-pressed="false"><span class="check"></span><span class="value">No label</span><span class="count">4</span></button>
+    <div class="t-caption" style="margin: 12px 8px 4px">Favorites</div>
+    <button class="list-item current"><span class="icon place"></span><span class="value">_RAW</span><span class="count">2023 10</span></button>
+    <button class="list-item"><span class="icon place" style="color: var(--place-downloads)">&#xE896;</span><span class="value">Downloads</span><span class="count">sam</span></button>
   </div>
 </div>

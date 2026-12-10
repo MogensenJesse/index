@@ -3,7 +3,7 @@
 import { api } from "./api";
 import { stems } from "./arrange";
 import { basename } from "./format";
-import { chosenNow, useApp } from "./store";
+import { chosenNow, useApp, type MenuEntry } from "./store";
 
 /** Bridge's toggle: a label every chosen photo already has comes off, otherwise it goes on. */
 export function toggleLabel(label: string) {
@@ -66,4 +66,22 @@ export function openFiles(paths: string[]) {
       (e) => (s.notify(String(e), true), false),
     )
     .finally(() => clearTimeout(slow));
+}
+
+/** Copies text to the clipboard and says so. */
+export function copyText(text: string, said = `Copied ${text}`) {
+  const { notify } = useApp.getState();
+  navigator.clipboard.writeText(text).then(() => notify(said), (e) => notify(String(e), true));
+}
+
+/** The right-click menu of a folder in the tree or Favorites. */
+export function folderMenu(path: string): MenuEntry[] {
+  const s = useApp.getState();
+  return [
+    { label: "Open", run: () => s.open(path) },
+    { label: "Open in Explorer", run: () => api.reveal(path, true).catch((e) => s.notify(String(e), true)) },
+    { label: "Copy path", run: () => copyText(path) },
+    null,
+    { label: s.pinned.includes(path) ? "Unpin from Favorites" : "Pin to Favorites", run: () => s.togglePin(path) },
+  ];
 }

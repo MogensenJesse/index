@@ -1,14 +1,14 @@
-// The window's title bar: the app icon, back/forward, the folder path (crumbs, or typed), convert, download mode, the
-// panels menu and the window buttons. Windows draws no frame (decorations off); the bar's empty space moves the window.
-import { useEffect, useReducer, useState } from "react";
+// The window's title bar: the app icon, back/forward, the folder path (crumbs, or typed), the search box, convert,
+// download mode, the panels menu and the window buttons. Windows draws no frame (decorations off); the bar's empty space moves the window.
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import logo from "../../src-tauri/icons/128x128.png?no-inline"; // the CSP blocks the data: URL Vite would inline
 import { api } from "../api";
-import { awaitsDownload } from "../arrange";
+import { awaitsDownload, matches, nextMatch } from "../arrange";
 import { cleanPath, crumbs } from "../format";
 import { GLYPH, Icon } from "../icons";
 import { PANEL_LIST, isOpen, resetLayout, togglePanel } from "../layout";
-import { useApp } from "../store";
+import { useApp, useArranged } from "../store";
 import { ConvertButton } from "./ConvertButton";
 
 /** The path bar while typing: Enter opens the folder if it exists, Esc or clicking away goes back to the crumbs. */
@@ -64,6 +64,34 @@ function DownloadToggle() {
   );
 }
 
+/** Searches the open folder by name, like Explorer's box beside the path (Ctrl+F): matching tiles stand out in
+ * Content, the rest fade; Enter selects the next match, Shift+Enter the one before, Esc clears. */
+function Search() {
+  const search = useApp((s) => s.search);
+  const folders = useApp((s) => s.folders);
+  const { visible } = useArranged();
+  const items = useMemo(() => [...folders, ...visible], [folders, visible]);
+  const query = search.trim();
+  const found = query ? items.filter((f) => matches(f.name, query)).length : 0;
+  const step = (back: boolean) => {
+    const s = useApp.getState();
+    const i = nextMatch(items.map((f) => f.name), query, items.findIndex((f) => f.path === s.lead), back);
+    if (i >= 0) s.select(items, i, "single");
+  };
+  return (
+    <label className="search">
+      <Icon glyph={GLYPH.search} />
+      <input value={search} placeholder="Search this folder" aria-label="Search this folder (Ctrl+F)" spellCheck={false}
+        onChange={(e) => useApp.getState().setSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && query) step(e.shiftKey);
+          else if (e.key === "Escape") search ? useApp.getState().setSearch("") : e.currentTarget.blur();
+        }} />
+      {query && <span className="kbd">{found ? `${found} found` : "None"}</span>}
+    </label>
+  );
+}
+
 /** Minimize, maximize or restore, close: Windows' own caption buttons, drawn by the app. */
 function WindowButtons() {
   const win = getCurrentWindow();
@@ -115,6 +143,7 @@ export default function Toolbar() {
           ))}
         </nav>
       )}
+      <Search />
       <div className="drag" data-tauri-drag-region />
 
       <ConvertButton />

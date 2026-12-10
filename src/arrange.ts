@@ -137,3 +137,17 @@ export function nextIndex(key: string, i: number, count: number, cols: number): 
       return null;
   }
 }
+
+/** The search box's rule: the name holds the query, any letter case. */
+export const matches = (name: string, query: string) => name.toLowerCase().includes(query.toLowerCase());
+
+/** The next item after `from` (back: before it) whose name matches, wrapping round; -1 when none does. */
+export function nextMatch(names: string[], query: string, from: number, back = false) {
+  const n = names.length;
+  const start = from < 0 && back ? n : from; // nothing selected: forward starts at the top, back at the bottom
+  for (let k = 1; k <= n; k++) {
+    const i = (((start + (back ? -k : k)) % n) + n) % n;
+    if (matches(names[i], query)) return i;
+  }
+  return -1;
+}

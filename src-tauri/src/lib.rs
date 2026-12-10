@@ -113,8 +113,25 @@ async fn paste_develop(paths: Vec<String>, groups: Vec<String>, state: State<'_,
 }
 
 #[tauri::command]
-async fn drives() -> Vec<String> {
-    fs::drives()
+async fn places(app: tauri::AppHandle) -> Places {
+    let p = app.path();
+    let known = [
+        (p.home_dir(), "home"),
+        (p.desktop_dir(), "desktop"),
+        (p.document_dir(), "documents"),
+        (p.download_dir(), "downloads"),
+        (p.picture_dir(), "pictures"),
+        (p.audio_dir(), "music"),
+        (p.video_dir(), "videos"),
+    ];
+    Places { drives: fs::drives(), known: known.into_iter().filter_map(|(dir, kind)| Some((dir.ok()?, kind))).collect() }
+}
+
+#[derive(serde::Serialize)]
+struct Places {
+    drives: Vec<fs::Drive>,
+    /// The user's known folders as (path, kind), for their icons.
+    known: Vec<(PathBuf, &'static str)>,
 }
 
 #[tauri::command]
@@ -185,6 +202,12 @@ async fn run_style(cmd: String, paths: Vec<String>) -> Result<String, String> {
 #[tauri::command]
 async fn ai_mask_photos(paths: Vec<String>) -> Vec<String> {
     style::ai_masks(&paths)
+}
+
+/// The clipboard's text (Paste in the app's text menu), without the webview's permission prompt.
+#[tauri::command]
+fn clipboard_text() -> Option<String> {
+    win::clipboard_text()
 }
 
 /// Shows a file or folder selected in Explorer, or (inside) opens a folder in Explorer.
@@ -266,13 +289,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             start_folder,
-            drives,
+            places,
             subfolders,
             list_files,
             convert_to_dng,
             download,
             open_files,
             reveal,
+            clipboard_text,
             style_info,
             run_style,
             ai_mask_photos,

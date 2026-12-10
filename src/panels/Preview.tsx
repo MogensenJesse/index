@@ -55,7 +55,7 @@ function Sheet() {
   const cols = best.size >= 96 ? best.cols : Math.max(1, Math.floor((box[0] + SHEET_GAP) / (96 + SHEET_GAP)));
   const big = best.size * devicePixelRatio > 512;
   return (
-    <div ref={ref} className="panel sheet" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, ${best.size >= 96 ? `${best.size}px` : "1fr"}))` }}>
+    <div ref={ref} className="panel sheet" data-scrollbar style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, ${best.size >= 96 ? `${best.size}px` : "1fr"}))` }}>
       {shown.map((f) => (
         <div key={f.path} className="fit frame" title={f.name}>
           <Photo file={f} sizes={big ? ["medium", "thumb"] : ["thumb", "medium"]} />

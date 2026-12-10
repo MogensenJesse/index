@@ -1,4 +1,4 @@
-//! Windows shell calls: open files in their app, show one in Explorer, hide a file.
+//! Windows shell calls: open files in their app, show one in Explorer, hide a file, read the clipboard.
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -53,4 +53,26 @@ pub fn reveal(path: &Path, inside: bool) -> Result<(), String> {
 pub fn set_hidden(path: &Path, hidden: bool) {
     let attr = if hidden { FILE_ATTRIBUTE_HIDDEN } else { FILE_ATTRIBUTE_NORMAL };
     unsafe { SetFileAttributesW(wide(path).as_ptr(), attr) };
+}
+
+/// The clipboard's text, for Paste in the app's own text menu: the webview's clipboard API would first ask the user
+/// for permission. None when the clipboard holds no text or another program has it open.
+pub fn clipboard_text() -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return None;
+        }
+        let handle = GetClipboardData(CF_UNICODETEXT);
+        let text = (!handle.is_null()).then(|| GlobalLock(handle) as *const u16).filter(|p| !p.is_null()).map(|p| {
+            let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+            GlobalUnlock(handle);
+            text
+        });
+        CloseClipboard();
+        text
+    }
 }

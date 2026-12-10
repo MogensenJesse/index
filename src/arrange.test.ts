@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { NO_FILTERS, arrange, autoStacks, filterFiles, nextIndex, type Arrangement } from "./arrange";
+import { NO_FILTERS, arrange, autoStacks, filterFiles, nextIndex, nextMatch, type Arrangement } from "./arrange";
 import { file } from "./testing";
 
 const a = file("a.NEF", { created: "2026-01-01 10:00:00", rating: 2, label: "Select" });
@@ -8,6 +8,18 @@ const c = file("c.NEF", { created: "2026-01-01 10:00:02", rating: 0, width: 4000
 const d = file("d.jpg", { created: "2026-01-01 09:00:00", rating: 5 });
 const names = (files: { name: string }[]) => files.map((f) => f.name).join(" ");
 const view = (over: Partial<Arrangement>) => arrange({ files: [d, c, b, a], filters: NO_FILTERS, stacks: [], expanded: new Set(), ...over });
+
+describe("search", () => {
+  const names = ["a.NEF", "B_0139.nef", "notes.pdf", "b_0140.NEF"];
+  test("steps to the next name that holds the query, any case, wrapping round", () => {
+    expect(nextMatch(names, "nef", -1)).toBe(0);
+    expect(nextMatch(names, "nef", 0)).toBe(1);
+    expect(nextMatch(names, "NEF", 3)).toBe(0);
+    expect(nextMatch(names, "b_01", 3, true)).toBe(1);
+    expect(nextMatch(names, "b_01", -1, true)).toBe(3);
+    expect(nextMatch(names, "zzz", 0)).toBe(-1);
+  });
+});
 
 describe("arrange", () => {
   test("sorts by name, numbers by value", () => {

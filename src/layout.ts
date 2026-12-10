@@ -1,4 +1,5 @@
-import type { AddPanelOptions, DockviewApi } from "dockview-react";
+import type { AddPanelOptions, DockviewApi, DockviewPanelApi } from "dockview-react";
+import type { MenuEntry } from "./store";
 
 const KEY = "index-layout-v1";
 
@@ -6,6 +7,7 @@ const KEY = "index-layout-v1";
 const PANELS: AddPanelOptions[] = [
   { id: "content", component: "content", title: "Content" },
   { id: "folders", component: "folders", title: "Folders", position: { referencePanel: "content", direction: "left" }, initialWidth: 280 },
+  { id: "favorites", component: "favorites", title: "Favorites", position: { referencePanel: "folders", direction: "above" }, initialHeight: 170 },
   { id: "filter", component: "filter", title: "Filter", position: { referencePanel: "folders", direction: "below" }, initialHeight: 320 },
   { id: "preview", component: "preview", title: "Preview", position: { referencePanel: "content", direction: "right" }, initialWidth: 560 },
   { id: "metadata", component: "metadata", title: "Metadata", position: { referencePanel: "preview", direction: "below" }, initialHeight: 220 },
@@ -52,6 +54,22 @@ export function resetLayout() {
 export function isOpen(id: string) {
   return !!dock?.getPanel(id);
 }
+
+/** A panel tab's right-click menu. */
+export function tabMenu(panel: DockviewPanelApi): MenuEntry[] {
+  const others = panel.group.panels.filter((p) => p.id !== panel.id);
+  const max = panel.isMaximized();
+  return [
+    { label: "Close", run: () => panel.close() },
+    { label: "Close other tabs", run: () => others.forEach((p) => p.api.close()), disabled: !others.length },
+    null,
+    { label: max ? "Restore" : "Maximize", keys: "Double-click", run: () => toggleMaximize(panel) },
+    null,
+    { label: "Reset layout", run: resetLayout },
+  ];
+}
+
+export const toggleMaximize = (panel: DockviewPanelApi) => (panel.isMaximized() ? panel.exitMaximized() : panel.maximize());
 
 export function togglePanel(id: string) {
   const panel = dock?.getPanel(id);

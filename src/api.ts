@@ -44,8 +44,17 @@ export interface FileEntry {
   focalLength: number | null;
 }
 
+export type DriveKind = "fixed" | "removable" | "network" | "cd";
+export type KnownKind = "home" | "desktop" | "documents" | "downloads" | "pictures" | "music" | "videos";
+export interface Places {
+  drives: { path: string; kind: DriveKind }[];
+  /** [path, kind] of each known folder the system reports. */
+  known: [string, KnownKind][];
+}
+
 export const api = {
-  drives: () => invoke<string[]>("drives"),
+  /** The drives with their kind, and the user's known folders (home, Desktop, Documents, ...). */
+  places: () => invoke<Places>("places"),
   subfolders: (path: string) => invoke<Folder[]>("subfolders", { path }),
   listFiles: (path: string) => invoke<FileEntry[]>("list_files", { path }),
   /** The folder to start in: the last one shown while it still exists, else Pictures. */
@@ -65,6 +74,8 @@ export const api = {
   aiMaskPhotos: (paths: string[]) => invoke<string[]>("ai_mask_photos", { paths }),
   /** Selects the file or folder in Explorer; inside: opens the folder itself. */
   reveal: (path: string, inside = false) => invoke<void>("reveal", { path, inside }),
+  /** The clipboard's text, read by the app (the webview's own clipboard API asks the user first). */
+  clipboardText: () => invoke<string | null>("clipboard_text"),
   /** Writes rating (-1..5) and/or label ("" removes it) into each file's XMP; returns "name: reason" failures. */
   setMeta: (paths: string[], rating?: number, label?: string) => invoke<string[]>("set_meta", { paths, rating, label }),
   /** Copies a photo's Camera Raw settings; returns [group, count] pairs for the paste dialog. */

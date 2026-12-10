@@ -31,7 +31,7 @@ export default function Filter() {
   const { toggleFilter, clearFilters } = useApp.getState();
   const active = Object.values(filters).some((v) => v.length);
   return (
-    <div className="panel filters">
+    <div className="panel filters" data-scrollbar>
       <div className="filter-head">
         <span>{active ? `${shown} of ${files.length} shown` : plural(files.length, "file")}</span>
         {active && (

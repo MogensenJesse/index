@@ -75,10 +75,31 @@ pub fn start_folder(config: &Path, fallback: Option<PathBuf>) -> Option<PathBuf>
     fs::read_to_string(last_folder_file(config)).ok().map(PathBuf::from).filter(|p| p.is_dir()).or(fallback)
 }
 
-/// Drive roots like `C:\`. GetLogicalDrives never touches the drives, so a disconnected network drive can't hang it.
-pub fn drives() -> Vec<String> {
-    let mask = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
-    (0..26u8).filter(|i| mask & (1 << i) != 0).map(|i| format!("{}:\\", (b'A' + i) as char)).collect()
+#[derive(Serialize)]
+pub struct Drive {
+    pub path: String,
+    /// fixed, removable, network or cd: the folder tree's icon.
+    pub kind: &'static str,
+}
+
+/// Drive roots like `C:\` and their kind. GetLogicalDrives and GetDriveTypeW never read the drives, so a disconnected
+/// network drive can't hang them.
+pub fn drives() -> Vec<Drive> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| {
+            let path = format!("{}:\\", (b'A' + i) as char);
+            let kind = match unsafe { GetDriveTypeW(crate::win::wide(&path).as_ptr()) } {
+                2 => "removable",
+                4 => "network",
+                5 => "cd",
+                _ => "fixed",
+            };
+            Drive { path, kind }
+        })
+        .collect()
 }
 
 #[derive(Serialize)]

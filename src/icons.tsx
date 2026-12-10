@@ -1,4 +1,6 @@
 // Every icon the app shows: Segoe Fluent Icons glyphs, built into Windows 11 (Segoe MDL2 Assets on Windows 10).
+import { PLACE, placeKind } from "./places";
+import { useApp } from "./store";
 
 export const GLYPH = {
   back: "",
@@ -18,6 +20,9 @@ export const GLYPH = {
   minimize: "\uE921",
   maximize: "\uE922",
   restore: "\uE923",
+  pin: "\uE718",
+  star: "\uE734",
+  search: "\uE721",
 };
 
 export function Icon({ glyph, spin, pulse, className = "" }: { glyph: string; spin?: boolean; pulse?: boolean; className?: string }) {
@@ -25,6 +30,16 @@ export function Icon({ glyph, spin, pulse, className = "" }: { glyph: string; sp
   return (
     <span className={cls} aria-hidden>
       {glyph}
+    </span>
+  );
+}
+
+/** A drive's or known folder's icon in its colour; a plain folder keeps the slot empty, so names stay in line. */
+export function PlaceIcon({ path }: { path: string }) {
+  const kind = placeKind(path, useApp((s) => s.places));
+  return (
+    <span className="icon place" aria-hidden style={kind ? { color: PLACE[kind].color } : undefined}>
+      {kind && PLACE[kind].glyph}
     </span>
   );
 }

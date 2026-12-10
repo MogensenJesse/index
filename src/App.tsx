@@ -1,6 +1,6 @@
 // The window: the title bar, the dockview panels, and what floats over them (loupe, menu, dialogs, notices).
 import { Component, useEffect, type ReactNode } from "react";
-import { DockviewReact, themeDark, type IDockviewPanelProps } from "dockview-react";
+import { DockviewDefaultTab, DockviewReact, themeDark, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { api } from "./api";
 import { awaitsDownload } from "./arrange";
@@ -12,8 +12,9 @@ import { PasteDialog } from "./dialogs/PasteDialog";
 import { RenameDialog } from "./dialogs/RenameDialog";
 import { StackDialog } from "./dialogs/StackDialog";
 import { installShortcuts } from "./keys";
-import { initLayout } from "./layout";
+import { initLayout, tabMenu, toggleMaximize } from "./layout";
 import Content from "./panels/Content";
+import Favorites from "./panels/Favorites";
 import Filter from "./panels/Filter";
 import Folders from "./panels/Folders";
 import Metadata from "./panels/Metadata";
@@ -49,6 +50,7 @@ const guard = (Panel: React.FunctionComponent<IDockviewPanelProps>) => (props: I
 );
 
 const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
+  favorites: guard(Favorites),
   folders: guard(Folders),
   content: guard(Content),
   preview: guard(Preview),
@@ -57,11 +59,27 @@ const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> =
   style: guard(Style),
 };
 
-const theme = { ...themeDark, gap: 6 }; // spaced cards on the window background; colours in styles.css
+const theme = { ...themeDark, gap: 8 };
+
+/** A panel's tab: no close button (right-click for Close and the rest); a double-click maximizes. */
+function Tab(props: IDockviewPanelHeaderProps) {
+  return (
+    <DockviewDefaultTab
+      {...props}
+      hideClose
+      onDoubleClick={() => toggleMaximize(props.api)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        useApp.getState().setMenu({ x: e.clientX, y: e.clientY, items: tabMenu(props.api) });
+      }}
+    />
+  );
+} // spaced cards on the window background; colours in styles.css
 
 export default function App() {
   const loupe = useApp((s) => s.loupe);
   useEffect(() => {
+    api.places().then((places) => useApp.setState({ places }));
     // The folder from last time, else Pictures.
     api.startFolder().then((f) => {
       if (f) useApp.getState().open(f);
@@ -87,6 +105,7 @@ export default function App() {
       <div className="dock">
         <DockviewReact
           components={components}
+          defaultTabComponent={Tab}
           theme={theme}
           // Keep hidden tabs mounted, so a panel behind another tab keeps its scroll position and state.
           defaultRenderer="always"

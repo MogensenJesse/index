@@ -9,10 +9,27 @@ html {
   background: var(--bg-0);
   -webkit-font-smoothing: antialiased;
 }
-* { box-sizing: border-box; corner-shape: squircle; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.16) transparent; }
+* { box-sizing: border-box; corner-shape: squircle; }
 .pill, .dot { corner-shape: round; } /* capsules and circles stay round */
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Scrollbars (from Graphene): a 6px native bar with a thin thumb everywhere; a pane marked data-scrollbar gets a drawn
+   thumb instead (scrollbars.ts): 3px and faint, 6px and clear under the pointer or dragged, fading when idle. */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 6px; background: var(--scroll-thumb) padding-box; }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 1px; background-color: var(--scroll-thumb-hover); }
+[data-scrollbar-on]::-webkit-scrollbar-thumb, [data-scrollbar-on]::-webkit-scrollbar-thumb:hover { background-color: transparent; }
+.sbar { position: absolute; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 0.3s var(--ease); }
+.sbar[data-show] { opacity: 1; }
+.sbar[hidden] { display: none; }
+.sbar__thumb { position: absolute; top: 0; left: 0; width: 100%; pointer-events: auto; user-select: none; touch-action: none; }
+.sbar__thumb::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; border-radius: 3px; translate: -50% 0;
+  background: var(--scroll-thumb); transition: width 0.18s var(--ease), background-color 0.18s var(--ease);
+}
+.sbar__thumb:hover::before, .sbar__thumb[data-active]::before { width: 6px; background: var(--scroll-thumb-hover); }
+
 .icon { font-family: var(--font-icon); font-size: 14px; font-weight: normal; line-height: 1; font-variation-settings: normal; }
 
 /* Text */
@@ -39,8 +56,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn:active:not(:disabled) { background: var(--bg-3); }
 .btn:disabled { opacity: 0.4; }
 .btn.primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 500; }
-.btn.primary:hover:not(:disabled) { background: #b3a6fa; }
-.btn.primary:active:not(:disabled) { background: #9786f0; }
+.btn.primary:hover:not(:disabled) { background: #cdf585; }
+.btn.primary:active:not(:disabled) { background: #aee04f; }
 .btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--text-1); }
 .btn.ghost:active:not(:disabled) { background: var(--press); }
@@ -64,6 +81,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .field.invalid { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
 .field[type="number"] { width: 72px; padding-right: 4px; font-variant-numeric: tabular-nums; }
+
+/* Search: a field with a magnifier and the match count. */
+.search {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 220px; min-width: 120px; height: var(--control); padding: 0 8px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-1); color: var(--text-3); cursor: text;
+  transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+.search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search .icon { font-size: 12px; }
+.search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text-1); outline: none; }
+.search input::placeholder { color: var(--text-3); }
+mark { border-radius: 2px; background: var(--accent-soft); color: var(--accent); }
 
 /* Slider: --fill (0–100 %) colours the track up to the thumb. */
 .slider { appearance: none; width: 120px; height: 16px; margin: 0; background: transparent; }
@@ -112,12 +141,12 @@ button.pill:hover { filter: brightness(1.12); }
 /* Kbd: a shortcut hint, as in menus. */
 .kbd { color: var(--text-2); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Toolbar: the window's title bar. The app icon, back/forward, the path in an address box, actions, then the window
+/* Toolbar: the window's title bar. The app icon, back/forward, the path, the search box, actions, then the window
    buttons flush right. .drag (and the bar's own gaps) move the window: data-tauri-drag-region. */
 .toolbar { display: flex; align-items: center; gap: 4px; height: 44px; padding-left: 10px; }
 .toolbar .logo { width: 20px; height: 20px; margin-right: 6px; pointer-events: none; }
 .toolbar .crumbs, .toolbar .path { flex: 1 1 auto; max-width: 720px; height: var(--control); margin: 0 4px; }
-.toolbar .crumbs { padding: 0 3px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-1); }
+.toolbar .crumbs { cursor: text; } /* its empty part turns into a path field */
 .toolbar .drag { flex: 1; align-self: stretch; min-width: 24px; }
 .window-buttons { display: flex; align-self: stretch; margin-left: 6px; }
 .window-buttons > button { width: 46px; border: 0; background: none; color: var(--text-2); cursor: default; }
@@ -168,7 +197,7 @@ button.pill:hover { filter: brightness(1.12); }
 .dialog-actions { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
 .dialog .error { margin: 10px 0 0; color: var(--danger); }
 
-/* Card: a panel's surface. Tabs sit in its head; the focused card's active tab is lavender. */
+/* Card: a panel's surface. Tabs sit in its head; the focused card's active tab is lime. */
 .card { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-1); overflow: hidden; }
 .tabs { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 6px; }
 .tab { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-small); }
@@ -189,7 +218,11 @@ button.pill:hover { filter: brightness(1.12); }
 .list-item:hover { background: var(--hover); }
 .list-item.current { background: var(--accent-soft); }
 .list-item .value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list-item .count { color: var(--text-2); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+.list-item .count { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2);
+  font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+/* A drive's or known folder's icon in its colour; empty for a plain folder, keeping names in line. */
+.place { display: inline-block; flex: none; width: 16px; margin-right: 6px; font-size: 13px; text-align: center; vertical-align: -2px; }
+.list-item > .place { margin-right: 0; } /* a row with its own gap (Favorites); the tree keeps the margin */
 
 /* Empty state: why a panel shows nothing, and what to do. */
 .empty-state { display: grid; place-content: center; justify-items: center; gap: 4px; height: 100%; padding: var(--space-6); text-align: center; color: var(--text-2); }
@@ -238,11 +271,12 @@ img { image-orientation: none; }
 .type { display: grid; justify-items: center; gap: 6px; color: var(--text-2); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; }
 .type .icon { font-size: 36px; }
 
-/* Tile: a photo or folder in the grid. Selection is neutral (photos keep their colours); the lead is lavender; an
+/* Tile: a photo or folder in the grid. Selection is neutral (photos keep their colours); the lead is lime; an
    open stack's photos are outlined amber. */
 .tile { min-width: 0; padding: 6px 6px 0; border-radius: var(--radius-md); transition: background-color 0.12s var(--ease); }
 .tile:hover { background: var(--hover); }
 .tile.selected { background: var(--press); box-shadow: inset 0 0 0 1px var(--line-2); }
+.tile.miss { opacity: 0.28; } /* its name doesn't hold the search */
 .tile.lead { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .caption { display: flex; align-items: center; gap: 6px; height: 24px; color: var(--text-2); font-size: var(--text-small); }
 .caption .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

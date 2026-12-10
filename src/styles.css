@@ -14,7 +14,7 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .renames { margin: 14px 0 4px; }
 
 /* Dockview: the panels are kit cards on the window background, their tabs quiet pills; the focused panel's active
-   tab is lavender. */
+   tab is lime. */
 :root .dockview-theme-dark {
   --dv-group-view-background-color: var(--bg-1);
   --dv-tabs-and-actions-container-background-color: transparent;
@@ -78,6 +78,10 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .loupe { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--bg-0); }
 .loupe-bar { display: flex; flex: none; align-items: center; gap: 12px; height: 44px; padding: 0 8px 0 16px; }
 .loupe > .fit { flex: 1; min-height: 0; padding: 0 16px 16px; }
+
+/* Favorites */
+.favorites { padding: 6px; }
+.favorites .pin, .empty-state .pin { margin: 6px 2px 2px; }
 
 /* Filter */
 .filters { padding: 8px 6px 12px; }

@@ -1,4 +1,4 @@
-/* Index UI kit: tokens. Neutral greys with no hue cast (photos must look true), one lavender accent, Cal Sans Flex.
+/* Index UI kit: tokens. Neutral greys with no hue cast (photos must look true), one lime accent, Cal Sans Flex.
    Components are in kit.css; the kit page (kit.html, dev only) shows every one. */
 
 /* Cal Sans Flex, trimmed to what Index uses: optical size (picked from the font size), geometric form 25 (UI) to
@@ -8,6 +8,11 @@
   src: url("./fonts/CalSansFlex.woff2") format("woff2");
   font-weight: 400 700;
   font-display: block;
+  /* The font keeps more room below the baseline (490 of 2000 units) than above its capitals (360), so text sat high in
+     its line. These centre the capitals: ascent - cap height (1440) = descent, the total unchanged. */
+  ascent-override: 93.25%;
+  descent-override: 21.25%;
+  line-gap-override: 0%;
 }
 
 :root {
@@ -29,9 +34,9 @@
   --text-3: #6c6c72;
 
   /* The one accent: primary buttons, checkboxes, focus, the active tab, the slider, the lead photo. */
-  --accent: #a594f9;
-  --accent-ink: #141218;
-  --accent-soft: rgba(165, 148, 249, 0.16);
+  --accent: #bef264;
+  --accent-ink: #151a08;
+  --accent-soft: rgba(190, 242, 100, 0.14);
 
   /* Status, each with a tint for pills. */
   --success: #6fd58f;
@@ -49,6 +54,23 @@
   --label-todo: #b48bf0;
   --star: #f2c94c;
   --stack: #e8b85a;
+
+  /* Places: the folder tree's and Favorites' icons, a colour per kind of drive or known folder. */
+  --place-drive: #7aa7ff;
+  --place-removable: #f2b552;
+  --place-network: #4fd1c5;
+  --place-home: #f0a6ca;
+  --place-desktop: #67c7eb;
+  --place-documents: #c9b8ff;
+  --place-downloads: #6fd58f;
+  --place-pictures: #ffd166;
+  --place-music: #f59e7a;
+  --place-videos: #f27a9a;
+  --place-cloud: #a8d8ff;
+
+  /* Scrollbar thumb: faint at rest, clear under the pointer. */
+  --scroll-thumb: rgba(255, 255, 255, 0.16);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.45);
 
   /* Type: UI form (GEOM 25) for text, Geo form (GEOM 100) for titles. */
   --font: "Cal Sans Flex", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;

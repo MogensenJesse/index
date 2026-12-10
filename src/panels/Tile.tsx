@@ -1,5 +1,6 @@
 // The grid's tiles: a subfolder, or a photo with its stack badge, place in an open stack, and outdated marker.
 import { memo } from "react";
+import { matches } from "../arrange";
 import type { FileEntry, Folder } from "../api";
 import { LabelDot, Photo, Stars } from "../components/Photo";
 import { GLYPH, Icon } from "../icons";
@@ -13,14 +14,30 @@ export const EXTRA = 18;
 
 const STACK_ICON = "⧉"; // two joined squares
 
-export const FolderTile = memo(function FolderTile({ folder, index, selected, lead }: { folder: Folder; index: number; selected: boolean; lead: boolean }) {
+/** The tile's name with the searched text marked. */
+function Name({ name, query }: { name: string; query: string }) {
+  const i = query ? name.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  if (i < 0) return <span className="name">{name}</span>;
   return (
-    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}`} data-index={index} title={`${folder.name} (double-click to open)`}>
+    <span className="name">
+      {name.slice(0, i)}
+      <mark>{name.slice(i, i + query.length)}</mark>
+      {name.slice(i + query.length)}
+    </span>
+  );
+}
+
+/** "miss" fades a tile whose name doesn't hold the search. */
+const missed = (name: string, query: string) => (query && !matches(name, query) ? " miss" : "");
+
+export const FolderTile = memo(function FolderTile({ folder, index, selected, lead, query }: { folder: Folder; index: number; selected: boolean; lead: boolean; query: string }) {
+  return (
+    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${missed(folder.name, query)}`} data-index={index} title={`${folder.name} (double-click to open)`}>
       <div className="fit frame">
         <Icon glyph={GLYPH.folder} className="folder-icon" />
       </div>
       <div className="caption">
-        <span className="name">{folder.name}</span>
+        <Name name={folder.name} query={query} />
       </div>
     </div>
   );
@@ -41,12 +58,14 @@ interface TileProps {
   stackOpen: boolean;
   /** Settings were pasted after the preview was rendered. */
   outdated: boolean;
+  /** The search box's text, trimmed. */
+  query: string;
 }
 
-export const Tile = memo(function Tile({ file, index, selected, lead, big, stackKey, stackSize, stackPos, stackOpen, outdated }: TileProps) {
+export const Tile = memo(function Tile({ file, index, selected, lead, big, stackKey, stackSize, stackPos, stackOpen, outdated, query }: TileProps) {
   const stacked = stackSize > 0 ? (stackOpen ? " stacked" : " stack") : "";
   return (
-    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${stacked}`} data-index={index} title={file.name}>
+    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${stacked}${missed(file.name, query)}`} data-index={index} title={file.name}>
       <div className="fit frame">
         <Photo file={file} sizes={big ? ["medium", "thumb"] : ["thumb", "medium"]} />
         {stackKey ? (
@@ -69,7 +88,7 @@ export const Tile = memo(function Tile({ file, index, selected, lead, big, stack
       </div>
       <div className="caption">
         <LabelDot label={file.label} />
-        <span className="name">{file.name}</span>
+        <Name name={file.name} query={query} />
         <Stars rating={file.rating} />
       </div>
     </div>

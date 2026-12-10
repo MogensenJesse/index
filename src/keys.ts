@@ -1,8 +1,9 @@
-// The app-wide shortcuts and mouse buttons, Bridge-style, in one place. The grid's arrows and the loupe's keys stay
+// The app-wide shortcuts, mouse buttons and right-click fallback, Bridge-style, in one place. The grid's arrows and the loupe's keys stay
 // with their components (they need what's on screen); both step with arrange.ts's nextIndex.
 import { copySettings, pasteSettings, rate, stackChosen, toggleLabel, unstackChosen } from "./actions";
+import { api } from "./api";
 import { LABELS } from "./arrange";
-import { useApp } from "./store";
+import { chosenNow, useApp, type MenuEntry } from "./store";
 
 function onKey(e: KeyboardEvent) {
   const s = useApp.getState();
@@ -14,7 +15,12 @@ function onKey(e: KeyboardEvent) {
   else if (e.altKey && e.key === "ArrowRight") s.goForward();
   else if (e.key === "F5" || (e.ctrlKey && e.key === "r")) {
     // swallowed
-  } else if (typing) return;
+  } else if (e.ctrlKey && e.code === "KeyF") {
+    const box = document.querySelector<HTMLInputElement>(".search input");
+    box?.focus();
+    box?.select();
+  }
+  else if (typing) return;
   else if (e.ctrlKey && e.altKey && e.code === "KeyC") copySettings();
   else if (e.ctrlKey && e.altKey && e.code === "KeyV") pasteSettings();
   else if (e.ctrlKey && e.shiftKey && e.code === "KeyR") s.setDialog("rename");
@@ -35,12 +41,44 @@ function onMouse(e: MouseEvent) {
   e.preventDefault();
 }
 
+/** A text field's commands; execCommand keeps the field's own undo history and tells React. */
+function fieldMenu(field: HTMLInputElement | HTMLTextAreaElement): MenuEntry[] {
+  const run = (command: string) => () => (field.focus(), document.execCommand(command));
+  const some = field.selectionStart !== field.selectionEnd; // null for number fields: no Cut or Copy there
+  return [
+    { label: "Undo", keys: "Ctrl+Z", run: run("undo") },
+    null,
+    { label: "Cut", keys: "Ctrl+X", run: run("cut"), disabled: !some },
+    { label: "Copy", keys: "Ctrl+C", run: run("copy"), disabled: !some },
+    { label: "Paste", keys: "Ctrl+V", run: () => api.clipboardText().then((text) => text && (field.focus(), document.execCommand("insertText", false, text))) },
+    null,
+    { label: "Select all", keys: "Ctrl+A", run: run("selectAll") },
+  ];
+}
+
+/** Right-click where no component showed a menu of its own: a text field gets its commands, selected text Copy, the
+ * preview and loupe the photo menu, and anywhere else nothing (never the webview's menu with Back, Reload, Print). */
+function onContextMenu(e: MouseEvent) {
+  if (e.defaultPrevented) return;
+  e.preventDefault();
+  const s = useApp.getState();
+  const at = { x: e.clientX, y: e.clientY };
+  const target = e.target instanceof Element ? e.target : null;
+  const text = getSelection()?.toString();
+  if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && !target.readOnly && !target.disabled)
+    s.setMenu({ ...at, items: fieldMenu(target) });
+  else if (text) s.setMenu({ ...at, items: [{ label: "Copy", keys: "Ctrl+C", run: () => navigator.clipboard.writeText(text) }] });
+  else if (target?.closest(".preview, .loupe") && chosenNow().length) s.setMenu(at);
+}
+
 /** Listens for the shortcuts; returns the function that stops. */
 export function installShortcuts() {
   window.addEventListener("keydown", onKey);
   window.addEventListener("mouseup", onMouse);
+  window.addEventListener("contextmenu", onContextMenu);
   return () => {
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("mouseup", onMouse);
+    window.removeEventListener("contextmenu", onContextMenu);
   };
 }

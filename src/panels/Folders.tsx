@@ -1,14 +1,17 @@
-// The folder tree, lazily loaded from the drives down; the open folder's ancestors open automatically.
-import { useEffect, useRef, useState } from "react";
+// The folder tree, lazily loaded from the drives down; the open folder's ancestors open automatically. Drives and the
+// known folders (home, Desktop, Pictures, ...) carry a coloured icon; right-click for Open, Explorer, Copy path, Pin.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { folderMenu } from "../actions";
 import { api, type Folder } from "../api";
 import { crumbs } from "../format";
-import { GLYPH, Icon } from "../icons";
+import { GLYPH, Icon, PlaceIcon } from "../icons";
 import { useApp } from "../store";
 
 export default function Folders() {
   const folder = useApp((s) => s.folder);
   const open = useApp((s) => s.open);
-  const [roots, setRoots] = useState<Folder[]>([]);
+  const drives = useApp((s) => s.places?.drives);
+  const roots = useMemo<Folder[]>(() => (drives ?? []).map((d) => ({ name: d.path.slice(0, 2), path: d.path, hasChildren: true })), [drives]);
   const [children, setChildren] = useState<Record<string, Folder[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const requested = useRef(new Set<string>());
@@ -31,10 +34,6 @@ export default function Folders() {
   };
 
   useEffect(() => {
-    api.drives().then((d) => setRoots(d.map((p) => ({ name: p.slice(0, 2), path: p, hasChildren: true }))));
-  }, []);
-
-  useEffect(() => {
     if (!folder) return;
     const parents = crumbs(folder).slice(0, -1).map((c) => c.path);
     parents.forEach(load);
@@ -52,12 +51,14 @@ export default function Folders() {
     return (
       <div key={f.path} role="none">
         <div ref={isCurrent ? current : undefined} role="treeitem" aria-expanded={isOpen} aria-selected={isCurrent}
-          className={"list-item tree-row" + (isCurrent ? " current" : "")} style={{ paddingLeft: 6 + depth * 14 }}>
+          className={"list-item tree-row" + (isCurrent ? " current" : "")} style={{ paddingLeft: 6 + depth * 14 }}
+          onContextMenu={(e) => (e.preventDefault(), useApp.getState().setMenu({ x: e.clientX, y: e.clientY, items: folderMenu(f.path) }))}>
           <button className="twisty" tabIndex={-1} aria-label={isOpen ? "Collapse" : "Expand"}
             style={{ visibility: !f.hasChildren || (kids && !kids.length) ? "hidden" : undefined }} onClick={() => toggle(f.path)}>
             <Icon glyph={isOpen ? GLYPH.chevronDown : GLYPH.chevronRight} />
           </button>
           <button className="tree-name" onClick={() => open(f.path)} onDoubleClick={() => toggle(f.path)}>
+            <PlaceIcon path={f.path} />
             {f.name}
           </button>
         </div>
@@ -66,5 +67,5 @@ export default function Folders() {
     );
   };
 
-  return <div className="panel tree" role="tree" aria-label="Folders">{roots.map((r) => node(r, 0))}</div>;
+  return <div className="panel tree" role="tree" aria-label="Folders" data-scrollbar>{roots.map((r) => node(r, 0))}</div>;
 }

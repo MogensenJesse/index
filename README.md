@@ -55,17 +55,19 @@ In `src/`:
 Every style comes from the kit in `src/ui/`; `src/styles.css` only lays out Index's own panels with it.
 
 - `tokens.css`: the values. Neutral greys with no hue cast (`--bg-0` window, `--bg-1` panels, `--bg-2` controls,
-  `--bg-3` menus and dialogs), text in three strengths, one lavender `--accent`, status colours with a soft tint each,
+  `--bg-3` menus and dialogs), text in three strengths, one lime `--accent`, status colours with a soft tint each,
   the Bridge label colours, type sizes, 4 px spacing steps, radii.
-- `kit.css`: the components (button, field, slider, checkbox, pill, menu, dialog, card and tabs, table, list item,
-  breadcrumbs, title bar with window buttons, empty state, status bar, toast, photo tile). Use these classes before
-  adding CSS.
+- `kit.css`: the components (button, field, search, slider, checkbox, pill, menu, dialog, card and tabs, table, list
+  item with place icons, breadcrumbs, title bar with window buttons, empty state, status bar, toast, photo tile,
+  scrollbars). Use these classes before adding CSS.
 - `kit/*.html`: one example per component. With `pnpm dev` (or `pnpm tauri dev`) running, open
   <http://localhost:1420/kit.html> to see them all; the build leaves the page out.
-- Rules: photo selection stays neutral so colours read true; lavender only for primary actions, checkboxes, focus,
+- Rules: photo selection stays neutral so colours read true; lime only for primary actions, checkboxes, focus,
   the active tab, the slider and the lead photo. Text uses Cal Sans Flex's UI form, titles its Geo form
   (`font-variation-settings: "GEOM" 100`). Corners are squircles (`corner-shape`); pills and dots stay round. Icons
-  are Segoe Fluent Icons (`src/icons.tsx`).
+  are Segoe Fluent Icons (`src/icons.tsx`); drives and known folders get one colour each (`--place-*`, `places.ts`).
+  Scrollbars come from Graphene (`src/scrollbars.ts`): mark a pane that scrolls up and down with `data-scrollbar`.
+  Every right-click shows a kit menu or none (`keys.ts`), never the webview's own.
 
 The font is Cal Sans Flex, trimmed to the axes Index uses (optical size, geometric form 25–100, weight 400–700):
 

@@ -3,13 +3,16 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { api, type DownloadEvent, type FileEntry, type Folder } from "./api";
+import { api, type DownloadEvent, type FileEntry, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Facet, type Filters } from "./arrange";
 
 /** An online-only photo's download: waiting its turn, running, finished or failed. */
 type Fetch = "queued" | "downloading" | "done" | "failed";
 type SelectMode = "single" | "toggle" | "range";
-export type Menu = { x: number; y: number; here?: boolean };
+/** One row of a menu: its label, shortcut hint and action; null is a separator. */
+export type MenuEntry = { label: string; keys?: string; run: () => void; disabled?: boolean } | null;
+/** A right-click menu at x, y: the photo menu (here: on empty space, so about the open folder), or these items. */
+export type Menu = { x: number; y: number; here?: boolean; items?: MenuEntry[] };
 export type Dialog = "paste" | "rename" | "stack";
 
 interface AppState {
@@ -48,6 +51,12 @@ interface AppState {
   /** The folder's stacks as lower-case name stems (saved in the folder); expanded: stack keys shown open. */
   stacks: string[][];
   expanded: Set<string>;
+  /** The drives and the user's known folders, for their icons (null until loaded). */
+  places: Places | null;
+  /** Favorites: pinned folders, in the order shown. */
+  pinned: string[];
+  /** Text typed in the search box: tiles whose name holds it stand out in Content. */
+  search: string;
 
   open: (path: string) => Promise<void>;
   /** Replaces the folder's stacks and saves them into the folder. */
@@ -69,6 +78,10 @@ interface AppState {
   selectPaths: (paths: Iterable<string>, lead?: string | null) => void;
   clearSelection: () => void;
   setMenu: (menu: Menu | null) => void;
+  togglePin: (path: string) => void;
+  /** Moves a pinned folder up (-1) or down (1). */
+  movePin: (path: string, by: number) => void;
+  setSearch: (search: string) => void;
   setDialog: (dialog: Dialog | null) => void;
   setClip: (clip: AppState["clip"]) => void;
   /** These DNGs got pasted settings now: their previews are outdated until Camera Raw saves them. */
@@ -94,7 +107,7 @@ export const useApp = create<AppState>()(
           // A refresh keeps selection and filters; another folder starts clean.
           ...(same
             ? {}
-            : { files: [], folders: [], stacks: [], expanded: new Set<string>(), selected: new Set<string>(), anchor: null, lead: null, filters: NO_FILTERS, loupe: false }),
+            : { files: [], folders: [], stacks: [], expanded: new Set<string>(), selected: new Set<string>(), anchor: null, lead: null, filters: NO_FILTERS, loupe: false, search: "" }),
         });
         // Read on its own, so an online-only stacks file (another PC made it) never holds up the grid.
         api
@@ -142,6 +155,9 @@ export const useApp = create<AppState>()(
         clip: null,
         stacks: [],
         expanded: new Set(),
+        places: null,
+        pinned: [],
+        search: "",
         downloadMode: "all",
         pasted: {},
 
@@ -231,6 +247,19 @@ export const useApp = create<AppState>()(
         selectPaths: (paths, lead) => set({ selected: new Set(paths), ...(lead === undefined ? {} : { lead, anchor: lead }) }),
         clearSelection: () => set({ selected: new Set(), anchor: null, lead: null }),
         setMenu: (menu) => set({ menu }),
+        togglePin: (path) => {
+          const { pinned } = get();
+          set({ pinned: pinned.includes(path) ? pinned.filter((p) => p !== path) : [...pinned, path] });
+        },
+        movePin: (path, by) => {
+          const pinned = [...get().pinned];
+          const i = pinned.indexOf(path);
+          const j = i + by;
+          if (i < 0 || j < 0 || j >= pinned.length) return;
+          [pinned[i], pinned[j]] = [pinned[j], pinned[i]];
+          set({ pinned });
+        },
+        setSearch: (search) => set({ search }),
         setDialog: (dialog) => set({ dialog }),
         setClip: (clip) => set({ clip }),
         markPasted: (paths) => {
@@ -253,12 +282,12 @@ export const useApp = create<AppState>()(
         },
       };
     },
-    // Keep the tile size and download mode, and remember outdated previews; history, filters and selection start
-    // fresh.
+    // Keep the tile size, download mode and Favorites, and remember outdated previews; history, filters, search and
+    // selection start fresh.
     {
       name: "index",
       // The folder is remembered by the app itself (see startFolder), not here.
-      partialize: (s) => ({ thumbSize: s.thumbSize, downloadMode: s.downloadMode, pasted: s.pasted }),
+      partialize: (s) => ({ thumbSize: s.thumbSize, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned }),
     },
   ),
 );

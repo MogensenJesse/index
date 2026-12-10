@@ -52,7 +52,7 @@ export default function Metadata() {
           ["Total size", formatBytes(chosen.reduce((sum, f) => sum + f.bytes, 0))],
         ];
   return (
-    <div className="panel">
+    <div className="panel" data-scrollbar>
       <dl className="meta">
         {list
           .filter(([, value]) => value != null && value !== "")

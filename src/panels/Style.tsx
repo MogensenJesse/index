@@ -24,7 +24,7 @@ export default function Style() {
   // Nothing selected: AI-mask updates look through the whole folder.
   const maskTargets = raws.length ? raws : ordered.filter((f) => f.raw).map((f) => f.path);
   return (
-    <div className="panel style-panel">
+    <div className="panel style-panel" data-scrollbar>
       <div className="style-stat">
         {learned ? (
           <>
@@ -62,7 +62,7 @@ export default function Style() {
         </div>
       </section>
 
-      <pre className="log" aria-live="polite">{report || "Select raw photos, then click a button."}</pre>
+      <pre className="log" aria-live="polite" data-scrollbar>{report || "Select raw photos, then click a button."}</pre>
     </div>
   );
 }
