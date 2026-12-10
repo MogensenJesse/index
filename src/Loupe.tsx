@@ -52,7 +52,7 @@ export default function Loupe() {
       {/* A DNG's middle preview is only 1024 px, too soft full-screen: use its full-size one. */}
       <Zoomable
         file={lead}
-        sizes={lead.preview?.full ? ["full", "1024", "256"] : ["1024", "256"]}
+        sizes={lead.preview?.full ? ["full", "medium", "thumb"] : ["medium", "thumb"]}
         zoom={zoom}
         onZoom={(z) => useApp.getState().setZoom(z)}
       />

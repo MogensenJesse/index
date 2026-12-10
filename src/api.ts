@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type Size = "256" | "1024" | "full";
+export type Size = "thumb" | "medium" | "full";
 
 export interface Folder {
   name: string;
@@ -77,7 +77,7 @@ export const api = {
   pasteDevelop: (paths: string[], groups: string[]) => invoke<string[]>("paste_develop", { paths, groups }),
   onDownload: (handler: (e: DownloadEvent) => void) => listen<DownloadEvent>("download", (e) => handler(e.payload)),
   /** Fires when the open folder's files change (an edit elsewhere, a conversion, a download). */
-  onCacheChanged: (handler: () => void) => listen("cache-changed", handler),
+  onFolderChanged: (handler: () => void) => listen("folder-changed", handler),
 };
 
 export interface DownloadEvent {
@@ -95,9 +95,9 @@ export interface ConvertProgress {
   finished: boolean;
 }
 
-/** URL of a photo's preview at a size ("256": grid thumbnail, "full": for 100 %), if it has one. */
+/** URL of a photo's preview at a size ("thumb": grid tile, "full": for 100 %), if it has one. */
 export function previewUrl(file: FileEntry, size: Size): string | undefined {
   const p = file.preview;
   if (!p || (size === "full" && !p.full)) return undefined;
-  return `http://bv.localhost/${size}/${encodeURIComponent(file.path)}?v=${p.date}`;
+  return `http://preview.localhost/${size}/${encodeURIComponent(file.path)}?v=${p.date}`;
 }

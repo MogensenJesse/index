@@ -397,7 +397,7 @@ const Tile = memo(function Tile({ file, index, selected, lead, big, stackKey, st
   return (
     <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${stacked}`} data-index={index} title={file.name}>
       <div className="fit frame">
-        <Photo file={file} sizes={big ? ["1024", "256"] : ["256", "1024"]} />
+        <Photo file={file} sizes={big ? ["medium", "thumb"] : ["thumb", "medium"]} />
         {stackKey ? (
           <button
             className="badge"

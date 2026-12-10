@@ -4,20 +4,15 @@ version = "0.1.0"
 description = "Index: a photo browser for Camera Raw photos"
 edition = "2024"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+# Not "index": a lib and a bin with the same name clash on Windows (rust-lang/cargo#8519).
 name = "index_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = "2"
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 percent-encoding = "2.3.2"
@@ -27,8 +22,6 @@ jpeg-encoder = "0.7.1"
 quick-xml = "0.42.0"
 jpeg-decoder = { version = "0.3.2", default-features = false }
 
-
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
 lto = true

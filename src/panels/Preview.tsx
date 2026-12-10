@@ -18,10 +18,10 @@ export default function Preview() {
   if (one)
     return (
       <div className="panel preview">
-        {/* A DNG's "1024" is 1024 px: its full-size preview keeps converted photos sharp. */}
+        {/* A DNG's "medium" is 1024 px: its full-size preview keeps converted photos sharp. */}
         <Zoomable
           file={one}
-          sizes={one.preview?.full ? ["full", "1024", "256"] : ["1024", "256"]}
+          sizes={one.preview?.full ? ["full", "medium", "thumb"] : ["medium", "thumb"]}
           zoom={zoom}
           onZoom={setZoom}
           onDoubleClick={() => useApp.getState().setLoupe(true)}
@@ -57,7 +57,7 @@ function Sheet() {
     <div ref={ref} className="panel sheet" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, ${best.size >= 96 ? `${best.size}px` : "1fr"}))` }}>
       {shown.map((f) => (
         <div key={f.path} className="fit frame" title={f.name}>
-          <Photo file={f} sizes={big ? ["1024", "256"] : ["256", "1024"]} />
+          <Photo file={f} sizes={big ? ["medium", "thumb"] : ["thumb", "medium"]} />
         </div>
       ))}
       {chosen.length > SHEET_MAX && <div className="more">+{chosen.length - SHEET_MAX} more</div>}

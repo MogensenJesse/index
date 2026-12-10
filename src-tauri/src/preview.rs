@@ -1,6 +1,7 @@
-//! The `bv` image protocol: `http://bv.localhost/<256|1024|full>/<encoded path>?v=<date>`. Every preview comes from
-//! the photo itself: a DNG's rendered previews, a raw file's camera JPEG, a JPEG or PNG as it is. "256" for raw and
-//! JPEG files is a small JPEG made once and kept in the app's cache folder, so a grid never decodes 24 MP images.
+//! The `preview` image protocol: `http://preview.localhost/<thumb|medium|full>/<encoded path>?v=<date>`. Every
+//! preview comes from the photo itself: a DNG's rendered previews, a raw file's camera JPEG, a JPEG or PNG as it is.
+//! "thumb" for raw and JPEG files is a small JPEG made once and kept in the app's cache folder, so a grid never
+//! decodes 24 MP images.
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::Path;
@@ -27,15 +28,15 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
         ("gif", _) => Some((std::fs::read(&file).ok()?, "image/gif")),
         ("webp", _) => Some((std::fs::read(&file).ok()?, "image/webp")),
         ("avif", _) => Some((std::fs::read(&file).ok()?, "image/avif")),
-        ("dng", "256") => jpeg(tiff::jpeg(&file, EDGE).ok()?),
-        ("dng", "1024") => jpeg(tiff::jpeg(&file, 1024).ok()?),
+        ("dng", "thumb") => jpeg(tiff::jpeg(&file, EDGE).ok()?),
+        ("dng", "medium") => jpeg(tiff::jpeg(&file, 1024).ok()?),
         ("dng", "full") => jpeg(tiff::jpeg(&file, u32::MAX).ok()?),
-        ("jpg" | "jpeg", "1024" | "full") => jpeg(std::fs::read(&file).ok()?),
-        // NEF: the camera's medium JPEG (1620 px) for "1024", its full-size one for "full".
-        (_, "1024") if raw => jpeg(tiff::jpeg(&file, 1024).ok()?),
+        ("jpg" | "jpeg", "medium" | "full") => jpeg(std::fs::read(&file).ok()?),
+        // NEF: the camera's medium JPEG (1620 px) for "medium", its full-size one for "full".
+        (_, "medium") if raw => jpeg(tiff::jpeg(&file, 1024).ok()?),
         (_, "full") if raw => jpeg(tiff::jpeg(&file, u32::MAX).ok()?),
-        ("jpg" | "jpeg", "256") => jpeg(thumb(thumbs, &file, &meta, || std::fs::read(&file))?),
-        (_, "256") if raw => jpeg(thumb(thumbs, &file, &meta, || tiff::jpeg(&file, EDGE))?),
+        ("jpg" | "jpeg", "thumb") => jpeg(thumb(thumbs, &file, &meta, || std::fs::read(&file))?),
+        (_, "thumb") if raw => jpeg(thumb(thumbs, &file, &meta, || tiff::jpeg(&file, EDGE))?),
         _ => None,
     }
 }
@@ -70,17 +71,17 @@ mod tests {
         }
         let dir = std::env::temp_dir().join(format!("index-thumbs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let url = format!("/256/{}", percent_encoding::utf8_percent_encode(&nef.to_string_lossy(), percent_encoding::NON_ALPHANUMERIC));
+        let url = format!("/thumb/{}", percent_encoding::utf8_percent_encode(&nef.to_string_lossy(), percent_encoding::NON_ALPHANUMERIC));
         let (first, kind) = serve(&dir, &url).unwrap();
         let files = std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0);
         let (again, _) = serve(&dir, &url).unwrap();
-        let (full, _) = serve(&dir, &url.replacen("/256/", "/full/", 1)).unwrap();
+        let (full, _) = serve(&dir, &url.replacen("/thumb/", "/full/", 1)).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(kind, "image/jpeg");
         let (w, h) = jpeg::size(&first).unwrap();
         assert!(w.max(h) >= EDGE && w.max(h) < 1620, "thumbnail {w}x{h}");
         assert_eq!((files, first), (1, again), "one cached file, served again");
         assert_eq!(jpeg::size(&full), Some((6016, 4016)), "full is the camera's own JPEG");
-        assert!(serve(&dir, "/256/C%3A%5CWindows%5Cwin.ini").is_none(), "only photos");
+        assert!(serve(&dir, "/thumb/C%3A%5CWindows%5Cwin.ini").is_none(), "only photos");
     }
 }

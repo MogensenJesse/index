@@ -156,7 +156,7 @@ async fn convert_to_dng(paths: Vec<String>, app: tauri::AppHandle, state: State<
     std::thread::spawn(move || {
         convert::run(&exe, &files, |p| {
             let _ = app.emit("convert-progress", p);
-            let _ = app.emit("cache-changed", ()); // new DNGs in, originals out: the open folder reloads
+            let _ = app.emit("folder-changed", ()); // new DNGs in, originals out: the open folder reloads
         });
         app.state::<AppState>().converting.store(false, Ordering::SeqCst);
     });
@@ -201,7 +201,7 @@ async fn download(paths: Vec<String>, queue: State<'_, download::Queue>) -> Resu
     Ok(())
 }
 
-/// `http://bv.localhost/<256|1024|full>/<encoded path>?v=<date>`: a photo's preview (see preview.rs).
+/// `http://preview.localhost/<thumb|medium|full>/<encoded path>?v=<date>`: a photo's preview (see preview.rs).
 fn image(state: &AppState, path: &str) -> Response<Vec<u8>> {
     match preview::serve(&state.thumbs, path) {
         Some((bytes, kind)) => Response::builder()
@@ -231,16 +231,15 @@ fn poll_changes(app: tauri::AppHandle) {
             settling = true;
         } else if settling {
             settling = false;
-            let _ = app.emit("cache-changed", ());
+            let _ = app.emit("folder-changed", ());
         }
         last = (folder, sig);
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .register_asynchronous_uri_scheme_protocol("bv", |ctx, request, responder| {
+        .register_asynchronous_uri_scheme_protocol("preview", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
             tauri::async_runtime::spawn_blocking(move || responder.respond(image(&app.state::<AppState>(), &path)));

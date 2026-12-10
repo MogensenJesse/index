@@ -228,7 +228,7 @@ impl<'a> Walk<'a> {
 }
 
 /// Every top-level property whose name passes `keep`, in document order.
-pub fn props(xmp: &str, keep: impl Fn(&str) -> bool) -> Result<Vec<Prop>, String> {
+fn props(xmp: &str, keep: impl Fn(&str) -> bool) -> Result<Vec<Prop>, String> {
     let mut walk = Walk::new(xmp);
     let mut out = Vec::new();
     while let Some(item) = walk.next()? {
@@ -244,7 +244,7 @@ pub fn props(xmp: &str, keep: impl Fn(&str) -> bool) -> Result<Vec<Prop>, String
 }
 
 /// Drops every top-level property `drop` names, then adds `add` to the first Description, declaring the namespaces.
-pub fn edit(xmp: &str, drop: impl Fn(&str) -> bool, add: &[Prop], namespaces: &[(&str, &str)]) -> Result<String, String> {
+fn edit(xmp: &str, drop: impl Fn(&str) -> bool, add: &[Prop], namespaces: &[(&str, &str)]) -> Result<String, String> {
     let mut walk = Walk::new(xmp);
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     let mut first = true;
@@ -345,7 +345,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("Profile & process", &["ProcessVersion", "Version", "CameraProfile", "Look", "ConvertToGrayscale", "Treatment"]),
 ];
-pub const OTHER: &str = "Other";
+const OTHER: &str = "Other";
 
 /// The paste dialog's group for a `crs:` property.
 pub fn group(name: &str) -> &'static str {

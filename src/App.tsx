@@ -60,7 +60,7 @@ export default function App() {
     api.startFolder().then((f) => {
       if (f) useApp.getState().open(f);
     });
-    const off = api.onCacheChanged(() => useApp.getState().refresh());
+    const off = api.onFolderChanged(() => useApp.getState().refresh());
     const offDownload = api.onDownload((e) => useApp.getState().onDownload(e));
     const keys = (e: KeyboardEvent) => {
       const s = useApp.getState();
