@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- The Index UI kit: every component from src/ui/kit/, with the real tokens.css and kit.css. Dev only: open
+     http://localhost:1420/kit.html while `pnpm dev` (or `pnpm tauri dev`) runs; `pnpm build` leaves it out. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Index UI kit</title>
+    <style>
+      body { margin: 0; padding: 40px 48px 64px; }
+      .kit-head { margin-bottom: 32px; }
+      .kit-section { margin: 40px 0 12px; }
+      .kit-card { display: grid; grid-template-columns: 160px 1fr; gap: 24px; align-items: start; padding: 20px 0; border-top: 1px solid var(--line); }
+      .sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+      .sw { padding: 54px 10px 8px; border: 1px solid var(--line-2); border-radius: var(--radius-md);
+        background: linear-gradient(var(--c), var(--c)) top / 100% 46px no-repeat, var(--bg-1); color: var(--text-2); font-size: 11px; }
+      .sw b { display: block; color: var(--text-1); font-weight: 500; }
+    </style>
+  </head>
+  <body>
+    <header class="kit-head">
+      <div class="t-display">Index UI kit</div>
+      <div class="dim">Neutral greys, one lavender accent, Cal Sans Flex. Tokens in src/ui/tokens.css, components in src/ui/kit.css.</div>
+    </header>
+    <main id="kit"></main>
+    <script type="module" src="/src/ui/kit-page.ts"></script>
+  </body>
+</html>

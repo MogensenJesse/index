@@ -1,0 +1,253 @@
+/* Index UI kit: components, built only from tokens.css. Each one has a snippet in kit/ that the kit page shows. */
+
+/* Base */
+html {
+  font: 400 var(--text-body) / 18px var(--font);
+  font-optical-sizing: auto;
+  font-variation-settings: "GEOM" 25;
+  color: var(--text-1);
+  background: var(--bg-0);
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.16) transparent; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.icon { font-family: var(--font-icon); font-size: 14px; font-weight: normal; line-height: 1; font-variation-settings: normal; }
+
+/* Text */
+.t-caption { font-size: var(--text-caption); line-height: 16px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.t-small { font-size: var(--text-small); line-height: 16px; }
+.t-strong { font-weight: 500; }
+.t-title-sm, .t-title, .t-display { font-variation-settings: "GEOM" 100; color: var(--text-1); }
+.t-title-sm { font-size: var(--text-title-sm); line-height: 20px; font-weight: 600; }
+.t-title { font-size: var(--text-title); line-height: 26px; font-weight: 500; }
+.t-display { font-size: var(--text-display); line-height: 34px; font-weight: 500; letter-spacing: -0.01em; }
+.dim { color: var(--text-2); }
+.num { font-variant-numeric: tabular-nums; }
+.grow { flex: 1; }
+
+/* Button: default, primary, ghost, icon, link, danger; .sm for the small size. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  height: var(--control); min-width: var(--control); padding: 0 12px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--bg-2); color: var(--text-1);
+  white-space: nowrap; cursor: default;
+  transition: background-color 0.12s var(--ease), border-color 0.12s var(--ease), color 0.12s var(--ease);
+}
+.btn:hover:not(:disabled) { background: #28282c; }
+.btn:active:not(:disabled) { background: var(--bg-3); }
+.btn:disabled { opacity: 0.4; }
+.btn.primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 500; }
+.btn.primary:hover:not(:disabled) { background: #b3a6fa; }
+.btn.primary:active:not(:disabled) { background: #9786f0; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+.btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--text-1); }
+.btn.ghost:active:not(:disabled) { background: var(--press); }
+.btn.ghost.accent { color: var(--accent); }
+.btn.ghost.warn { color: var(--warn); }
+.btn.icon { width: var(--control); padding: 0; }
+.btn.danger { border-color: transparent; background: var(--danger-soft); color: var(--danger); }
+.btn.danger:hover:not(:disabled) { background: rgba(242, 107, 107, 0.22); }
+.btn.link { height: auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--accent); }
+.btn.link:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.btn.sm { height: 26px; min-width: 26px; padding: 0 10px; font-size: var(--text-small); border-radius: 8px; }
+.btn.sm.icon { width: 26px; padding: 0; }
+
+/* Segmented control: one choice of a few (sort order). Items are role="radio" with aria-checked. */
+.segmented {
+  display: inline-flex; flex: none; gap: 2px; height: var(--control); padding: 2px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--bg-1);
+}
+.segmented > button {
+  padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--text-2); cursor: default;
+  transition: background-color 0.12s var(--ease), color 0.12s var(--ease);
+}
+.segmented > button:hover { color: var(--text-1); }
+.segmented > button[aria-checked="true"] { background: var(--bg-3); color: var(--text-1); box-shadow: var(--shadow-sm); }
+
+/* Field: a text or number input. .invalid when the value can't be used. */
+.field {
+  height: var(--control); min-width: 0; padding: 0 10px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--bg-1); color: var(--text-1); outline: none;
+  transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+.field::placeholder { color: var(--text-3); }
+.field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.field.invalid { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+.field[type="number"] { width: 72px; padding-right: 4px; font-variant-numeric: tabular-nums; }
+
+/* Slider: --fill (0–100 %) colours the track up to the thumb. */
+.slider { appearance: none; width: 120px; height: 16px; margin: 0; background: transparent; }
+.slider::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(var(--accent), var(--accent)) 0 / var(--fill, 0%) 100% no-repeat, var(--bg-3);
+}
+.slider::-webkit-slider-thumb {
+  appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+  background: var(--text-1); box-shadow: 0 0 0 3px var(--bg-0), var(--shadow-sm);
+}
+.slider:focus-visible { outline: none; }
+.slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--bg-0), 0 0 0 5px var(--accent); }
+
+/* Checkbox: an <input type="checkbox" class="check">, or a <span class="check"> inside an element with
+   aria-checked/aria-pressed (filter rows). The mark is drawn with borders: the CSP allows no data: images. */
+.check {
+  appearance: none; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; margin: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.28); border-radius: var(--radius-xs); background: transparent;
+  transition: background-color 0.12s var(--ease), border-color 0.12s var(--ease);
+}
+.check::after {
+  content: ""; width: 4px; height: 8px; margin-top: -2px; border: solid var(--accent-ink); border-width: 0 2px 2px 0;
+  transform: rotate(45deg); opacity: 0;
+}
+.check:checked, [aria-pressed="true"] > .check, [aria-checked="true"] > .check { border-color: var(--accent); background: var(--accent); }
+.check:checked::after, [aria-pressed="true"] > .check::after, [aria-checked="true"] > .check::after { opacity: 1; }
+
+/* Pill: a count or status. Tones: (neutral), accent, success, warn, danger, stack; .solid over photos. */
+.pill {
+  --tone: var(--text-2); --tone-bg: var(--press);
+  display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 8px;
+  border: 0; border-radius: var(--radius-pill); background: var(--tone-bg); color: var(--tone);
+  font-size: var(--text-caption); font-weight: 500; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.pill.accent { --tone: var(--accent); --tone-bg: var(--accent-soft); }
+.pill.success { --tone: var(--success); --tone-bg: var(--success-soft); }
+.pill.warn { --tone: var(--warn); --tone-bg: var(--warn-soft); }
+.pill.danger { --tone: var(--danger); --tone-bg: var(--danger-soft); }
+.pill.stack { --tone: var(--stack); --tone-bg: rgba(232, 184, 90, 0.14); }
+.pill.solid { background: var(--tone); color: var(--bg-0); box-shadow: var(--shadow-sm); }
+.pill .icon { font-size: 11px; }
+button.pill { cursor: default; }
+button.pill:hover { filter: brightness(1.12); }
+
+/* Kbd: a shortcut hint, as in menus. */
+.kbd { color: var(--text-2); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Toolbar: a row of controls above the panels. */
+.toolbar { display: flex; align-items: center; gap: 6px; height: 52px; padding: 0 12px; }
+
+/* Breadcrumbs: the folder path; the last crumb is where you are. */
+.crumbs { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
+.crumb { display: inline-flex; align-items: center; color: var(--text-2); }
+.crumb > .icon { margin: 0 1px; font-size: 9px; color: var(--text-3); }
+.crumb > button { padding: 4px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; cursor: default; }
+.crumb > button:hover { background: var(--hover); color: var(--text-1); }
+.crumb > button[aria-current] { color: var(--text-1); font-weight: 500; }
+
+/* Menu: a popover or right-click menu. */
+.menu {
+  min-width: 200px; padding: 4px; color: var(--text-1);
+  border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--bg-3); box-shadow: var(--shadow-lg);
+}
+.menu[popover] { margin: 6px 0 0; inset: auto; position-area: bottom span-left; }
+.menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 0 10px;
+  border: 0; border-radius: var(--radius-sm); background: none; color: inherit; text-align: left; white-space: nowrap; cursor: default;
+}
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: none; }
+.menu-item:disabled { opacity: 0.4; }
+.menu-item .tick { width: 14px; color: var(--accent); }
+.menu-label { padding: 8px 10px 4px; font-size: var(--text-caption); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.menu-sep { height: 1px; margin: 4px 6px; border: 0; background: var(--line-2); }
+.menu-note { max-width: 300px; margin: 6px 10px; color: var(--text-2); font-size: var(--text-small); line-height: 1.5; }
+.menu-actions { display: flex; gap: 6px; padding: 6px; }
+.menu-actions > .btn { flex: 1; }
+
+/* Dialog: a modal <dialog>. Title, a line of text, fields, then the actions, primary last. */
+.dialog {
+  min-width: 380px; max-width: 560px; padding: 20px 22px; color: var(--text-1);
+  border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--bg-2); box-shadow: var(--shadow-lg);
+}
+.dialog.wide { min-width: 580px; max-width: 780px; }
+.dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.dialog h2 { margin: 0 0 6px; font-size: var(--text-title-sm); line-height: 20px; font-weight: 600; font-variation-settings: "GEOM" 100; }
+.dialog p { margin: 0 0 14px; color: var(--text-2); font-size: var(--text-small); line-height: 18px; }
+.dialog label { display: flex; align-items: center; gap: 8px; }
+.dialog .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.dialog .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 0 0 6px; }
+.dialog-actions { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
+.dialog .error { margin: 10px 0 0; color: var(--danger); }
+
+/* Card: a panel's surface. Tabs sit in its head; the focused card's active tab is lavender. */
+.card { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-1); overflow: hidden; }
+.tabs { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; }
+.tab { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-small); }
+.tab.active { color: var(--text-1); }
+.card.focused .tab.active { background: var(--accent-soft); }
+
+/* Table: rows of values, like the rename preview. */
+.table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
+.table th { padding: 6px 8px; border-bottom: 1px solid var(--line-2); color: var(--text-2); font-weight: 500; text-align: left; }
+.table td { padding: 7px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.table tr:last-child td { border-bottom: 0; }
+
+/* List item: a row in a list (folder tree, filter values). .current marks where you are. */
+.list-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-1); text-align: left; cursor: default;
+}
+.list-item:hover { background: var(--hover); }
+.list-item.current { background: var(--accent-soft); }
+.list-item .value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-item .count { color: var(--text-2); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+
+/* Empty state: why a panel shows nothing, and what to do. */
+.empty-state { display: grid; place-content: center; justify-items: center; gap: 4px; height: 100%; padding: var(--space-6); text-align: center; color: var(--text-2); }
+.empty-state > .icon { margin-bottom: 8px; font-size: 28px; color: var(--text-3); }
+.empty-state > strong { color: var(--text-1); font-size: var(--text-title-sm); font-weight: 600; font-variation-settings: "GEOM" 100; }
+
+/* Status bar: counts and the latest notice, under everything. */
+.statusbar {
+  display: flex; align-items: center; gap: 12px; flex: none; height: 30px; padding: 0 14px;
+  color: var(--text-2); font-size: var(--text-small); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden;
+}
+.statusbar > * { overflow: hidden; text-overflow: ellipsis; }
+.statusbar .error { color: var(--danger); }
+
+/* Busy */
+.spin { display: inline-block; animation: spin 1.2s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pulse { display: inline-block; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .pulse, .spin { animation: none; } }
+
+/* Photos: a preview fitted to its box (a size container, so a quarter-turned photo swaps the limits). Previews are
+   stored unrotated; .o3/.o6/.o8 apply the EXIF orientation. */
+img { image-orientation: none; }
+.fit { container-type: size; display: grid; place-items: center; overflow: hidden; }
+.fit img { grid-area: 1 / 1; max-width: 100cqw; max-height: 100cqh; border-radius: 4px; }
+.fit img.arriving { opacity: 0; }
+.fit img.o6, .fit img.o8 { max-width: 100cqh; max-height: 100cqw; }
+.o3 { transform: rotate(180deg); }
+.o6 { transform: rotate(90deg); }
+.o8 { transform: rotate(-90deg); }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.stars { color: var(--star); font-size: 10px; letter-spacing: 1px; white-space: nowrap; }
+.none { padding: 8px; color: var(--text-3); font-size: var(--text-small); text-align: center; }
+.none.busy { color: var(--accent); }
+.type { display: grid; justify-items: center; gap: 6px; color: var(--text-2); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; }
+.type .icon { font-size: 36px; }
+
+/* Tile: a photo or folder in the grid. Selection is neutral (photos keep their colours); the lead is lavender; an
+   open stack's photos are outlined amber. */
+.tile { min-width: 0; padding: 6px 6px 0; border-radius: var(--radius-md); transition: background-color 0.12s var(--ease); }
+.tile:hover { background: var(--hover); }
+.tile.selected { background: var(--press); box-shadow: inset 0 0 0 1px var(--line-2); }
+.tile.lead { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.tile .frame { position: relative; width: 100%; aspect-ratio: 1; }
+.caption { display: flex; align-items: center; gap: 6px; height: 26px; color: var(--text-2); font-size: var(--text-small); }
+.caption .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.caption .pill { height: 18px; padding: 0 6px; }
+.tile.selected .caption { color: var(--text-1); }
+.folder-icon { font-size: 52px; color: var(--text-2); }
+.frame > .badge, .frame > .chip { position: absolute; top: 6px; left: 6px; }
+.frame > .outdated { position: absolute; top: 6px; right: 6px; }
+/* A collapsed stack is a pile of cards that follows the photo's edges, also for rotated photos. */
+.tile.stack .fit img {
+  max-width: calc(100cqw - 14px); max-height: calc(100cqh - 14px); translate: -5px 5px;
+  box-shadow: var(--cx, 5px) var(--cy, -5px) 0 -1px #5d5d62, calc(2 * var(--cx, 5px)) calc(2 * var(--cy, -5px)) 0 -2px #3b3b3f;
+}
+.tile.stack .fit img.o6 { max-width: calc(100cqh - 14px); max-height: calc(100cqw - 14px); --cx: -5px; --cy: -5px; }
+.tile.stack .fit img.o8 { max-width: calc(100cqh - 14px); max-height: calc(100cqw - 14px); --cx: 5px; --cy: 5px; }
+.tile.stack .fit img.o3 { --cx: -5px; --cy: 5px; }
+.tile.stacked { background: rgba(232, 184, 90, 0.07); outline: 1.5px solid rgba(232, 184, 90, 0.55); outline-offset: -1.5px; }

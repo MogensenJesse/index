@@ -1,0 +1,84 @@
+/* Index UI kit: tokens. Neutral greys with no hue cast (photos must look true), one lavender accent, Cal Sans Flex.
+   Components are in kit.css; the kit page (kit.html, dev only) shows every one. */
+
+/* Cal Sans Flex, trimmed to what Index uses: optical size (picked from the font size), geometric form 25 (UI) to
+   100 (Geo) and weight 400–700 stay variable; italic, sharpness and the other axes are fixed. Rebuild: see README. */
+@font-face {
+  font-family: "Cal Sans Flex";
+  src: url("./fonts/CalSansFlex.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: block;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, darkest first: window, panels, controls and hover, menus and dialogs. */
+  --bg-0: #111112;
+  --bg-1: #18181a;
+  --bg-2: #202023;
+  --bg-3: #29292d;
+  --line: rgba(255, 255, 255, 0.06);
+  --line-2: rgba(255, 255, 255, 0.1);
+  --hover: rgba(255, 255, 255, 0.05);
+  --press: rgba(255, 255, 255, 0.08);
+
+  /* Text: primary, secondary (labels, counts), tertiary (placeholders, disabled only). */
+  --text-1: #ececee;
+  --text-2: #a3a3a8;
+  --text-3: #6c6c72;
+
+  /* The one accent: primary buttons, checkboxes, focus, the active tab, the slider, the lead photo. */
+  --accent: #a594f9;
+  --accent-ink: #141218;
+  --accent-soft: rgba(165, 148, 249, 0.16);
+
+  /* Status, each with a tint for pills. */
+  --success: #6fd58f;
+  --success-soft: rgba(111, 213, 143, 0.14);
+  --warn: #f2b552;
+  --warn-soft: rgba(242, 181, 82, 0.14);
+  --danger: #f26b6b;
+  --danger-soft: rgba(242, 107, 107, 0.14);
+
+  /* Photo data: Bridge's label colours (Ctrl+6 to 9), stars, and the amber of an open stack. */
+  --label-select: #f06a6a;
+  --label-second: #f2c94c;
+  --label-approved: #6fcf86;
+  --label-review: #5ea2f2;
+  --label-todo: #b48bf0;
+  --star: #f2c94c;
+  --stack: #e8b85a;
+
+  /* Type: UI form (GEOM 25) for text, Geo form (GEOM 100) for titles. */
+  --font: "Cal Sans Flex", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+  --font-icon: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  --text-caption: 11px;
+  --text-small: 12px;
+  --text-body: 13px;
+  --text-title-sm: 15px;
+  --text-title: 20px;
+  --text-display: 28px;
+
+  /* Spacing in 4 px steps. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  --control: 30px;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
