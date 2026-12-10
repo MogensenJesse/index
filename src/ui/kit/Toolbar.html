@@ -1,18 +1,19 @@
-<!-- @dsCard group="Navigation" height=70 -->
-<div class="toolbar" style="background: var(--bg-0); border-radius: var(--radius-lg)">
+<!-- @dsCard group="Navigation" height=60 -->
+<div class="toolbar" style="background: var(--bg-0); border-radius: var(--radius-lg); overflow: hidden">
+  <span class="logo" style="display: inline-block; border-radius: var(--radius-xs); background: var(--bg-3)"></span>
   <button class="btn ghost icon" title="Back"><span class="icon">&#xE72B;</span></button>
   <button class="btn ghost icon" title="Forward" disabled><span class="icon">&#xE72A;</span></button>
-  <nav class="crumbs grow">
+  <nav class="crumbs">
     <span class="crumb"><button>C:</button></span>
     <span class="crumb"><span class="icon">&#xE76C;</span><button>Photos</button></span>
     <span class="crumb"><span class="icon">&#xE76C;</span><button aria-current="page">_RAW</button></span>
   </nav>
+  <div class="drag"></div>
   <button class="btn ghost accent"><span class="icon">&#xE8AB;</span> Convert 3 to DNG</button>
-  <button class="btn ghost"><span class="icon">&#xE753;</span> Download all</button>
-  <div class="segmented" role="radiogroup" aria-label="Sort by">
-    <button role="radio" aria-checked="true">Name</button><button role="radio" aria-checked="false">Date</button><button role="radio" aria-checked="false">Rating</button>
-  </div>
-  <input class="slider" type="range" min="96" max="320" value="180" style="--fill: 37.5%" aria-label="Thumbnail size" />
-  <button class="btn ghost icon" title="Refresh"><span class="icon">&#xE72C;</span></button>
   <button class="btn ghost icon" title="Panels"><span class="icon">&#xE712;</span></button>
+  <div class="window-buttons">
+    <button title="Minimize"><span class="icon">&#xE921;</span></button>
+    <button title="Maximize"><span class="icon">&#xE922;</span></button>
+    <button class="close" title="Close"><span class="icon">&#xE8BB;</span></button>
+  </div>
 </div>

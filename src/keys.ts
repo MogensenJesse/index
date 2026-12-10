@@ -8,11 +8,13 @@ function onKey(e: KeyboardEvent) {
   const s = useApp.getState();
   const typing = e.target instanceof Element && e.target.closest("input, textarea, select, dialog");
   const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1];
-  // Navigation works everywhere (F5 must never reload the page); editing shortcuts not while typing or in a dialog.
+  // Navigation works everywhere; editing shortcuts not while typing or in a dialog. F5 and Ctrl+R do nothing (the
+  // folder watcher keeps the grid current) but must never reload the page.
   if (e.altKey && e.key === "ArrowLeft") s.goBack();
   else if (e.altKey && e.key === "ArrowRight") s.goForward();
-  else if (e.key === "F5" || (e.ctrlKey && e.key === "r")) s.refresh();
-  else if (typing) return;
+  else if (e.key === "F5" || (e.ctrlKey && e.key === "r")) {
+    // swallowed
+  } else if (typing) return;
   else if (e.ctrlKey && e.altKey && e.code === "KeyC") copySettings();
   else if (e.ctrlKey && e.altKey && e.code === "KeyV") pasteSettings();
   else if (e.ctrlKey && e.shiftKey && e.code === "KeyR") s.setDialog("rename");

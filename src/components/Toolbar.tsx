@@ -1,8 +1,10 @@
-// The bar above the panels: back/forward, the folder path (crumbs, or typed), convert, download mode, sort, tile
-// size, refresh, and the panels menu.
-import { useReducer, useState, type CSSProperties } from "react";
+// The window's title bar: the app icon, back/forward, the folder path (crumbs, or typed), convert, download mode, the
+// panels menu and the window buttons. Windows draws no frame (decorations off); the bar's empty space moves the window.
+import { useEffect, useReducer, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import logo from "../../src-tauri/icons/128x128.png?no-inline"; // the CSP blocks the data: URL Vite would inline
 import { api } from "../api";
-import { awaitsDownload, type SortKey } from "../arrange";
+import { awaitsDownload } from "../arrange";
 import { cleanPath, crumbs } from "../format";
 import { GLYPH, Icon } from "../icons";
 import { PANEL_LIST, isOpen, resetLayout, togglePanel } from "../layout";
@@ -62,29 +64,48 @@ function DownloadToggle() {
   );
 }
 
-const SORTS: [SortKey, string][] = [["name", "Name"], ["date", "Date"], ["rating", "Rating"]];
-const [MIN, MAX] = [96, 320]; // tile size range, px
+/** Minimize, maximize or restore, close: Windows' own caption buttons, drawn by the app. */
+function WindowButtons() {
+  const win = getCurrentWindow();
+  const [maximized, setMaximized] = useState(false);
+  useEffect(() => {
+    const sync = () => void win.isMaximized().then(setMaximized);
+    sync();
+    const off = win.onResized(sync);
+    return () => void off.then((unlisten) => unlisten());
+  }, []);
+  return (
+    <div className="window-buttons">
+      <button title="Minimize" onClick={() => win.minimize()}><Icon glyph={GLYPH.minimize} /></button>
+      <button title={maximized ? "Restore" : "Maximize"} onClick={() => win.toggleMaximize()}>
+        <Icon glyph={maximized ? GLYPH.restore : GLYPH.maximize} />
+      </button>
+      <button className="close" title="Close" onClick={() => win.close()}><Icon glyph={GLYPH.close} /></button>
+    </div>
+  );
+}
 
 export default function Toolbar() {
   const folder = useApp((s) => s.folder);
   const canBack = useApp((s) => s.back.length > 0);
   const canForward = useApp((s) => s.forward.length > 0);
-  const sort = useApp((s) => s.sort);
-  const thumbSize = useApp((s) => s.thumbSize);
-  const { open, goBack, goForward, refresh, setSort, setThumbSize } = useApp.getState();
+  const { open, goBack, goForward } = useApp.getState();
   // Bumped when the menu opens: panel checkmarks live outside React.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [typing, setTyping] = useState(false);
 
   return (
-    <header className="toolbar">
+    // data-tauri-drag-region drags only from the element itself: the bar's gaps, the logo (it lets clicks through) and
+    // the empty .drag; a double-click there maximizes.
+    <header className="toolbar" data-tauri-drag-region>
+      <img className="logo" src={logo} alt="" />
       <button className="btn ghost icon" title="Back (Alt+Left)" disabled={!canBack} onClick={goBack}><Icon glyph={GLYPH.back} /></button>
       <button className="btn ghost icon" title="Forward (Alt+Right)" disabled={!canForward} onClick={goForward}><Icon glyph={GLYPH.forward} /></button>
 
       {typing ? (
         <PathInput folder={folder} done={() => setTyping(false)} />
       ) : (
-        // Like Explorer: a folder name opens that folder, the empty part of the bar turns into a typeable path.
+        // Like Explorer: a folder name opens that folder, the empty part of the box turns into a typeable path.
         <nav className="crumbs" aria-label="Folder path" onClick={(e) => e.target === e.currentTarget && setTyping(true)}>
           {folder && crumbs(folder).map((c, i, all) => (
             <span key={c.path} className="crumb">
@@ -94,19 +115,10 @@ export default function Toolbar() {
           ))}
         </nav>
       )}
+      <div className="drag" data-tauri-drag-region />
 
       <ConvertButton />
       <DownloadToggle />
-      <div className="segmented" role="radiogroup" aria-label="Sort by">
-        {SORTS.map(([key, label]) => (
-          <button key={key} role="radio" aria-checked={sort === key} onClick={() => setSort(key)}>{label}</button>
-        ))}
-      </div>
-      <input className="slider" type="range" min={MIN} max={MAX} step={8} value={thumbSize} aria-label="Thumbnail size"
-        style={{ "--fill": `${((thumbSize - MIN) / (MAX - MIN)) * 100}%` } as CSSProperties}
-        onChange={(e) => setThumbSize(Number(e.target.value))} />
-      <button className="btn ghost icon" title="Refresh (F5)" disabled={!folder} onClick={refresh}><Icon glyph={GLYPH.refresh} /></button>
-
       <button className="btn ghost icon" title="Panels and layout" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={GLYPH.more} /></button>
       <div id="layout-menu" popover="auto" className="menu">
         {PANEL_LIST.map((p) => (
@@ -117,6 +129,7 @@ export default function Toolbar() {
         <hr className="menu-sep" />
         <button className="menu-item" onClick={() => { resetLayout(); rerender(); }}>Reset layout</button>
       </div>
+      <WindowButtons />
     </header>
   );
 }

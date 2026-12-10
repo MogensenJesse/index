@@ -1,12 +1,8 @@
 /* Index's own layout and panels, built on the UI kit (ui/tokens.css for values, ui/kit.css for components). */
 html, body, #root { margin: 0; height: 100%; overflow: hidden; }
-.app { height: 100%; display: flex; flex-direction: column; }
-.dock { flex: 1; min-height: 0; padding: 0 8px; }
+.app { height: 100%; display: flex; flex-direction: column; background: var(--bg-0); } /* the webview never paints the page root's background */
+.dock { flex: 1; min-height: 0; padding: 0 8px 8px; }
 
-/* Toolbar: the crumbs take the free space, and all of its height is clickable for typing a path. */
-.toolbar .crumbs { flex: 1; align-self: stretch; margin: 0 6px; }
-.toolbar .path { flex: 1; margin: 0 6px; }
-.toolbar .slider { margin: 0 8px; }
 .menu .failed { max-width: 360px; max-height: 240px; margin: 6px 10px; padding-left: 16px; overflow: auto; font-size: var(--text-small); line-height: 1.5; }
 
 /* Right-click menu, at the pointer; its rating row of stars. */
@@ -33,7 +29,7 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
   --dv-inactivegroup-hiddenpanel-tab-color: var(--text-2);
   --dv-separator-border: transparent;
   --dv-paneview-header-border-color: var(--line);
-  --dv-tabs-and-actions-container-height: 40px;
+  --dv-tabs-and-actions-container-height: 36px;
   --dv-tabs-and-actions-container-font-size: var(--text-small);
   --dv-active-sash-color: var(--accent);
   --dv-drag-over-background-color: var(--accent-soft);
@@ -41,9 +37,10 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
   --dv-icon-hover-background-color: var(--hover);
   background: transparent;
 }
+:root .dv-dockview { background: none; } /* else its panel colour shows in the gaps and round the corners */
 :root .dv-groupview { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
 :root .dv-tabs-container { align-items: center; gap: 2px; padding: 0 6px; }
-:root .dv-tab { height: 28px; padding: 0 12px; border-radius: var(--radius-sm); }
+:root .dv-tab { height: 26px; padding: 0 12px; border-radius: var(--radius-sm); }
 :root .dv-tab:hover { background: var(--hover); }
 :root .dv-tab .dv-default-tab-action { opacity: 0; } /* close buttons only on hover */
 :root .dv-tab:hover .dv-default-tab-action { opacity: 1; }
@@ -79,7 +76,7 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 
 /* Loupe */
 .loupe { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--bg-0); }
-.loupe-bar { display: flex; flex: none; align-items: center; gap: 12px; height: 52px; padding: 0 8px 0 16px; }
+.loupe-bar { display: flex; flex: none; align-items: center; gap: 12px; height: 44px; padding: 0 8px 0 16px; }
 .loupe > .fit { flex: 1; min-height: 0; padding: 0 16px 16px; }
 
 /* Filter */
@@ -93,9 +90,13 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .meta dt { color: var(--text-2); }
 .meta dd { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 
-/* My Style: its buttons, the tool's report below */
-.style-panel { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
-.style-panel p { margin: 0 0 4px; font-size: var(--text-small); }
-.style-panel .btn { justify-content: flex-start; }
-.style-panel .log { flex: 1 0 80px; margin: 6px 0 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-0);
+/* My Style: what it learned, Apply, the Learn and Camera Raw actions in pairs, then the tool's report */
+.style-panel { display: flex; flex-direction: column; gap: 16px; padding: 14px; }
+.style-stat { display: flex; align-items: baseline; gap: 8px; }
+.style-stat p { margin: 0; }
+.style-panel section { display: grid; gap: 8px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.section-head h3 { margin: 0; }
+.btn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.style-panel .log { flex: 1 0 96px; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-0);
   color: var(--text-2); font: 11px / 1.5 var(--font-mono); white-space: pre-wrap; overflow: auto; user-select: text; }

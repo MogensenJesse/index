@@ -3,7 +3,6 @@
 export const GLYPH = {
   back: "",
   forward: "",
-  refresh: "",
   more: "",
   close: "",
   chevronRight: "",
@@ -16,6 +15,9 @@ export const GLYPH = {
   convert: "",
   sync: "",
   check: "",
+  minimize: "\uE921",
+  maximize: "\uE922",
+  restore: "\uE923",
 };
 
 export function Icon({ glyph, spin, pulse, className = "" }: { glyph: string; spin?: boolean; pulse?: boolean; className?: string }) {

@@ -1,9 +1,8 @@
-// What the grid shows and in which order: filters, sort and stacks, plus the other rules about photos that need no
+// What the grid shows and in which order: filters, name order and stacks, plus the other rules about photos that need no
 // state. Pure functions, tested in arrange.test.ts; store.ts applies them to the open folder.
 import type { FileEntry } from "./api";
 import { exifDate, stemOf, typeOf } from "./format";
 
-export type SortKey = "name" | "date" | "rating";
 export type Facet = "label" | "rating" | "type" | "orientation";
 export type Filters = Record<Facet, string[]>;
 
@@ -26,11 +25,6 @@ export const awaitsDownload = (f: FileEntry) => f.online && f.media;
 export const taken = (f: FileEntry) => (f.created ? exifDate(f.created).getTime() / 1000 : f.modified);
 const byName = (a: FileEntry, b: FileEntry) => a.name.localeCompare(b.name, undefined, { numeric: true });
 const byTaken = (a: FileEntry, b: FileEntry) => taken(a) - taken(b) || byName(a, b);
-const ORDER: Record<SortKey, (a: FileEntry, b: FileEntry) => number> = {
-  name: byName,
-  date: byTaken,
-  rating: (a, b) => b.rating - a.rating || byName(a, b),
-};
 
 /** Width/height as displayed: orientations 5–8 turn the photo a quarter. */
 export function displaySize(f: FileEntry): [number, number] | null {
@@ -65,7 +59,6 @@ export interface Stack {
 export interface Arrangement {
   files: FileEntry[];
   filters: Filters;
-  sort: SortKey;
   /** Saved stacks as lower-case name stems. */
   stacks: string[][];
   /** Keys of the stacks shown open. */
@@ -73,11 +66,11 @@ export interface Arrangement {
 }
 
 /**
- * The folder's files after filters and sort, each stack's members kept together at its first member's place.
+ * The folder's files after filters, by name, each stack's members kept together at its first member's place.
  * ordered: every file; visible: what the grid shows (a collapsed stack only as its top photo).
  */
 export function arrange(s: Arrangement) {
-  const sorted = [...filterFiles(s.files, s.filters)].sort(ORDER[s.sort]);
+  const sorted = [...filterFiles(s.files, s.filters)].sort(byName);
   const which = new Map<string, number>();
   s.stacks.forEach((stack, i) => stack.forEach((stem) => which.set(stem, i)));
   const members = new Map<number, FileEntry[]>();

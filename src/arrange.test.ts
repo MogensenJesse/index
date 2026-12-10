@@ -7,13 +7,12 @@ const b = file("b.NEF", { created: "2026-01-01 10:00:01", rating: 5 });
 const c = file("c.NEF", { created: "2026-01-01 10:00:02", rating: 0, width: 4000, height: 6000 });
 const d = file("d.jpg", { created: "2026-01-01 09:00:00", rating: 5 });
 const names = (files: { name: string }[]) => files.map((f) => f.name).join(" ");
-const view = (over: Partial<Arrangement>) => arrange({ files: [d, c, b, a], filters: NO_FILTERS, sort: "name", stacks: [], expanded: new Set(), ...over });
+const view = (over: Partial<Arrangement>) => arrange({ files: [d, c, b, a], filters: NO_FILTERS, stacks: [], expanded: new Set(), ...over });
 
 describe("arrange", () => {
-  test("sorts by name, date or rating", () => {
+  test("sorts by name, numbers by value", () => {
     expect(names(view({}).visible)).toBe("a.NEF b.NEF c.NEF d.jpg");
-    expect(names(view({ sort: "date" }).visible)).toBe("d.jpg a.NEF b.NEF c.NEF");
-    expect(names(view({ sort: "rating" }).visible)).toBe("b.NEF d.jpg a.NEF c.NEF");
+    expect(names(view({ files: [file("img10.jpg"), file("img9.jpg")] }).visible)).toBe("img9.jpg img10.jpg");
   });
 
   test("filters: any value within a facet, every facet", () => {
@@ -24,11 +23,11 @@ describe("arrange", () => {
 
   test("a collapsed stack shows its oldest photo; expanded, all of them, kept together", () => {
     const stacks = [["c", "a"]]; // key "c"; members sort by capture time
-    const collapsed = view({ stacks, sort: "rating" });
-    expect(names(collapsed.visible)).toBe("b.NEF d.jpg a.NEF");
-    expect(names(collapsed.ordered)).toBe("b.NEF d.jpg a.NEF c.NEF");
+    const collapsed = view({ stacks });
+    expect(names(collapsed.visible)).toBe("a.NEF b.NEF d.jpg");
+    expect(names(collapsed.ordered)).toBe("a.NEF c.NEF b.NEF d.jpg");
     expect(collapsed.stackOf.get(c.path)?.key).toBe("c");
-    expect(names(view({ stacks, sort: "rating", expanded: new Set(["c"]) }).visible)).toBe("b.NEF d.jpg a.NEF c.NEF");
+    expect(names(view({ stacks, expanded: new Set(["c"]) }).visible)).toBe("a.NEF c.NEF b.NEF d.jpg");
   });
 
   test("a stack with one photo left (the other filtered out) is just a photo", () => {

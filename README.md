@@ -43,9 +43,10 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
 In `src/`:
 
 - `api.ts`: the Rust commands and events. `store.ts`: the app's state and the actions that change it.
-- `arrange.ts`: what the grid shows (filters, sort, stacks). `format.ts`: counts, sizes, names, paths and dates.
+- `arrange.ts`: what the grid shows (filters, name order, stacks). `format.ts`: counts, sizes, names, paths and dates.
 - `actions.ts`: rate, label, copy/paste settings, stack, open. `keys.ts`: the app-wide shortcuts. `style.ts`: My Style.
-- `components/`: toolbar, status bar, right-click menu, loupe, photo and zoom. `dialogs/`: paste, auto-stack, rename.
+- `components/`: the title bar (the window has no Windows frame), the Content footer and notices, right-click menu,
+  loupe, photo and zoom. `dialogs/`: paste, auto-stack, rename.
 - `panels/`: the dockview panels; the layout is saved in localStorage.
 - Tests sit next to the code as `*.test.ts`.
 
@@ -56,13 +57,15 @@ Every style comes from the kit in `src/ui/`; `src/styles.css` only lays out Inde
 - `tokens.css`: the values. Neutral greys with no hue cast (`--bg-0` window, `--bg-1` panels, `--bg-2` controls,
   `--bg-3` menus and dialogs), text in three strengths, one lavender `--accent`, status colours with a soft tint each,
   the Bridge label colours, type sizes, 4 px spacing steps, radii.
-- `kit.css`: the components (button, segmented control, field, slider, checkbox, pill, menu, dialog, card and tabs,
-  table, list item, breadcrumbs, toolbar, empty state, status bar, photo tile). Use these classes before adding CSS.
+- `kit.css`: the components (button, field, slider, checkbox, pill, menu, dialog, card and tabs, table, list item,
+  breadcrumbs, title bar with window buttons, empty state, status bar, toast, photo tile). Use these classes before
+  adding CSS.
 - `kit/*.html`: one example per component. With `pnpm dev` (or `pnpm tauri dev`) running, open
   <http://localhost:1420/kit.html> to see them all; the build leaves the page out.
 - Rules: photo selection stays neutral so colours read true; lavender only for primary actions, checkboxes, focus,
   the active tab, the slider and the lead photo. Text uses Cal Sans Flex's UI form, titles its Geo form
-  (`font-variation-settings: "GEOM" 100`). Icons are Segoe Fluent Icons (`src/icons.tsx`).
+  (`font-variation-settings: "GEOM" 100`). Corners are squircles (`corner-shape`); pills and dots stay round. Icons
+  are Segoe Fluent Icons (`src/icons.tsx`).
 
 The font is Cal Sans Flex, trimmed to the axes Index uses (optical size, geometric form 25–100, weight 400–700):
 

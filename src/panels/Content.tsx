@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { openFiles } from "../actions";
 import { nextIndex } from "../arrange";
+import { StatusBar, TILE_MAX, TILE_MIN } from "../components/StatusBar";
 import { useApp, useArranged } from "../store";
 import { EXTRA, FolderTile, GAP, PAD, Tile } from "./Tile";
 import { useDragSelect } from "./useDragSelect";
@@ -45,7 +46,7 @@ export default function Content() {
       if (!steps) return;
       acc -= steps * 100;
       const s = useApp.getState();
-      s.setThumbSize(Math.min(320, Math.max(96, Math.round((s.thumbSize - steps * 16) / 8) * 8)));
+      s.setThumbSize(Math.min(TILE_MAX, Math.max(TILE_MIN, Math.round((s.thumbSize - steps * 16) / 8) * 8)));
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
@@ -221,6 +222,7 @@ export default function Content() {
           )
         )}
       </div>
+      <StatusBar />
     </div>
   );
 }

@@ -54,12 +54,12 @@
   --font: "Cal Sans Flex", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, monospace;
   --font-icon: "Segoe Fluent Icons", "Segoe MDL2 Assets";
-  --text-caption: 11px;
-  --text-small: 12px;
-  --text-body: 13px;
-  --text-title-sm: 15px;
-  --text-title: 20px;
-  --text-display: 28px;
+  --text-caption: 10px;
+  --text-small: 11px;
+  --text-body: 12px;
+  --text-title-sm: 14px;
+  --text-title: 18px;
+  --text-display: 24px;
 
   /* Spacing in 4 px steps. */
   --space-1: 4px;
@@ -70,14 +70,15 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
+  /* Corners are squircles (corner-shape in kit.css): they read tighter than round ones at the same radius. */
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
   --radius-pill: 999px;
 
-  --control: 30px;
+  --control: 28px;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
   --ease: cubic-bezier(0.2, 0, 0, 1);

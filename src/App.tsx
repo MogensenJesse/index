@@ -1,4 +1,4 @@
-// The window: toolbar, the dockview panels, the status bar, and what floats over them (loupe, menu, dialogs).
+// The window: the title bar, the dockview panels, and what floats over them (loupe, menu, dialogs, notices).
 import { Component, useEffect, type ReactNode } from "react";
 import { DockviewReact, themeDark, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
@@ -6,7 +6,7 @@ import { api } from "./api";
 import { awaitsDownload } from "./arrange";
 import { ContextMenu } from "./components/ContextMenu";
 import Loupe from "./components/Loupe";
-import { StatusBar } from "./components/StatusBar";
+import { Notice } from "./components/StatusBar";
 import Toolbar from "./components/Toolbar";
 import { PasteDialog } from "./dialogs/PasteDialog";
 import { RenameDialog } from "./dialogs/RenameDialog";
@@ -93,12 +93,12 @@ export default function App() {
           onReady={(e) => initLayout(e.api)}
         />
       </div>
-      <StatusBar />
       {loupe && <Loupe />}
       <ContextMenu />
       <PasteDialog />
       <RenameDialog />
       <StackDialog />
+      <Notice />
     </div>
   );
 }

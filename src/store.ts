@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api, type DownloadEvent, type FileEntry, type Folder } from "./api";
-import { NO_FILTERS, arrange, awaitsDownload, type Facet, type Filters, type SortKey } from "./arrange";
+import { NO_FILTERS, arrange, awaitsDownload, type Facet, type Filters } from "./arrange";
 
 /** An online-only photo's download: waiting its turn, running, finished or failed. */
 type Fetch = "queued" | "downloading" | "done" | "failed";
@@ -21,7 +21,6 @@ interface AppState {
   folders: Folder[];
   loading: boolean;
   error: string | null;
-  sort: SortKey;
   thumbSize: number;
   filters: Filters;
   /** Selected paths (subfolders and files). anchor: start of Shift ranges. lead: the item keys move from; Preview and
@@ -60,7 +59,6 @@ interface AppState {
   goBack: () => void;
   goForward: () => void;
   refresh: () => Promise<void>;
-  setSort: (sort: SortKey) => void;
   setThumbSize: (px: number) => void;
   toggleFilter: (facet: Facet, value: string) => void;
   clearFilters: () => void;
@@ -129,7 +127,6 @@ export const useApp = create<AppState>()(
         folders: [],
         loading: false,
         error: null,
-        sort: "name",
         thumbSize: 160,
         filters: NO_FILTERS,
         selected: new Set(),
@@ -206,7 +203,6 @@ export const useApp = create<AppState>()(
           const { folder, back, forward } = get();
           if (folder) await load(folder, { back, forward });
         },
-        setSort: (sort) => set({ sort }),
         setThumbSize: (thumbSize) => set({ thumbSize }),
         toggleFilter: (facet, value) => {
           const current = get().filters[facet];
@@ -257,12 +253,12 @@ export const useApp = create<AppState>()(
         },
       };
     },
-    // Keep the sort, size and download mode, and remember outdated previews; history, filters and selection start
+    // Keep the tile size and download mode, and remember outdated previews; history, filters and selection start
     // fresh.
     {
       name: "index",
       // The folder is remembered by the app itself (see startFolder), not here.
-      partialize: (s) => ({ sort: s.sort, thumbSize: s.thumbSize, downloadMode: s.downloadMode, pasted: s.pasted }),
+      partialize: (s) => ({ thumbSize: s.thumbSize, downloadMode: s.downloadMode, pasted: s.pasted }),
     },
   ),
 );
@@ -284,14 +280,13 @@ export function chosenOrAll() {
 
 export function useArranged() {
   const files = useApp((s) => s.files);
-  const sort = useApp((s) => s.sort);
   const filters = useApp((s) => s.filters);
   const stacks = useApp((s) => s.stacks);
   const expanded = useApp((s) => s.expanded);
-  return useMemo(() => arrange({ files, sort, filters, stacks, expanded }), [files, sort, filters, stacks, expanded]);
+  return useMemo(() => arrange({ files, filters, stacks, expanded }), [files, filters, stacks, expanded]);
 }
 
-/** The folder's photos after filters, sort and stacks: what the grid shows and the loupe browses. */
+/** The folder's photos after filters, name order and stacks: what the grid shows and the loupe browses. */
 export const useVisible = () => useArranged().visible;
 
 /** The selected photos that pass the filters, in grid order (with collapsed stacks' hidden photos): what Preview,

@@ -2,26 +2,27 @@
 
 /* Base */
 html {
-  font: 400 var(--text-body) / 18px var(--font);
+  font: 400 var(--text-body) / 16px var(--font);
   font-optical-sizing: auto;
   font-variation-settings: "GEOM" 25;
   color: var(--text-1);
   background: var(--bg-0);
   -webkit-font-smoothing: antialiased;
 }
-* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.16) transparent; }
+* { box-sizing: border-box; corner-shape: squircle; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.16) transparent; }
+.pill, .dot { corner-shape: round; } /* capsules and circles stay round */
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .icon { font-family: var(--font-icon); font-size: 14px; font-weight: normal; line-height: 1; font-variation-settings: normal; }
 
 /* Text */
-.t-caption { font-size: var(--text-caption); line-height: 16px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
-.t-small { font-size: var(--text-small); line-height: 16px; }
+.t-caption { font-size: var(--text-caption); line-height: 14px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.t-small { font-size: var(--text-small); line-height: 15px; }
 .t-strong { font-weight: 500; }
 .t-title-sm, .t-title, .t-display { font-variation-settings: "GEOM" 100; color: var(--text-1); }
-.t-title-sm { font-size: var(--text-title-sm); line-height: 20px; font-weight: 600; }
-.t-title { font-size: var(--text-title); line-height: 26px; font-weight: 500; }
-.t-display { font-size: var(--text-display); line-height: 34px; font-weight: 500; letter-spacing: -0.01em; }
+.t-title-sm { font-size: var(--text-title-sm); line-height: 18px; font-weight: 600; }
+.t-title { font-size: var(--text-title); line-height: 24px; font-weight: 500; }
+.t-display { font-size: var(--text-display); line-height: 30px; font-weight: 500; letter-spacing: -0.01em; }
 .dim { color: var(--text-2); }
 .num { font-variant-numeric: tabular-nums; }
 .grow { flex: 1; }
@@ -30,7 +31,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
   height: var(--control); min-width: var(--control); padding: 0 12px;
-  border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--bg-2); color: var(--text-1);
+  border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-2); color: var(--text-1);
   white-space: nowrap; cursor: default;
   transition: background-color 0.12s var(--ease), border-color 0.12s var(--ease), color 0.12s var(--ease);
 }
@@ -50,25 +51,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.danger:hover:not(:disabled) { background: rgba(242, 107, 107, 0.22); }
 .btn.link { height: auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--accent); }
 .btn.link:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
-.btn.sm { height: 26px; min-width: 26px; padding: 0 10px; font-size: var(--text-small); border-radius: 8px; }
-.btn.sm.icon { width: 26px; padding: 0; }
-
-/* Segmented control: one choice of a few (sort order). Items are role="radio" with aria-checked. */
-.segmented {
-  display: inline-flex; flex: none; gap: 2px; height: var(--control); padding: 2px;
-  border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--bg-1);
-}
-.segmented > button {
-  padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--text-2); cursor: default;
-  transition: background-color 0.12s var(--ease), color 0.12s var(--ease);
-}
-.segmented > button:hover { color: var(--text-1); }
-.segmented > button[aria-checked="true"] { background: var(--bg-3); color: var(--text-1); box-shadow: var(--shadow-sm); }
+.btn.sm { height: 24px; min-width: 24px; padding: 0 8px; font-size: var(--text-small); }
+.btn.sm.icon { width: 24px; padding: 0; }
 
 /* Field: a text or number input. .invalid when the value can't be used. */
 .field {
   height: var(--control); min-width: 0; padding: 0 10px;
-  border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--bg-1); color: var(--text-1); outline: none;
+  border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-1); color: var(--text-1); outline: none;
   transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
 }
 .field::placeholder { color: var(--text-3); }
@@ -106,7 +95,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Pill: a count or status. Tones: (neutral), accent, success, warn, danger, stack; .solid over photos. */
 .pill {
   --tone: var(--text-2); --tone-bg: var(--press);
-  display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 8px;
+  display: inline-flex; align-items: center; gap: 4px; flex: none; height: 18px; padding: 0 7px;
   border: 0; border-radius: var(--radius-pill); background: var(--tone-bg); color: var(--tone);
   font-size: var(--text-caption); font-weight: 500; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
@@ -116,21 +105,32 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pill.danger { --tone: var(--danger); --tone-bg: var(--danger-soft); }
 .pill.stack { --tone: var(--stack); --tone-bg: rgba(232, 184, 90, 0.14); }
 .pill.solid { background: var(--tone); color: var(--bg-0); box-shadow: var(--shadow-sm); }
-.pill .icon { font-size: 11px; }
+.pill .icon { font-size: 10px; }
 button.pill { cursor: default; }
 button.pill:hover { filter: brightness(1.12); }
 
 /* Kbd: a shortcut hint, as in menus. */
 .kbd { color: var(--text-2); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Toolbar: a row of controls above the panels. */
-.toolbar { display: flex; align-items: center; gap: 6px; height: 52px; padding: 0 12px; }
+/* Toolbar: the window's title bar. The app icon, back/forward, the path in an address box, actions, then the window
+   buttons flush right. .drag (and the bar's own gaps) move the window: data-tauri-drag-region. */
+.toolbar { display: flex; align-items: center; gap: 4px; height: 44px; padding-left: 10px; }
+.toolbar .logo { width: 20px; height: 20px; margin-right: 6px; pointer-events: none; }
+.toolbar .crumbs, .toolbar .path { flex: 1 1 auto; max-width: 720px; height: var(--control); margin: 0 4px; }
+.toolbar .crumbs { padding: 0 3px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-1); }
+.toolbar .drag { flex: 1; align-self: stretch; min-width: 24px; }
+.window-buttons { display: flex; align-self: stretch; margin-left: 6px; }
+.window-buttons > button { width: 46px; border: 0; background: none; color: var(--text-2); cursor: default; }
+.window-buttons > button:hover { background: var(--hover); color: var(--text-1); }
+.window-buttons > button:active { background: var(--press); }
+.window-buttons > .close:hover { background: #c42b1c; color: #fff; } /* Windows' own close red */
+.window-buttons .icon { font-size: 10px; }
 
 /* Breadcrumbs: the folder path; the last crumb is where you are. */
 .crumbs { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
 .crumb { display: inline-flex; align-items: center; color: var(--text-2); }
 .crumb > .icon { margin: 0 1px; font-size: 9px; color: var(--text-3); }
-.crumb > button { padding: 4px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; cursor: default; }
+.crumb > button { padding: 3px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; cursor: default; }
 .crumb > button:hover { background: var(--hover); color: var(--text-1); }
 .crumb > button[aria-current] { color: var(--text-1); font-weight: 500; }
 
@@ -141,7 +141,7 @@ button.pill:hover { filter: brightness(1.12); }
 }
 .menu[popover] { margin: 6px 0 0; inset: auto; position-area: bottom span-left; }
 .menu-item {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 0 10px;
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 28px; padding: 0 10px;
   border: 0; border-radius: var(--radius-sm); background: none; color: inherit; text-align: left; white-space: nowrap; cursor: default;
 }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: none; }
@@ -160,8 +160,8 @@ button.pill:hover { filter: brightness(1.12); }
 }
 .dialog.wide { min-width: 580px; max-width: 780px; }
 .dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
-.dialog h2 { margin: 0 0 6px; font-size: var(--text-title-sm); line-height: 20px; font-weight: 600; font-variation-settings: "GEOM" 100; }
-.dialog p { margin: 0 0 14px; color: var(--text-2); font-size: var(--text-small); line-height: 18px; }
+.dialog h2 { margin: 0 0 6px; font-size: var(--text-title-sm); line-height: 18px; font-weight: 600; font-variation-settings: "GEOM" 100; }
+.dialog p { margin: 0 0 14px; color: var(--text-2); font-size: var(--text-small); line-height: 16px; }
 .dialog label { display: flex; align-items: center; gap: 8px; }
 .dialog .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .dialog .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 0 0 6px; }
@@ -170,8 +170,8 @@ button.pill:hover { filter: brightness(1.12); }
 
 /* Card: a panel's surface. Tabs sit in its head; the focused card's active tab is lavender. */
 .card { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-1); overflow: hidden; }
-.tabs { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; }
-.tab { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-small); }
+.tabs { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 6px; }
+.tab { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-small); }
 .tab.active { color: var(--text-1); }
 .card.focused .tab.active { background: var(--accent-soft); }
 
@@ -183,7 +183,7 @@ button.pill:hover { filter: brightness(1.12); }
 
 /* List item: a row in a list (folder tree, filter values). .current marks where you are. */
 .list-item {
-  display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px;
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 26px; padding: 0 8px;
   border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-1); text-align: left; cursor: default;
 }
 .list-item:hover { background: var(--hover); }
@@ -196,20 +196,29 @@ button.pill:hover { filter: brightness(1.12); }
 .empty-state > .icon { margin-bottom: 8px; font-size: 28px; color: var(--text-3); }
 .empty-state > strong { color: var(--text-1); font-size: var(--text-title-sm); font-weight: 600; font-variation-settings: "GEOM" 100; }
 
-/* Status bar: counts and the latest notice, under everything. */
+/* Status bar: a panel's footer, counts on the left and its controls (the tile size slider) on the right. */
 .statusbar {
-  display: flex; align-items: center; gap: 12px; flex: none; height: 30px; padding: 0 14px;
+  display: flex; align-items: center; gap: 12px; flex: none; height: 32px; padding: 0 12px 0 14px; border-top: 1px solid var(--line);
   color: var(--text-2); font-size: var(--text-small); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden;
 }
-.statusbar > * { overflow: hidden; text-overflow: ellipsis; }
-.statusbar .error { color: var(--danger); }
+.statusbar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Toast: a passing notice (done, or what went wrong) at the bottom centre, over everything. It leaves by itself. */
+.toast {
+  position: fixed; left: 50%; bottom: 56px; z-index: 300; translate: -50% 0; /* clear of the panel footers */
+  display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 48px)); padding: 8px 14px;
+  border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--bg-3); box-shadow: var(--shadow-lg);
+  font-size: var(--text-small); overflow-wrap: anywhere; pointer-events: none; animation: toast-in 0.18s var(--ease);
+}
+.toast.error .icon { color: var(--danger); }
+@keyframes toast-in { from { opacity: 0; translate: -50% 6px; } }
 
 /* Busy */
 .spin { display: inline-block; animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .pulse { display: inline-block; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
-@media (prefers-reduced-motion: reduce) { .pulse, .spin { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pulse, .spin, .toast { animation: none; } }
 
 /* Photos: a preview fitted to its box (a size container, so a quarter-turned photo swaps the limits). Previews are
    stored unrotated; .o3/.o6/.o8 apply the EXIF orientation. */
@@ -235,7 +244,7 @@ img { image-orientation: none; }
 .tile:hover { background: var(--hover); }
 .tile.selected { background: var(--press); box-shadow: inset 0 0 0 1px var(--line-2); }
 .tile.lead { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.caption { display: flex; align-items: center; gap: 6px; height: 26px; color: var(--text-2); font-size: var(--text-small); }
+.caption { display: flex; align-items: center; gap: 6px; height: 24px; color: var(--text-2); font-size: var(--text-small); }
 .caption .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .caption .pill { height: 18px; padding: 0 6px; }
 .tile.selected .caption { color: var(--text-1); }
