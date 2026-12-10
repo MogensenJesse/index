@@ -1,0 +1,155 @@
+//! Raw files to DNG with Adobe DNG Converter's command line. Each DNG gets a full-size preview rendered with the raw's
+//! .xmp edits. Once a DNG checks out, the raw file, its .xmp and its .acr (Camera Raw's AI data) move to `Originals`.
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde::Serialize;
+
+use crate::dng;
+
+/// Subfolder the converted raw files and their sidecars move to.
+pub const ORIGINALS: &str = "Originals";
+const RAW_EXT: &[&str] = &[
+    "nef", "nrw", "cr2", "cr3", "crw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq",
+];
+/// Files per DNG Converter run: progress moves after each run. With -mp a run converts its files in parallel.
+/// Measured on 8 local NEFs (8-core PC): 6 per run without -mp 12.5 s, 8 per run with -mp 7.4 s, two -mp runs of 4
+/// at once 6.6 s. ponytail: run two batches at once (threads + shared progress) if the last ~10% matters.
+const BATCH: usize = 8;
+
+pub fn converter() -> Option<PathBuf> {
+    let exe = PathBuf::from(std::env::var_os("ProgramFiles")?).join(r"Adobe\Adobe DNG Converter\Adobe DNG Converter.exe");
+    exe.is_file().then_some(exe)
+}
+
+pub fn is_raw(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| RAW_EXT.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+#[derive(Clone, Default, Serialize)]
+pub struct Progress {
+    pub total: usize,
+    pub done: usize,
+    /// "file name: reason" for each file that wasn't converted, or whose original stayed where it was.
+    pub failed: Vec<String>,
+    /// New DNGs whose raw file had AI edits (an .acr): DNG Converter doesn't carry those over, so Camera Raw has to
+    /// recompute them ("Update AI edits").
+    pub ai: Vec<String>,
+    pub finished: bool,
+}
+
+fn name(p: &Path) -> String {
+    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Converts raw files of one folder, reporting after each batch. Never overwrites a file.
+pub fn run(exe: &Path, files: &[PathBuf], report: impl Fn(&Progress)) {
+    let mut p = Progress { total: files.len(), ..Progress::default() };
+    report(&p);
+    for batch in files.chunks(BATCH) {
+        // DNG Converter would write a renamed copy next to an existing DNG; leave those files alone.
+        let (todo, taken): (Vec<&PathBuf>, Vec<&PathBuf>) = batch.iter().partition(|f| !f.with_extension("dng").exists());
+        p.failed.extend(taken.iter().map(|f| format!("{}: a DNG with this name already exists", name(f))));
+        if let Some(dir) = todo.first().and_then(|f| f.parent()) {
+            // -c: lossless compression, -p2: full-size JPEG preview, -mp: files in parallel, -d: next to the raw files.
+            // Its output is only Camera Raw's startup noise (missing AI models, GPU off); the DNG check below is
+            // what tells success from failure.
+            let mut run = Command::new(exe);
+            run.args(["-c", "-p2", "-mp", "-d"]).arg(dir).args(&todo).stdout(Stdio::null()).stderr(Stdio::null());
+            match run.status() {
+                Ok(_) => {
+                    for f in &todo {
+                        match finish(f) {
+                            Ok(true) => p.ai.push(f.with_extension("dng").to_string_lossy().into_owned()),
+                            Ok(false) => {}
+                            Err(e) => p.failed.push(format!("{}: {e}", name(f))),
+                        }
+                    }
+                }
+                Err(e) => p.failed.extend(todo.iter().map(|f| format!("{}: DNG Converter didn't start ({e})", name(f)))),
+            }
+        }
+        p.done += batch.len();
+        report(&p);
+    }
+    p.finished = true;
+    report(&p);
+}
+
+/// Checks the raw file's new DNG and moves the raw file, its .xmp and its .acr into `Originals`. Returns whether it
+/// had AI edits (an .acr).
+fn finish(raw: &Path) -> Result<bool, String> {
+    // DNG Converter exits 0 even when it fails, so the DNG itself is the only proof.
+    let dng = raw.with_extension("dng");
+    if !dng::info(&dng, false).is_ok_and(|i| !i.previews.is_empty()) {
+        return Err("DNG Converter made no DNG with a preview".into());
+    }
+    let dir = raw.parent().ok_or("no folder")?.join(ORIGINALS);
+    let acr = raw.with_extension("acr");
+    let ai = acr.is_file();
+    let moves: Vec<(PathBuf, PathBuf)> = [raw.to_path_buf(), raw.with_extension("xmp"), acr]
+        .into_iter()
+        .filter(|f| f.is_file())
+        .map(|from| {
+            let to = dir.join(from.file_name().unwrap_or_default());
+            (from, to)
+        })
+        .collect();
+    // Check every target first, so a raw file never moves without its sidecars.
+    if let Some((_, to)) = moves.iter().find(|(_, to)| to.exists()) {
+        return Err(format!("converted, but {ORIGINALS}\\{} already exists, so the original stayed", name(to)));
+    }
+    fs::create_dir_all(&dir).map_err(|e| format!("converted, but {ORIGINALS} couldn't be made ({e})"))?;
+    for (from, to) in &moves {
+        fs::rename(from, to).map_err(|e| format!("converted, but moving {} failed ({e})", name(from)))?;
+    }
+    Ok(ai)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Converts copies of up to two edited raw files from the user's photo folder in a temp folder; skipped when
+    /// DNG Converter or the photos aren't there. Never touches the originals.
+    #[test]
+    fn converts_and_moves_originals_aside() {
+        let Some(exe) = converter() else { return eprintln!("skipped: no DNG Converter") };
+        let src = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\raw");
+        let raws: Vec<PathBuf> = ["20260420_0139", "20260419_0233"].iter().map(|n| src.join(format!("{n}.NEF"))).collect();
+        if !raws.iter().all(|r| r.is_file()) {
+            return eprintln!("skipped: test photos not found");
+        }
+        let dir = std::env::temp_dir().join(format!("index-convert-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut copies = Vec::new();
+        for r in &raws {
+            for f in [r.clone(), r.with_extension("xmp")] {
+                fs::copy(&f, dir.join(f.file_name().unwrap())).unwrap();
+            }
+            copies.push(dir.join(r.file_name().unwrap()));
+        }
+        // A DNG already there blocks the second file, which must then stay untouched.
+        fs::write(copies[1].with_extension("dng"), b"not a dng").unwrap();
+        fs::write(copies[0].with_extension("acr"), b"ACR\0 AI data").unwrap(); // the first has AI edits
+        let last = std::sync::Mutex::new(Progress::default());
+        run(&exe, &copies, |p| *last.lock().unwrap() = p.clone());
+        let p = last.into_inner().unwrap();
+        let first = &copies[0];
+        let i = dng::info(&first.with_extension("dng"), true).unwrap();
+        let moved = ["20260420_0139.NEF", "20260420_0139.xmp", "20260420_0139.acr"].map(|n| dir.join(ORIGINALS).join(n));
+        let result = (p.finished, p.done, p.failed.len(), moved.iter().all(|m| m.is_file()), first.exists(), copies[1].exists());
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(result, (true, 2, 1, true, false, true), "{:?}", p.failed);
+        assert_eq!(p.ai, [first.with_extension("dng").to_string_lossy()], "the photo with AI edits is listed");
+        assert!(i.previews.last().is_some_and(|p| p.width.max(p.height) > 2048), "no full-size preview");
+        assert_eq!(i.label.as_deref(), Some("Approved"), "sidecar label carried into the DNG");
+    }
+
+    #[test]
+    fn raw_extensions_ignore_case() {
+        assert!(is_raw(Path::new(r"C:\a\b.NEF")) && is_raw(Path::new("x.cr3")));
+        assert!(!is_raw(Path::new("x.dng")) && !is_raw(Path::new("x.jpg")) && !is_raw(Path::new("nef")));
+    }
+}

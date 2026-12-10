@@ -1,0 +1,60 @@
+import type { AddPanelOptions, DockviewApi } from "dockview-react";
+
+const KEY = "index-layout-v1";
+
+/** Default spot of each panel, matching Bridge's Essentials workspace. Order matters: later ones refer to earlier. */
+const PANELS: AddPanelOptions[] = [
+  { id: "content", component: "content", title: "Content" },
+  { id: "folders", component: "folders", title: "Folders", position: { referencePanel: "content", direction: "left" }, initialWidth: 280 },
+  { id: "filter", component: "filter", title: "Filter", position: { referencePanel: "folders", direction: "below" }, initialHeight: 320 },
+  { id: "preview", component: "preview", title: "Preview", position: { referencePanel: "content", direction: "right" }, initialWidth: 560 },
+  { id: "metadata", component: "metadata", title: "Metadata", position: { referencePanel: "preview", direction: "below" }, initialHeight: 220 },
+  { id: "style", component: "style", title: "My Style", position: { referencePanel: "metadata", direction: "within" } },
+];
+const KNOWN = "index-layout-panels"; // panel ids a saved layout already had the chance to show
+
+export const PANEL_LIST = PANELS.map((p) => ({ id: p.id, title: p.title! }));
+
+let dock: DockviewApi | null = null;
+
+function addPanel(api: DockviewApi, options: AddPanelOptions) {
+  const ref = options.position && "referencePanel" in options.position ? options.position.referencePanel : undefined;
+  // A closed reference panel can't anchor the position; dockview then picks a spot itself.
+  api.addPanel(ref && !api.getPanel(ref as string) ? { ...options, position: undefined } : options);
+}
+
+function setDefault(api: DockviewApi) {
+  api.clear();
+  PANELS.forEach((p) => addPanel(api, p));
+}
+
+/** Restores the saved layout (or the default) and saves every change. */
+export function initLayout(api: DockviewApi) {
+  dock = api;
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved) api.fromJSON(JSON.parse(saved));
+    else setDefault(api);
+  } catch {
+    setDefault(api); // a layout saved by an older version
+  }
+  // A panel added in a newer version shows up once in a saved layout; closed after that, it stays closed.
+  const known: string[] = JSON.parse(localStorage.getItem(KNOWN) ?? "null") ?? PANELS.map((p) => p.id).filter((id) => api.getPanel(id));
+  PANELS.filter((p) => !known.includes(p.id) && !api.getPanel(p.id)).forEach((p) => addPanel(api, p));
+  localStorage.setItem(KNOWN, JSON.stringify(PANELS.map((p) => p.id)));
+  api.onDidLayoutChange(() => localStorage.setItem(KEY, JSON.stringify(api.toJSON())));
+}
+
+export function resetLayout() {
+  if (dock) setDefault(dock);
+}
+
+export function isOpen(id: string) {
+  return !!dock?.getPanel(id);
+}
+
+export function togglePanel(id: string) {
+  const panel = dock?.getPanel(id);
+  if (panel) panel.api.close();
+  else if (dock) addPanel(dock, PANELS.find((p) => p.id === id)!);
+}

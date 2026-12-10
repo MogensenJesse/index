@@ -1,0 +1,68 @@
+// Bridge-style filters: tick values to narrow the grid. Counts are for the whole folder.
+import { useMemo } from "react";
+import { LABEL_COLORS } from "../bits";
+import { FACETS, useApp, useVisible, type Facet } from "../store";
+
+const SECTIONS: { facet: Facet; title: string; order: string[] }[] = [
+  { facet: "label", title: "Labels", order: ["Select", "Second", "Approved", "Review", "To Do", "No label"] },
+  { facet: "rating", title: "Ratings", order: ["★★★★★", "★★★★", "★★★", "★★", "★", "No rating", "Rejected"] },
+  { facet: "type", title: "File type", order: [] },
+  { facet: "orientation", title: "Orientation", order: ["Landscape", "Portrait", "Square", "Unknown"] },
+];
+
+const rank = (order: string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
+
+export default function Filter() {
+  const files = useApp((s) => s.files);
+  const filters = useApp((s) => s.filters);
+  const shown = useVisible().length;
+  const counts = useMemo(() => {
+    const out = {} as Record<Facet, Map<string, number>>;
+    for (const { facet } of SECTIONS) {
+      const m = new Map<string, number>();
+      for (const f of files) m.set(FACETS[facet](f), (m.get(FACETS[facet](f)) ?? 0) + 1);
+      out[facet] = m;
+    }
+    return out;
+  }, [files]);
+
+  if (!files.length) return <div className="panel empty">No photos to filter</div>;
+  const { toggleFilter, clearFilters } = useApp.getState();
+  const active = Object.values(filters).some((v) => v.length);
+  return (
+    <div className="panel filters">
+      <div className="filter-head">
+        <span>{active ? `${shown} of ${files.length} shown` : `${files.length} photos`}</span>
+        {active && (
+          <button className="link" onClick={clearFilters}>
+            Clear
+          </button>
+        )}
+      </div>
+      {SECTIONS.map(({ facet, title, order }) => (
+        <section key={facet}>
+          <h3>{title}</h3>
+          {[...counts[facet].keys()]
+            .sort((a, b) => rank(order, a) - rank(order, b) || a.localeCompare(b))
+            .map((value) => {
+              const on = filters[facet].includes(value);
+              return (
+                <button
+                  key={value}
+                  className={`filter-row${on ? " on" : ""}`}
+                  role="checkbox"
+                  aria-checked={on}
+                  onClick={() => toggleFilter(facet, value)}
+                >
+                  <span className="box">{on ? "✓" : ""}</span>
+                  {facet === "label" && LABEL_COLORS[value] && <span className="dot" style={{ background: LABEL_COLORS[value] }} />}
+                  <span className="value">{value}</span>
+                  <span className="count">{counts[facet].get(value)}</span>
+                </button>
+              );
+            })}
+        </section>
+      ))}
+    </div>
+  );
+}

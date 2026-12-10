@@ -1,0 +1,61 @@
+// Full-screen loupe on the lead photo: ← → browse the grid's order, click or Z toggles 100 %, Esc closes.
+import { useEffect } from "react";
+import { previewUrl } from "./api";
+import { useApp, useLead, useVisible } from "./store";
+import { Zoomable } from "./Zoom";
+
+export default function Loupe() {
+  const visible = useVisible();
+  const lead = useLead();
+  const zoom = useApp((s) => s.zoom);
+  const index = visible.findIndex((f) => f.path === lead?.path);
+  const full = lead ? previewUrl(lead, "full") : undefined;
+
+  useEffect(() => {
+    // Capture phase, so the grid and the app's shortcuts don't also act on these keys.
+    const keys = (e: KeyboardEvent) => {
+      const s = useApp.getState();
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (e.key === "Escape" && s.zoom) s.setZoom(false); // Esc first goes back to fit
+      else if (e.key === "Escape" || e.key === " " || e.key === "Enter") s.setLoupe(false);
+      else if (step) {
+        // Read the lead from the store: with key repeat, presses come faster than React re-renders.
+        const next = visible.findIndex((f) => f.path === s.lead) + step;
+        if (visible[next]) s.select(visible, next, "single");
+      } else if (e.key === "z" || e.key === "Z") {
+        if (full) s.setZoom(!s.zoom);
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("keydown", keys, true);
+    return () => window.removeEventListener("keydown", keys, true);
+  }, [visible, full]);
+
+  const close = () => useApp.getState().setLoupe(false);
+  if (!lead) return null;
+  return (
+    <div className="loupe" role="dialog" aria-label={lead.name}>
+      <header className="loupe-bar">
+        <span>{lead.name}</span>
+        <span className="dim">
+          {index + 1} / {visible.length}
+        </span>
+        <span className="spacer" />
+        <span className="dim">
+          ← → browse · {full ? (zoom ? "click or Z: fit · drag to pan" : "click or Z: 100 %") : "no full-size preview"} · Esc close
+        </span>
+        <button className="tool" title="Close (Esc)" onClick={close}>
+          <span className="icon">{""}</span>
+        </button>
+      </header>
+      {/* A DNG's middle preview is only 1024 px, too soft full-screen: use its full-size one. */}
+      <Zoomable
+        file={lead}
+        sizes={lead.preview?.full ? ["full", "1024", "256"] : ["1024", "256"]}
+        zoom={zoom}
+        onZoom={(z) => useApp.getState().setZoom(z)}
+      />
+    </div>
+  );
+}

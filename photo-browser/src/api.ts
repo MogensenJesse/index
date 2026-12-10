@@ -1,0 +1,103 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+export type Size = "256" | "1024" | "full";
+
+export interface Folder {
+  name: string;
+  path: string;
+  /** Has a subfolder of its own (drives: assumed). */
+  hasChildren: boolean;
+}
+
+/** Everything comes from the file itself (and a raw file's .xmp sidecar); online-only files are never read. */
+export interface FileEntry {
+  name: string;
+  path: string;
+  bytes: number;
+  /** Unix seconds. */
+  modified: number;
+  /** A raw format DNG Converter can turn into DNG. */
+  raw: boolean;
+  /** A photo or video; other files (PDF, documents) show as an icon and never download. */
+  media: boolean;
+  /** Only a placeholder on this PC (QSync online-only): never read, so nothing downloads. */
+  online: boolean;
+  /** The preview Index can show. date (unix seconds) versions its URL; full: over 2048 px, so it can zoom to 100 %. */
+  preview: { date: number; full: boolean } | null;
+  rating: number;
+  label: string | null;
+  /** EXIF orientation (1, 3, 6, 8); previews are stored unrotated. */
+  rotation: number;
+  width: number | null;
+  height: number | null;
+  /** EXIF DateTimeOriginal, "YYYY-MM-DD HH:MM:SS". */
+  created: string | null;
+  camera: string | null;
+  lens: string | null;
+  /** Seconds. */
+  shutter: number | null;
+  aperture: number | null;
+  /** EV. */
+  compensation: number | null;
+  iso: number | null;
+  focalLength: number | null;
+}
+
+export const api = {
+  drives: () => invoke<string[]>("drives"),
+  subfolders: (path: string) => invoke<Folder[]>("subfolders", { path }),
+  listFiles: (path: string) => invoke<FileEntry[]>("list_files", { path }),
+  /** The folder to start in: the last one opened (saved: what an older version remembered), else Pictures. */
+  startFolder: (saved: string | null) => invoke<string | null>("start_folder", { saved }),
+  /** Starts converting raw files of one folder to DNG; progress arrives through onConvertProgress. */
+  convertToDng: (paths: string[]) => invoke<void>("convert_to_dng", { paths }),
+  onConvertProgress: (handler: (p: ConvertProgress) => void) => listen<ConvertProgress>("convert-progress", (e) => handler(e.payload)),
+  /** Downloads these online-only files in the background, in order, instead of whatever was still waiting. */
+  download: (paths: string[]) => invoke<void>("download", { paths }),
+  /** Photos open in Camera Raw via Photoshop, other files in their default app. */
+  openFiles: (paths: string[]) => invoke<void>("open_files", { paths }),
+  /** Photos Apply My Style has learned from; null when the tool isn't installed. */
+  styleInfo: () => invoke<number | null>("style_info"),
+  /** Runs Apply My Style on raw files or folders (reset: forgets everything learned); resolves to what it printed. */
+  runStyle: (cmd: "learn" | "apply" | "clean" | "reset", paths: string[]) => invoke<string>("run_style", { cmd, paths }),
+  /** The raw files Apply My Style marked for an AI mask update. */
+  aiMaskPhotos: (paths: string[]) => invoke<string[]>("ai_mask_photos", { paths }),
+  /** Selects the file or folder in Explorer; inside: opens the folder itself. */
+  reveal: (path: string, inside = false) => invoke<void>("reveal", { path, inside }),
+  /** Writes rating (-1..5) and/or label ("" removes it) into each file's XMP; returns "name: reason" failures. */
+  setMeta: (paths: string[], rating?: number, label?: string) => invoke<string[]>("set_meta", { paths, rating, label }),
+  /** Copies a photo's Camera Raw settings; returns [group, count] pairs for the paste dialog. */
+  copyDevelop: (path: string) => invoke<[string, number][]>("copy_develop", { path }),
+  /** Renames by name stem ([old, new] pairs); sidecars and same-name files move along. */
+  renameFiles: (folder: string, pairs: [string, string][]) => invoke<void>("rename_files", { folder, pairs }),
+  loadStacks: (folder: string) => invoke<string[][]>("load_stacks", { folder }),
+  saveStacks: (folder: string, stacks: string[][]) => invoke<void>("save_stacks", { folder, stacks }),
+  /** Pastes the copied settings of the ticked groups; returns failures. */
+  pasteDevelop: (paths: string[], groups: string[]) => invoke<string[]>("paste_develop", { paths, groups }),
+  onDownload: (handler: (e: DownloadEvent) => void) => listen<DownloadEvent>("download", (e) => handler(e.payload)),
+  /** Fires when the open folder's files change (an edit elsewhere, a conversion, a download). */
+  onCacheChanged: (handler: () => void) => listen("cache-changed", handler),
+};
+
+export interface DownloadEvent {
+  path: string;
+  state: "downloading" | "done" | "failed";
+}
+
+export interface ConvertProgress {
+  total: number;
+  done: number;
+  /** "file name: reason" per file not converted, or whose original stayed in place. */
+  failed: string[];
+  /** New DNGs whose raw file had AI edits (.acr): Camera Raw has to recompute them ("Update AI edits"). */
+  ai: string[];
+  finished: boolean;
+}
+
+/** URL of a photo's preview at a size ("256": grid thumbnail, "full": for 100 %), if it has one. */
+export function previewUrl(file: FileEntry, size: Size): string | undefined {
+  const p = file.preview;
+  if (!p || (size === "full" && !p.full)) return undefined;
+  return `http://bv.localhost/${size}/${encodeURIComponent(file.path)}?v=${p.date}`;
+}
