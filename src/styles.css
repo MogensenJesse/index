@@ -98,6 +98,10 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .export-options > label { display: flex; align-items: center; gap: 10px; padding: 4px 0; color: var(--text-2); font-size: var(--text-small); }
 .export-options > label > span:first-child { width: 48px; }
 .export-options .field { width: 160px; height: 28px; }
+/* The color profile list: its label and ticks line up with Suffix and Quality; hovered rows reach 4px from the edge. */
+.export-options .menu-label { padding-inline: 0; }
+.export-options [role="radiogroup"] { margin-inline: -6px; }
+.export-options .menu-item { padding-inline: 6px; }
 .export-dest { display: flex; align-items: center; gap: 6px; }
 .export-dest > .value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .export-go { margin-top: 8px; }

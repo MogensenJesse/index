@@ -21,9 +21,9 @@ jxl-oxide = "0.12.6"
 jpeg-encoder = "0.7.1"
 quick-xml = "0.42.0"
 jpeg-decoder = { version = "0.3.2", default-features = false }
-png = "0.18"
-fast_image_resize = "6.2.0"
 tauri-plugin-dialog = "2"
+# Export: libvips load, resize, colour and encode (mozjpeg, WebP, AVIF), shared with Image Optimizer
+vips-pipeline = { path = "../../image-optimizer/crates/vips-pipeline" }
 
 [profile.release]
 codegen-units = 1

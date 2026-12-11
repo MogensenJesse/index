@@ -183,7 +183,8 @@ async fn convert_to_dng(paths: Vec<String>, app: tauri::AppHandle, state: State<
     Ok(())
 }
 
-/// Exports photos as JPEG or PNG files into `dest` in the background, once per row, with `export-progress` events.
+/// Exports photos as JPEG, PNG, WebP or AVIF files into `dest` in the background, once per row, with `export-progress`
+/// events.
 /// Never overwrites a file (see export.rs).
 #[tauri::command]
 async fn export_photos(paths: Vec<String>, rows: Vec<export::Row>, dest: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {

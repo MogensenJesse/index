@@ -1,14 +1,21 @@
-// Export, after Figma's: one row per output (size, format, and under ⋯ a name suffix and JPEG quality); one click
-// writes every selected photo once per row into the Export folder next to them, or a folder you pick. Raw files go
-// through DNG Converter first so the export has your Camera Raw edits; files are never overwritten (export.rs).
+// Export, after Figma's: one row per output (size, format, and under ⋯ a name suffix, quality and color profile); one
+// click writes every selected photo once per row into the Export folder next to them, or a folder you pick. Raw files
+// go through DNG Converter first so the export has your Camera Raw edits; files are never overwritten (export.rs).
 import { useEffect, useState, type CSSProperties } from "react";
-import { api, type ExportProgress } from "../api";
+import { api, type ExportFormat, type ExportProfile, type ExportProgress } from "../api";
 import { SIZE_PRESETS, parseSize } from "../exportSize";
-import { basename, plural } from "../format";
+import { basename, formatBytes, plural } from "../format";
 import { GLYPH, Icon } from "../icons";
 import { useApp, useChosen, type ExportRow } from "../store";
 
 const NEW_ROW: ExportRow = { size: "2048px", format: "jpg", suffix: "", quality: 90 };
+const FORMATS: Record<ExportFormat, string> = { jpg: "JPG", png: "PNG", webp: "WebP", avif: "AVIF" };
+/** Each profile's name and what it does. */
+const PROFILES: Record<ExportProfile, [string, string]> = {
+  srgb: ["sRGB", "Converted to sRGB: what browsers and most apps expect"],
+  p3: ["Display P3", "Converted to Display P3, the wider gamut of phone and Mac screens"],
+  keep: ["Same as file", "The photo's own colors and profile, unconverted"],
+};
 
 /** A menu under the clicked button. */
 function menuAt(e: React.MouseEvent, items: { label: string; run: () => void }[]) {
@@ -20,6 +27,7 @@ function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
   const rows = useApp((s) => s.exportRows);
   const change = (patch: Partial<ExportRow>) => useApp.setState({ exportRows: rows.map((r, k) => (k === i ? { ...r, ...patch } : r)) });
   const options = `export-options-${i}`;
+  const profile = row.profile ?? "srgb";
   return (
     <div className="export-row">
       <span className="export-size">
@@ -32,10 +40,11 @@ function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
         </button>
       </span>
       <button className="btn sm export-format" aria-label="Format"
-        onClick={(e) => menuAt(e, (["jpg", "png"] as const).map((format) => ({ label: format.toUpperCase(), run: () => change({ format }) })))}>
-        {row.format.toUpperCase()} <Icon glyph={GLYPH.chevronDown} />
+        onClick={(e) => menuAt(e, (Object.keys(FORMATS) as ExportFormat[]).map((format) => ({ label: FORMATS[format], run: () => change({ format }) })))}>
+        {FORMATS[row.format]} <Icon glyph={GLYPH.chevronDown} />
       </button>
-      <button className="btn ghost icon sm" title="Suffix and quality" aria-pressed={!!row.suffix} popoverTarget={options}>
+      <button className="btn ghost icon sm" title="Suffix, quality and color profile" aria-pressed={!!row.suffix || profile !== "srgb"}
+        popoverTarget={options}>
         <Icon glyph={GLYPH.more} />
       </button>
       <button className="btn ghost icon sm" title="Remove this row" disabled={only}
@@ -47,15 +56,25 @@ function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
           <span>Suffix</span>
           <input className="field" placeholder="None" value={row.suffix} spellCheck={false} onChange={(e) => change({ suffix: e.target.value })} />
         </label>
-        {row.format === "jpg" && (
+        {row.format !== "png" && (
           <label>
             <span>Quality</span>
-            <input className="slider" type="range" min={60} max={100} value={row.quality} aria-label="JPEG quality"
-              style={{ "--fill": `${((row.quality - 60) / 40) * 100}%` } as CSSProperties}
+            <input className="slider" type="range" min={1} max={100} value={row.quality} aria-label="Quality"
+              style={{ "--fill": `${((row.quality - 1) / 99) * 100}%` } as CSSProperties}
               onChange={(e) => change({ quality: Number(e.target.value) })} />
             <span className="kbd">{row.quality}</span>
           </label>
         )}
+        <hr className="menu-sep" />
+        <div className="menu-label" id={`${options}-profile`}>Color profile</div>
+        <div role="radiogroup" aria-labelledby={`${options}-profile`}>
+          {(Object.keys(PROFILES) as ExportProfile[]).map((p) => (
+            <button key={p} className="menu-item" role="radio" aria-checked={profile === p} title={PROFILES[p][1]}
+              onClick={() => change({ profile: p })}>
+              <span className="tick">{profile === p ? "\u2713" : ""}</span>{PROFILES[p][0]}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -133,7 +152,7 @@ export default function Export() {
         <div className="export-note">
           {progress.total - progress.failed.length > 0 && (
             <span>
-              Exported {progress.total - progress.failed.length} ·{" "}
+              Exported {progress.total - progress.failed.length} · {formatBytes(progress.bytes_out)} from {formatBytes(progress.bytes_in)} ·{" "}
               <button className="btn link" onClick={() => api.reveal(progress.dest, true)}>Show in Explorer</button>
             </span>
           )}

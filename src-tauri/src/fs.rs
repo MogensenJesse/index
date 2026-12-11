@@ -52,11 +52,15 @@ pub fn opens_in_camera_raw(path: &Path) -> bool {
 /// Writes next to the target under a unique hidden name and renames it over, so the target is never half-written
 /// and two writers at once can't mix their bytes.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    save_atomic(path, |tmp| fs::write(tmp, bytes))
+}
+
+/// As write_atomic, for a writer that saves to a path itself (libvips): `save` writes the hidden file.
+pub fn save_atomic(path: &Path, save: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     static N: AtomicU64 = AtomicU64::new(0);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let tmp = path.with_file_name(format!(".{name}.{}-{}.index-tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path).inspect_err(|_| {
+    save(&tmp).and_then(|()| fs::rename(&tmp, path)).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
 }

@@ -5,3 +5,5 @@ src-tauri/gen/schemas/
 __pycache__/
 *.exe
 *.log
+# libvips DLLs copied by build.rs for the installer
+src-tauri/native-dlls/

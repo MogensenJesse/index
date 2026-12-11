@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { api, type DownloadEvent, type FileEntry, type Folder, type Places } from "./api";
+import { api, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Facet, type Filters } from "./arrange";
 
 /** An online-only photo's download: waiting its turn, running, finished or failed. */
@@ -12,8 +12,9 @@ type SelectMode = "single" | "toggle" | "range";
 /** One row of a menu: its label, shortcut hint and action; null is a separator. */
 export type MenuEntry = { label: string; keys?: string; run: () => void; disabled?: boolean } | null;
 /** A right-click menu at x, y: the photo menu (here: on empty space, so about the open folder), or these items. */
-/** An Export panel row: the size as typed ("1x", "2048px", see exportSize.ts), format, name suffix, JPEG quality. */
-export type ExportRow = { size: string; format: "jpg" | "png"; suffix: string; quality: number };
+/** An Export panel row: the size as typed ("1x", "2048px", see exportSize.ts), format, name suffix, quality (JPEG, WebP,
+ *  AVIF) and color profile (sRGB when missing, as in rows saved before there was a choice). */
+export type ExportRow = { size: string; format: ExportFormat; suffix: string; quality: number; profile?: ExportProfile };
 export type Menu = { x: number; y: number; here?: boolean; items?: MenuEntry[] };
 export type Dialog = "paste" | "rename" | "stack";
 

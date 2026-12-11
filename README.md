@@ -16,6 +16,12 @@ pnpm tauri build    # NSIS installer in src-tauri\target\release\bundle\nsis\
 cargo test --manifest-path src-tauri\Cargo.toml   # some tests use photos in QSync and skip when they're absent
 ```
 
+Export runs on libvips through the `vips-pipeline` crate, shared with Image Optimizer: the build expects that
+repository at `D:\image-optimizer` (next to this one, on a branch that has `crates\vips-pipeline`), with libvips
+extracted to its `vendor\libvips-native` (see the crate's `build.rs`), or `VIPS_DIR` pointing at a libvips folder.
+`build.rs` copies the libvips DLLs into `src-tauri\native-dlls\` for the installer, whose hook
+(`windows\hooks.nsh`) puts them next to `index.exe`; debug builds get them next to the exe directly.
+
 If the project sits in a deeply nested folder, the Rust build can hit Windows' 260-character path limit (`LNK1104`).
 Point the build output somewhere short first: `$env:CARGO_TARGET_DIR = 'C:\build\index'`.
 
@@ -38,9 +44,11 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   so QSync carries them along. `download.rs`: online-only photos download three at a time in grid order.
   `style.rs`: runs Apply My Style (`Documents\Tools\ApplyMyStyle\style.py`). `win.rs`: opening files (photos in
   Camera Raw via Photoshop) and Explorer.
-- `export.rs`: the Export panel's job. JPEG or PNG at a size, resized with `fast_image_resize` (Lanczos3) and turned
-  upright. Pixels come from the JPEG itself, a decoded PNG, a DNG's Camera Raw preview, or for a raw file a DNG
-  Converter render in a temp folder (so .xmp edits are in). Never overwrites: a clash gets " (2)".
+- `export.rs`: the Export panel's job. JPEG (mozjpeg), PNG, WebP or AVIF at a size, in sRGB, Display P3 or the
+  photo's own color profile, through libvips (`vips-pipeline`, shared with Image Optimizer), up to 8 photos at once.
+  Pixels come from the file itself (read by libvips), a DNG's Camera Raw preview, or for a raw file a DNG Converter
+  render in a temp folder (so .xmp edits are in). Every name is picked before writing starts and never overwrites: a
+  clash gets " (2)".
 - `lib.rs`: the commands, and a 1-second poller that reloads the open folder when its files change.
 
 In `src/`:

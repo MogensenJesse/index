@@ -112,12 +112,19 @@ export interface ConvertProgress {
   finished: boolean;
 }
 
+export type ExportFormat = "jpg" | "png" | "webp" | "avif";
+/** sRGB and Display P3 convert the colours (and tag the file); "keep" leaves the photo's own profile. */
+export type ExportProfile = "srgb" | "p3" | "keep";
+
 /** One export setting as the backend takes it (export.rs, Row). */
 export interface ExportRowJob {
   size: ExportSize;
-  format: "jpg" | "png";
+  format: ExportFormat;
   suffix: string;
+  /** 1 to 100 for JPEG, WebP and AVIF; PNG is lossless. */
   quality: number;
+  /** sRGB when missing. */
+  profile?: ExportProfile;
 }
 
 export interface ExportProgress {
@@ -128,6 +135,9 @@ export interface ExportProgress {
   finished: boolean;
   /** The folder the files went to. */
   dest: string;
+  /** Bytes of the photos exported so far (a raw file's own size) and of the files written for them. */
+  bytes_in: number;
+  bytes_out: number;
 }
 
 /** URL of a photo's preview at a size ("thumb": grid tile, "full": for 100 %), if it has one. */
