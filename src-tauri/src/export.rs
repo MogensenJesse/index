@@ -61,9 +61,6 @@ pub struct Progress {
     pub finished: bool,
     /// The folder the files went to.
     pub dest: String,
-    /// The size of the photos exported so far (a raw file's own size) and of the files written for them.
-    pub bytes_in: u64,
-    pub bytes_out: u64,
 }
 
 /// `dir\stem.ext`, or `stem (2).ext`, `stem (3).ext`... when that's on disk or `taken` by another file of this export
@@ -95,9 +92,8 @@ fn preview(dng: &Path) -> io::Result<(Vec<u8>, u32)> {
     Ok((tiff::jpeg(dng, u32::MAX)?, tiff::info(dng, false).map_or(1, |i| i.orientation)))
 }
 
-/// One photo, once per row, into the files named for it; returns the bytes written. `temp` holds the DNGs rendered
-/// from raw files.
-fn export(f: &Path, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<u64, String> {
+/// One photo, once per row, into the files named for it. `temp` holds the DNGs rendered from raw files.
+fn export(f: &Path, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<(), String> {
     let ext = f.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     let dng = if ext == "dng" {
         Some(preview(f))
@@ -118,7 +114,6 @@ fn export(f: &Path, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<u64,
         Some((jpeg, _)) => Source::Bytes(jpeg),
         None => Source::File(&path), // libvips reads it, EXIF orientation included
     };
-    let mut written = 0;
     for (row, name) in rows.iter().zip(names) {
         let quality = if matches!(row.format, Format::Png) { 100 } else { row.quality.clamp(1, 100) }; // below 100 PNG is a 256-colour palette
         let out = Output { fit: row.size, format: row.format.image(), quality, profile: row.profile };
@@ -126,9 +121,8 @@ fn export(f: &Path, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<u64,
             vips_pipeline::export(&src, dng.as_ref().map(|d| d.1), &out, &tmp.to_string_lossy()).map_err(io::Error::other)
         })
         .map_err(|e| e.to_string())?;
-        written += std::fs::metadata(name).map_or(0, |m| m.len());
     }
-    Ok(written)
+    Ok(())
 }
 
 /// Exports the photos into `dest` (made if missing), several at once, reporting after each photo. `exe` is DNG
@@ -167,12 +161,8 @@ pub fn run(exe: Option<&Path>, files: &[PathBuf], rows: &[Row], dest: &Path, rep
                             export(f, rows, names, &temp)
                         };
                         let mut p = p.lock().unwrap();
-                        match result {
-                            Ok(written) => {
-                                p.bytes_in += std::fs::metadata(f).map_or(0, |m| m.len());
-                                p.bytes_out += written;
-                            }
-                            Err(e) => p.failed.push(format!("{}: {e}", name(f))),
+                        if let Err(e) = result {
+                            p.failed.push(format!("{}: {e}", name(f)));
                         }
                         p.done += 1;
                         report(&p);
@@ -233,7 +223,5 @@ mod tests {
         assert_eq!(sizes, [(200, 150); 4]);
         assert!(webp.starts_with(b"RIFF") && &webp[8..12] == b"WEBP");
         assert!(webp.windows(4).any(|w| w == b"ICCP"), "the P3 profile is embedded");
-        assert_eq!(p.bytes_in, 2 * jpg.len() as u64);
-        assert!(p.bytes_out > 0);
     }
 }

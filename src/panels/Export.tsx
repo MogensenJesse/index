@@ -4,7 +4,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { api, type ExportFormat, type ExportProfile, type ExportProgress } from "../api";
 import { SIZE_PRESETS, parseSize } from "../exportSize";
-import { basename, formatBytes, plural } from "../format";
+import { basename, plural } from "../format";
 import { GLYPH, Icon } from "../icons";
 import { useApp, useChosen, type ExportRow } from "../store";
 
@@ -152,7 +152,7 @@ export default function Export() {
         <div className="export-note">
           {progress.total - progress.failed.length > 0 && (
             <span>
-              Exported {progress.total - progress.failed.length} · {formatBytes(progress.bytes_out)} from {formatBytes(progress.bytes_in)} ·{" "}
+              Exported {progress.total - progress.failed.length} ·{" "}
               <button className="btn link" onClick={() => api.reveal(progress.dest, true)}>Show in Explorer</button>
             </span>
           )}

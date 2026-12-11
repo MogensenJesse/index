@@ -135,9 +135,6 @@ export interface ExportProgress {
   finished: boolean;
   /** The folder the files went to. */
   dest: string;
-  /** Bytes of the photos exported so far (a raw file's own size) and of the files written for them. */
-  bytes_in: number;
-  bytes_out: number;
 }
 
 /** URL of a photo's preview at a size ("thumb": grid tile, "full": for 100 %), if it has one. */
