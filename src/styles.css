@@ -1,5 +1,6 @@
 /* Index's own layout and panels, built on the UI kit (ui/tokens.css for values, ui/kit.css for components). */
-html, body, #root { margin: 0; height: 100%; overflow: hidden; }
+/* clip, not hidden: hidden still lets scrollIntoView scroll the whole app, as a hidden Folders tab did at startup. */
+html, body, #root { margin: 0; height: 100%; overflow: clip; }
 .app { height: 100%; display: flex; flex-direction: column; background: var(--bg-0); } /* the webview never paints the page root's background */
 .dock { flex: 1; min-height: 0; padding: 0 8px 8px; }
 
