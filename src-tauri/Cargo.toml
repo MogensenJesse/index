@@ -24,6 +24,7 @@ jpeg-decoder = { version = "0.3.2", default-features = false }
 tauri-plugin-dialog = "2"
 # Export: libvips load, resize, colour and encode (mozjpeg, WebP, AVIF), shared with Image Optimizer
 vips-pipeline = { path = "../../image-optimizer/crates/vips-pipeline" }
+tauri-plugin-window-state = "2.5.1"
 
 [profile.release]
 codegen-units = 1

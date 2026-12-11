@@ -307,6 +307,13 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || responder.respond(image(&app.state::<AppState>(), &path)));
         })
         .plugin(tauri_plugin_dialog::init())
+        // The window opens where, as big as and maximized as it closed. It starts hidden (tauri.conf.json): the plugin
+        // shows it once restored, so it never flashes at the default size first.
+        .plugin({
+            use tauri_plugin_window_state::StateFlags;
+            let flags = StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::VISIBLE;
+            tauri_plugin_window_state::Builder::default().with_state_flags(flags).build()
+        })
         .manage(download::Queue::default())
         .setup(|app| {
             let thumbs = app.path().app_cache_dir().map(|d| d.join("thumbs")).unwrap_or_else(|_| std::env::temp_dir().join("index-thumbs"));

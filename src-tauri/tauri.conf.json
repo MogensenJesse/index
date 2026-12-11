@@ -19,6 +19,7 @@
         "minHeight": 500,
         "theme": "Dark",
         "decorations": false,
+        "visible": false,
         "backgroundColor": "#111112",
         "dragDropEnabled": false
       }
