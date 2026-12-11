@@ -84,7 +84,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Search: a field with a magnifier and the match count. */
 .search {
-  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 220px; min-width: 120px; height: var(--control); padding: 0 8px;
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 240px; min-width: 140px; height: var(--control); padding: 0 8px;
   border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-1); color: var(--text-3); cursor: text;
   transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
 }
@@ -141,12 +141,13 @@ button.pill:hover { filter: brightness(1.12); }
 /* Kbd: a shortcut hint, as in menus. */
 .kbd { color: var(--text-2); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Toolbar: the window's title bar. The app icon, back/forward, the path, the search box, actions, then the window
-   buttons flush right. .drag (and the bar's own gaps) move the window: data-tauri-drag-region. */
+/* Toolbar: the window's title bar, laid out like Explorer's. The app icon, back/forward, the path, then on the right
+   the search box, actions and the window buttons. .drag (and the bar's own gaps) move the window:
+   data-tauri-drag-region. */
 .toolbar { display: flex; align-items: center; gap: 4px; height: 44px; padding-left: 10px; }
 .toolbar .logo { width: 20px; height: 20px; margin-right: 6px; pointer-events: none; }
 .toolbar .crumbs, .toolbar .path { flex: 1 1 auto; max-width: 720px; height: var(--control); margin: 0 4px; }
-.toolbar .crumbs { cursor: text; } /* its empty part turns into a path field */
+.toolbar .crumbs { min-width: 120px; cursor: text; } /* its empty part turns into a path field; never so narrow the open folder vanishes */
 .toolbar .drag { flex: 1; align-self: stretch; min-width: 24px; }
 .window-buttons { display: flex; align-self: stretch; margin-left: 6px; }
 .window-buttons > button { width: 46px; border: 0; background: none; color: var(--text-2); cursor: default; }
@@ -157,8 +158,12 @@ button.pill:hover { filter: brightness(1.12); }
 
 /* Breadcrumbs: the folder path; the last crumb is where you are. */
 .crumbs { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
-.crumb { display: inline-flex; align-items: center; color: var(--text-2); }
-.crumb > .icon { margin: 0 1px; font-size: 9px; color: var(--text-3); }
+/* A path too long to fit folds its first folders into a … crumb (a menu); fully folded (.tight), the open folder's
+   name ends in an ellipsis. The chevrons, like the empty part, turn the crumbs into a typeable path. */
+.crumb { display: inline-flex; flex: none; align-items: center; color: var(--text-2); }
+.crumb > .icon { padding: 4px 1px; font-size: 9px; color: var(--text-3); }
+.crumbs.tight .crumb:last-child { flex: 0 1 auto; min-width: 0; }
+.crumbs.tight .crumb:last-child > button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .crumb > button { padding: 3px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; cursor: default; }
 .crumb > button:hover { background: var(--hover); color: var(--text-1); }
 .crumb > button[aria-current] { color: var(--text-1); font-weight: 500; }

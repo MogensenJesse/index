@@ -151,3 +151,17 @@ export function nextMatch(names: string[], query: string, from: number, back = f
   }
   return -1;
 }
+
+/** Explorer's type-to-select: the next name (wrapping round) that starts with what was typed. A fresh search, or one
+ * letter typed again and again, moves on past `from` (cycling through the matches); a longer word may stay on it. */
+export function typeAhead(names: string[], typed: string, from: number, fresh: boolean) {
+  const n = names.length;
+  const again = /^(.)\1+$/s.test(typed); // "ppp": the next name starting with p
+  const prefix = (again ? typed[0] : typed).toLowerCase();
+  const start = fresh || again ? from + 1 : Math.max(from, 0);
+  for (let k = 0; k < n; k++) {
+    const i = (start + k) % n;
+    if (names[i].toLowerCase().startsWith(prefix)) return i;
+  }
+  return -1;
+}

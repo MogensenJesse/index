@@ -12,6 +12,8 @@ type SelectMode = "single" | "toggle" | "range";
 /** One row of a menu: its label, shortcut hint and action; null is a separator. */
 export type MenuEntry = { label: string; keys?: string; run: () => void; disabled?: boolean } | null;
 /** A right-click menu at x, y: the photo menu (here: on empty space, so about the open folder), or these items. */
+/** An Export panel row: the size as typed ("1x", "2048px", see exportSize.ts), format, name suffix, JPEG quality. */
+export type ExportRow = { size: string; format: "jpg" | "png"; suffix: string; quality: number };
 export type Menu = { x: number; y: number; here?: boolean; items?: MenuEntry[] };
 export type Dialog = "paste" | "rename" | "stack";
 
@@ -57,6 +59,9 @@ interface AppState {
   pinned: string[];
   /** Text typed in the search box: tiles whose name holds it stand out in Content. */
   search: string;
+  /** The Export panel's rows (each photo is written once per row) and its folder (null: Export next to the photos). */
+  exportRows: ExportRow[];
+  exportDest: string | null;
 
   open: (path: string) => Promise<void>;
   /** Replaces the folder's stacks and saves them into the folder. */
@@ -157,6 +162,8 @@ export const useApp = create<AppState>()(
         expanded: new Set(),
         places: null,
         pinned: [],
+        exportRows: [{ size: "1x", format: "jpg", suffix: "", quality: 90 }],
+        exportDest: null,
         search: "",
         downloadMode: "all",
         pasted: {},
@@ -287,7 +294,7 @@ export const useApp = create<AppState>()(
     {
       name: "index",
       // The folder is remembered by the app itself (see startFolder), not here.
-      partialize: (s) => ({ thumbSize: s.thumbSize, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned }),
+      partialize: (s) => ({ thumbSize: s.thumbSize, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest }),
     },
   ),
 );

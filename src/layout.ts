@@ -12,6 +12,7 @@ const PANELS: AddPanelOptions[] = [
   { id: "preview", component: "preview", title: "Preview", position: { referencePanel: "content", direction: "right" }, initialWidth: 560 },
   { id: "metadata", component: "metadata", title: "Metadata", position: { referencePanel: "preview", direction: "below" }, initialHeight: 220 },
   { id: "style", component: "style", title: "My Style", position: { referencePanel: "metadata", direction: "within" } },
+  { id: "export", component: "export", title: "Export", position: { referencePanel: "style", direction: "within" } },
 ];
 const KNOWN = "index-layout-panels"; // panel ids a saved layout already had the chance to show
 

@@ -38,16 +38,20 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   so QSync carries them along. `download.rs`: online-only photos download three at a time in grid order.
   `style.rs`: runs Apply My Style (`Documents\Tools\ApplyMyStyle\style.py`). `win.rs`: opening files (photos in
   Camera Raw via Photoshop) and Explorer.
+- `export.rs`: the Export panel's job. JPEG or PNG at a size, resized with `fast_image_resize` (Lanczos3) and turned
+  upright. Pixels come from the JPEG itself, a decoded PNG, a DNG's Camera Raw preview, or for a raw file a DNG
+  Converter render in a temp folder (so .xmp edits are in). Never overwrites: a clash gets " (2)".
 - `lib.rs`: the commands, and a 1-second poller that reloads the open folder when its files change.
 
 In `src/`:
 
 - `api.ts`: the Rust commands and events. `store.ts`: the app's state and the actions that change it.
-- `arrange.ts`: what the grid shows (filters, name order, stacks). `format.ts`: counts, sizes, names, paths and dates.
+- `arrange.ts`: what the grid shows (filters, name order, stacks), search and type-to-select matching. `format.ts`: counts, sizes, names, paths and dates.
 - `actions.ts`: rate, label, copy/paste settings, stack, open. `keys.ts`: the app-wide shortcuts. `style.ts`: My Style.
 - `components/`: the title bar (the window has no Windows frame), the Content footer and notices, right-click menu,
   loupe, photo and zoom. `dialogs/`: paste, auto-stack, rename.
-- `panels/`: the dockview panels; the layout is saved in localStorage.
+- `panels/`: the dockview panels (Favorites, Folders, Filter, Content, Preview, Metadata, My Style, Export); the
+  layout is saved in localStorage. `exportSize.ts`: the Export size field ("1x", "0.5x", "1600w", "1200h", "2048px").
 - Tests sit next to the code as `*.test.ts`.
 
 ## UI kit

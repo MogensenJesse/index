@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { ExportSize } from "./exportSize";
 
 export type Size = "thumb" | "medium" | "full";
 
@@ -62,6 +63,11 @@ export const api = {
   /** Starts converting raw files of one folder to DNG; progress arrives through onConvertProgress. */
   convertToDng: (paths: string[]) => invoke<void>("convert_to_dng", { paths }),
   onConvertProgress: (handler: (p: ConvertProgress) => void) => listen<ConvertProgress>("convert-progress", (e) => handler(e.payload)),
+  /** Starts exporting photos into `dest`, once per row; progress arrives through onExportProgress. */
+  exportPhotos: (paths: string[], rows: ExportRowJob[], dest: string) => invoke<void>("export_photos", { paths, rows, dest }),
+  onExportProgress: (handler: (p: ExportProgress) => void) => listen<ExportProgress>("export-progress", (e) => handler(e.payload)),
+  /** Windows' folder picker, opened at `start`; null when cancelled. */
+  pickFolder: (start?: string) => invoke<string | null>("pick_folder", { start }),
   /** Downloads these online-only files in the background, in order, instead of whatever was still waiting. */
   download: (paths: string[]) => invoke<void>("download", { paths }),
   /** Photos open in Camera Raw via Photoshop, other files in their default app. */
@@ -104,6 +110,24 @@ export interface ConvertProgress {
   /** New DNGs whose raw file had AI edits (.acr): Camera Raw has to recompute them ("Update AI edits"). */
   ai: string[];
   finished: boolean;
+}
+
+/** One export setting as the backend takes it (export.rs, Row). */
+export interface ExportRowJob {
+  size: ExportSize;
+  format: "jpg" | "png";
+  suffix: string;
+  quality: number;
+}
+
+export interface ExportProgress {
+  total: number;
+  done: number;
+  /** "file name: reason" per photo not exported. */
+  failed: string[];
+  finished: boolean;
+  /** The folder the files went to. */
+  dest: string;
 }
 
 /** URL of a photo's preview at a size ("thumb": grid tile, "full": for 100 %), if it has one. */

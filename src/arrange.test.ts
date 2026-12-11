@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { NO_FILTERS, arrange, autoStacks, filterFiles, nextIndex, nextMatch, type Arrangement } from "./arrange";
+import { NO_FILTERS, arrange, autoStacks, filterFiles, nextIndex, nextMatch, typeAhead, type Arrangement } from "./arrange";
 import { file } from "./testing";
 
 const a = file("a.NEF", { created: "2026-01-01 10:00:00", rating: 2, label: "Select" });
@@ -18,6 +18,23 @@ describe("search", () => {
     expect(nextMatch(names, "b_01", 3, true)).toBe(1);
     expect(nextMatch(names, "b_01", -1, true)).toBe(3);
     expect(nextMatch(names, "zzz", 0)).toBe(-1);
+  });
+});
+
+describe("type to select", () => {
+  const names = ["Photos", "pano.dng", "Plan.pdf", "zebra.jpg"];
+  test("a fresh letter moves on to the next name starting with it, any case, wrapping round", () => {
+    expect(typeAhead(names, "p", -1, true)).toBe(0);
+    expect(typeAhead(names, "p", 0, true)).toBe(1);
+    expect(typeAhead(names, "Z", 1, true)).toBe(3);
+    expect(typeAhead(names, "p", 3, true)).toBe(0);
+  });
+  test("typing on narrows from the current name; one letter repeated cycles", () => {
+    expect(typeAhead(names, "pl", 1, false)).toBe(2);
+    expect(typeAhead(names, "pho", 0, false)).toBe(0);
+    expect(typeAhead(names, "pp", 0, false)).toBe(1);
+    expect(typeAhead(names, "ppp", 1, false)).toBe(2);
+    expect(typeAhead(names, "q", 0, true)).toBe(-1);
   });
 });
 

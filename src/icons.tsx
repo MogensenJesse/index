@@ -23,6 +23,8 @@ export const GLYPH = {
   pin: "\uE718",
   star: "\uE734",
   search: "\uE721",
+  add: "\uE710",
+  remove: "\uE738",
 };
 
 export function Icon({ glyph, spin, pulse, className = "" }: { glyph: string; spin?: boolean; pulse?: boolean; className?: string }) {
@@ -34,12 +36,12 @@ export function Icon({ glyph, spin, pulse, className = "" }: { glyph: string; sp
   );
 }
 
-/** A drive's or known folder's icon in its colour; a plain folder keeps the slot empty, so names stay in line. */
+/** A drive's or known folder's icon in its colour; a plain folder gets the folder glyph, dimmed. */
 export function PlaceIcon({ path }: { path: string }) {
   const kind = placeKind(path, useApp((s) => s.places));
   return (
-    <span className="icon place" aria-hidden style={kind ? { color: PLACE[kind].color } : undefined}>
-      {kind && PLACE[kind].glyph}
+    <span className="icon place" aria-hidden style={{ color: kind ? PLACE[kind].color : "var(--text-3)" }}>
+      {kind ? PLACE[kind].glyph : GLYPH.folder}
     </span>
   );
 }

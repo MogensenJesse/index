@@ -36,6 +36,12 @@ fn name(p: &Path) -> String {
     p.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
+/// Runs DNG Converter on raw files, writing their DNGs into `dir`: -c lossless compression, -p2 a full-size JPEG
+/// preview rendered with the raw's .xmp edits, -mp files in parallel. Export uses it too, into a temp folder.
+pub fn dng(exe: &Path, dir: &Path, files: &[impl AsRef<std::ffi::OsStr>]) -> std::io::Result<std::process::ExitStatus> {
+    Command::new(exe).args(["-c", "-p2", "-mp", "-d"]).arg(dir).args(files).stdout(Stdio::null()).stderr(Stdio::null()).status()
+}
+
 /// Converts raw files of one folder, reporting after each batch. Never overwrites a file.
 pub fn run(exe: &Path, files: &[PathBuf], report: impl Fn(&Progress)) {
     let mut p = Progress { total: files.len(), ..Progress::default() };
@@ -45,12 +51,9 @@ pub fn run(exe: &Path, files: &[PathBuf], report: impl Fn(&Progress)) {
         let (todo, taken): (Vec<&PathBuf>, Vec<&PathBuf>) = batch.iter().partition(|f| !f.with_extension("dng").exists());
         p.failed.extend(taken.iter().map(|f| format!("{}: a DNG with this name already exists", name(f))));
         if let Some(dir) = todo.first().and_then(|f| f.parent()) {
-            // -c: lossless compression, -p2: full-size JPEG preview, -mp: files in parallel, -d: next to the raw files.
-            // Its output is only Camera Raw's startup noise (missing AI models, GPU off); the DNG check below is
-            // what tells success from failure.
-            let mut run = Command::new(exe);
-            run.args(["-c", "-p2", "-mp", "-d"]).arg(dir).args(&todo).stdout(Stdio::null()).stderr(Stdio::null());
-            match run.status() {
+            // Into the raw files' own folder. Its output is only Camera Raw's startup noise (missing AI models, GPU
+            // off); the DNG check below is what tells success from failure.
+            match dng(exe, dir, &todo) {
                 Ok(_) => {
                     for f in &todo {
                         match finish(f) {

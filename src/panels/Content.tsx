@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { openFiles } from "../actions";
-import { nextIndex } from "../arrange";
+import { nextIndex, typeAhead } from "../arrange";
 import { StatusBar, TILE_MAX, TILE_MIN } from "../components/StatusBar";
 import { useApp, useArranged } from "../store";
 import { EXTRA, FolderTile, GAP, PAD, Tile } from "./Tile";
@@ -23,9 +23,10 @@ export default function Content() {
   const pasted = useApp((s) => s.pasted);
   const query = useApp((s) => s.search).trim();
   const scroller = useRef<HTMLDivElement>(null);
+  const typed = useRef({ text: "", at: 0 }); // type-to-select: what was typed, and when
   const [width, setWidth] = useState(0);
   // Everything the grid shows, in order: subfolders, then photos. Selection and the keyboard work on this list.
-  const items = useMemo<{ path: string }[]>(() => [...folders, ...visible], [folders, visible]);
+  const items = useMemo<{ path: string; name: string }[]>(() => [...folders, ...visible], [folders, visible]);
   const count = items.length;
 
   useEffect(() => {
@@ -148,7 +149,16 @@ export default function Content() {
     const s = useApp.getState();
     const i = items.findIndex((f) => f.path === s.lead);
     const next = nextIndex(e.key, i, count, cols);
-    if (next !== null) {
+    const t = typed.current;
+    // Like Explorer, typing selects the first name that starts with it; a second's pause starts over. Space types
+    // only mid-word, else it opens the loupe.
+    if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key !== " " || Date.now() - t.at < 1000)) {
+      const fresh = Date.now() - t.at >= 1000;
+      t.text = (fresh ? "" : t.text) + e.key;
+      t.at = Date.now();
+      const found = typeAhead(items.map((f) => f.name), t.text, i, fresh);
+      if (found >= 0) s.select(items, found, "single");
+    } else if (next !== null) {
       if (count) s.select(items, next, e.shiftKey ? "range" : "single");
     } else if (e.key === "Enter" || e.key === " ") {
       // Enter on a folder opens it; on a photo, the loupe.

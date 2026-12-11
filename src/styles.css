@@ -41,6 +41,9 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 :root .dv-groupview { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
 :root .dv-tabs-container { align-items: center; gap: 2px; padding: 0 6px; }
 :root .dv-tab { height: 26px; padding: 0 12px; border-radius: var(--radius-sm); }
+/* Dockview keeps 4px for a close button we don't show. Cal Sans Flex draws a small label a device pixel lower than its
+   metrics say: measured at 125 %, -0.07em centres the letters in the tab exactly. */
+:root .dv-tab .dv-default-tab-content { margin: 0; translate: 0 -0.07em; }
 :root .dv-tab:hover { background: var(--hover); }
 :root .dv-tab .dv-default-tab-action { opacity: 0; } /* close buttons only on hover */
 :root .dv-tab:hover .dv-default-tab-action { opacity: 1; }
@@ -61,13 +64,13 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .content { display: flex; flex-direction: column; overflow: hidden; }
 .grid { flex: 1; min-height: 0; overflow: auto; user-select: none; outline: none; }
 .grid-row { position: absolute; top: 0; display: grid; }
-.marquee { position: absolute; z-index: 5; pointer-events: none; border: 1px solid var(--accent); border-radius: 2px; background: var(--accent-soft); }
+.marquee { position: absolute; z-index: 5; pointer-events: none; border: 1px solid var(--accent); border-radius: var(--radius-xs); background: var(--accent-soft); }
 
 /* Preview, and zoom to 100 % (Preview and loupe) */
 .preview { padding: 12px; }
 .preview .fit, .preview .actual { height: 100%; }
 .fit.zoomable { cursor: zoom-in; }
-.actual { flex: 1; min-height: 0; overflow: auto; display: grid; cursor: zoom-out; }
+.actual { flex: 1; min-height: 0; overflow: auto; display: grid; cursor: grab; } /* drag pans; a click goes back to fit */
 .actual.panning { cursor: grabbing; }
 .actual .canvas { position: relative; margin: auto; }
 .actual img { position: absolute; left: 50%; top: 50%; max-width: none; }
@@ -82,6 +85,25 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 /* Favorites */
 .favorites { padding: 6px; }
 .favorites .pin, .empty-state .pin { margin: 6px 2px 2px; }
+
+/* Export: rows of size, format, options; the folder; the button and what happened. */
+.export { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+.export-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin-top: 4px; }
+.export-row { display: flex; align-items: center; gap: 4px; }
+.export-size { position: relative; flex: 1; min-width: 0; display: flex; }
+.export-size > .field { flex: 1; height: 28px; padding-right: 28px; font-variant-numeric: tabular-nums; }
+.export-size > .btn { position: absolute; top: 2px; right: 2px; }
+.export-format { width: 64px; justify-content: space-between; }
+.export-options { padding: 10px; }
+.export-options > label { display: flex; align-items: center; gap: 10px; padding: 4px 0; color: var(--text-2); font-size: var(--text-small); }
+.export-options > label > span:first-child { width: 48px; }
+.export-options .field { width: 160px; height: 28px; }
+.export-dest { display: flex; align-items: center; gap: 6px; }
+.export-dest > .value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-go { margin-top: 8px; }
+.export-note { margin: 0; color: var(--text-2); font-size: var(--text-small); line-height: 1.5; }
+.export-note.warn { color: var(--warn); }
+.export-note .failed { margin: 4px 0 0; padding-left: 16px; }
 
 /* Filter */
 .filters { padding: 8px 6px 12px; }

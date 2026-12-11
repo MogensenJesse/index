@@ -1,6 +1,7 @@
 mod convert;
 mod dates;
 mod download;
+mod export;
 mod fs;
 mod jpeg;
 mod preview;
@@ -29,6 +30,8 @@ struct AppState {
     thumbs: PathBuf,
     /// A DNG conversion runs; one at a time.
     converting: AtomicBool,
+    /// An export runs; one at a time.
+    exporting: AtomicBool,
     /// Develop settings copied with Ctrl+Alt+C, waiting to be pasted.
     clip: Mutex<Vec<xmp::Prop>>,
     /// The app's settings folder (the last folder shown is remembered there).
@@ -180,6 +183,41 @@ async fn convert_to_dng(paths: Vec<String>, app: tauri::AppHandle, state: State<
     Ok(())
 }
 
+/// Exports photos as JPEG or PNG files into `dest` in the background, once per row, with `export-progress` events.
+/// Never overwrites a file (see export.rs).
+#[tauri::command]
+async fn export_photos(paths: Vec<String>, rows: Vec<export::Row>, dest: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if paths.is_empty() || rows.is_empty() {
+        return Err("Nothing to export.".into());
+    }
+    if state.exporting.swap(true, Ordering::SeqCst) {
+        return Err("An export is already running.".into());
+    }
+    let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    std::thread::spawn(move || {
+        export::run(convert::converter().as_deref(), &files, &rows, Path::new(&dest), |p| {
+            let _ = app.emit("export-progress", p);
+            if p.finished {
+                let _ = app.emit("folder-changed", ()); // the Export folder may be new in the open folder
+            }
+        });
+        app.state::<AppState>().exporting.store(false, Ordering::SeqCst);
+    });
+    Ok(())
+}
+
+/// Windows' folder picker, opened at `start`; None when cancelled.
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle, start: Option<String>) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut dialog = app.dialog().file();
+    if let Some(start) = start {
+        dialog = dialog.set_directory(start);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder()).await.ok()??;
+    picked.into_path().ok().map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Photos in Camera Raw via Photoshop, anything else in its default app (see win.rs).
 #[tauri::command]
 async fn open_files(paths: Vec<String>) -> Result<(), String> {
@@ -267,6 +305,7 @@ pub fn run() {
             let path = request.uri().path().to_string();
             tauri::async_runtime::spawn_blocking(move || responder.respond(image(&app.state::<AppState>(), &path)));
         })
+        .plugin(tauri_plugin_dialog::init())
         .manage(download::Queue::default())
         .setup(|app| {
             let thumbs = app.path().app_cache_dir().map(|d| d.join("thumbs")).unwrap_or_else(|_| std::env::temp_dir().join("index-thumbs"));
@@ -276,6 +315,7 @@ pub fn run() {
                 meta: fs::MetaCache::default(),
                 thumbs,
                 converting: AtomicBool::new(false),
+                exporting: AtomicBool::new(false),
                 clip: Mutex::default(),
                 config,
             });
@@ -293,6 +333,8 @@ pub fn run() {
             subfolders,
             list_files,
             convert_to_dng,
+            export_photos,
+            pick_folder,
             download,
             open_files,
             reveal,

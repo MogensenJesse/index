@@ -14,6 +14,7 @@ import { StackDialog } from "./dialogs/StackDialog";
 import { installShortcuts } from "./keys";
 import { initLayout, tabMenu, toggleMaximize } from "./layout";
 import Content from "./panels/Content";
+import Export from "./panels/Export";
 import Favorites from "./panels/Favorites";
 import Filter from "./panels/Filter";
 import Folders from "./panels/Folders";
@@ -50,6 +51,7 @@ const guard = (Panel: React.FunctionComponent<IDockviewPanelProps>) => (props: I
 );
 
 const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
+  export: guard(Export),
   favorites: guard(Favorites),
   folders: guard(Folders),
   content: guard(Content),

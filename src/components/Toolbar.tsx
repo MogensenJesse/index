@@ -1,6 +1,6 @@
-// The window's title bar: the app icon, back/forward, the folder path (crumbs, or typed), the search box, convert,
-// download mode, the panels menu and the window buttons. Windows draws no frame (decorations off); the bar's empty space moves the window.
-import { useEffect, useMemo, useReducer, useState } from "react";
+// The window's title bar, laid out like Explorer's: the app icon, back/forward, the folder path (crumbs, or typed), then
+// on the right the search box, convert, download mode, the panels menu and the window buttons. Windows draws no frame (decorations off); the bar's empty space moves the window.
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import logo from "../../src-tauri/icons/128x128.png?no-inline"; // the CSP blocks the data: URL Vite would inline
 import { api } from "../api";
@@ -41,6 +41,45 @@ function PathInput({ folder, done }: { folder: string | null; done: () => void }
         else if (e.key === "Escape") done();
       }}
     />
+  );
+}
+
+/** The folder path as crumbs. Like Explorer: a name opens that folder; a chevron or the empty part turns into a
+ * typeable path; a path too long to fit folds its first folders into a … menu, so the open folder stays in view. */
+function Crumbs({ folder, onType }: { folder: string; onType: () => void }) {
+  const nav = useRef<HTMLElement>(null);
+  const all = crumbs(folder);
+  const [hidden, setHidden] = useState(0);
+  const [, remeasure] = useReducer((n: number) => n + 1, 0); // a render even when hidden is already 0
+  const open = useApp((s) => s.open);
+  // Fold one more folder per render until the crumbs fit (before paint, so nothing flickers).
+  useLayoutEffect(() => {
+    const el = nav.current;
+    if (el && el.scrollWidth > el.clientWidth && hidden < all.length - 1) setHidden(hidden + 1);
+  });
+  // The window got wider or narrower: unfold and fold again. Watching the bar, not the crumbs, whose width folding changes.
+  useEffect(() => {
+    const bar = nav.current!.parentElement!;
+    let width = bar.clientWidth;
+    const watch = new ResizeObserver(() => bar.clientWidth !== width && ((width = bar.clientWidth), setHidden(0), remeasure()));
+    watch.observe(bar);
+    return () => watch.disconnect();
+  }, []);
+  const more = (e: React.MouseEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    useApp.getState().setMenu({ x: r.left, y: r.bottom + 4, items: all.slice(0, hidden).map((c) => ({ label: c.name, run: () => open(c.path) })) });
+  };
+  return (
+    <nav ref={nav} className={`crumbs${hidden && hidden === all.length - 1 ? " tight" : ""}`} aria-label="Folder path"
+      onClick={(e) => !(e.target as Element).closest("button") && onType()}>
+      {hidden > 0 && <span className="crumb"><button title="More folders" onClick={more}>…</button></span>}
+      {all.slice(hidden).map((c, i) => (
+        <span key={c.path} className="crumb">
+          {(i > 0 || hidden > 0) && <Icon glyph={GLYPH.chevronRight} />}
+          <button aria-current={hidden + i === all.length - 1 ? "page" : undefined} onClick={() => open(c.path)}>{c.name}</button>
+        </span>
+      ))}
+    </nav>
   );
 }
 
@@ -117,7 +156,7 @@ export default function Toolbar() {
   const folder = useApp((s) => s.folder);
   const canBack = useApp((s) => s.back.length > 0);
   const canForward = useApp((s) => s.forward.length > 0);
-  const { open, goBack, goForward } = useApp.getState();
+  const { goBack, goForward } = useApp.getState();
   // Bumped when the menu opens: panel checkmarks live outside React.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [typing, setTyping] = useState(false);
@@ -127,24 +166,18 @@ export default function Toolbar() {
     // the empty .drag; a double-click there maximizes.
     <header className="toolbar" data-tauri-drag-region>
       <img className="logo" src={logo} alt="" />
-      <button className="btn ghost icon" title="Back (Alt+Left)" disabled={!canBack} onClick={goBack}><Icon glyph={GLYPH.back} /></button>
-      <button className="btn ghost icon" title="Forward (Alt+Right)" disabled={!canForward} onClick={goForward}><Icon glyph={GLYPH.forward} /></button>
+      <button className="btn ghost icon sm" title="Back (Alt+Left)" disabled={!canBack} onClick={goBack}><Icon glyph={GLYPH.back} /></button>
+      <button className="btn ghost icon sm" title="Forward (Alt+Right)" disabled={!canForward} onClick={goForward}><Icon glyph={GLYPH.forward} /></button>
 
       {typing ? (
         <PathInput folder={folder} done={() => setTyping(false)} />
+      ) : folder ? (
+        <Crumbs key={folder} folder={folder} onType={() => setTyping(true)} />
       ) : (
-        // Like Explorer: a folder name opens that folder, the empty part of the box turns into a typeable path.
-        <nav className="crumbs" aria-label="Folder path" onClick={(e) => e.target === e.currentTarget && setTyping(true)}>
-          {folder && crumbs(folder).map((c, i, all) => (
-            <span key={c.path} className="crumb">
-              {i > 0 && <Icon glyph={GLYPH.chevronRight} />}
-              <button aria-current={i === all.length - 1 ? "page" : undefined} onClick={() => open(c.path)}>{c.name}</button>
-            </span>
-          ))}
-        </nav>
+        <nav className="crumbs" aria-label="Folder path" onClick={() => setTyping(true)} />
       )}
-      <Search />
       <div className="drag" data-tauri-drag-region />
+      <Search />
 
       <ConvertButton />
       <DownloadToggle />
