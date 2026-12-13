@@ -199,7 +199,7 @@ fn real_folders() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// How well My Style predicts your own edits. Learns `$STYLE_EVAL` (a folder, read only) into `$STYLE_EVAL_MEMORY`
+/// How well My Style predicts your own edits. Learns `$STYLE_EVAL` (folders, read only, split by `;`) into `$STYLE_EVAL_MEMORY`
 /// (kept, so the next run reads only what changed), then predicts each folder from all the others: without key
 /// photos, and with 3, 10 or half of its photos as key photos (five draws; the other half is graded). Prints the
 /// average miss per slider. `cargo test --release --lib evaluate_on_library -- --ignored --nocapture`
@@ -210,7 +210,7 @@ fn evaluate_on_library() {
     let models = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap()).join(r"com.jessemogensen.index\models");
     let dirs = Dirs { memory: memory.into(), models };
     let start = Instant::now();
-    let report = run("learn", &[folder.to_string_lossy().into_owned()], &dirs, &|_| ()).unwrap();
+    let report = run("learn", &folder.to_string_lossy().split(';').map(str::to_string).collect::<Vec<_>>(), &dirs, &|_| ()).unwrap();
     let mut skips: BTreeMap<String, usize> = BTreeMap::new();
     for l in report.lines().filter_map(|l| l.strip_prefix("skip ")) {
         *skips.entry(l.split_once(": ").map_or(l, |(_, why)| why).to_string()).or_default() += 1;
@@ -237,7 +237,7 @@ fn evaluate_on_library() {
     let mut miss: BTreeMap<String, [Vec<f32>; 6]> = BTreeMap::new();
     let mut seed = 42u64;
     for (f, idx) in &by_folder {
-        if idx.len() < 20 {
+        if idx.len() < 10 {
             eprintln!("not graded (too few photos): {} ({})", f.display(), idx.len());
             continue;
         }
@@ -252,7 +252,7 @@ fn evaluate_on_library() {
                 order.swap(i, j as usize);
             }
             let half = order.len() / 2;
-            let keys = |n: usize| key_photos(&m, &order[..n].iter().map(|&i| rows[i]).collect::<Vec<_>>());
+            let keys = |n: usize| key_photos(&m, &order[..n.min(half)].iter().map(|&i| rows[i]).collect::<Vec<_>>());
             let (k3, k10, kh) = (keys(3), keys(10), keys(half));
             for &e in &order[half..] {
                 let truth = m.values(rows[e]);

@@ -337,7 +337,7 @@ impl Model {
             .iter()
             .filter(|(t, fit)| {
                 let misses: Vec<f32> = (0..rows.len()).filter_map(|i| Some((vals[i].get(t)? - vals[look_of[i]?].get(t)?).abs())).collect();
-                t != TEMPERATURE && t != TINT && misses.len() >= predict::MIN_EXAMPLES && misses.iter().sum::<f32>() / (misses.len() as f32) < fit.miss
+                t != TEMPERATURE && t != TINT && misses.len() >= predict::MIN_EXAMPLES && misses.iter().sum::<f32>() / (misses.len() as f32) < fit.miss * predict::MARGIN
             })
             .map(|(t, _)| t.clone())
             .collect();

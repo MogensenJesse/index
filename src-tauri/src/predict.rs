@@ -13,6 +13,9 @@ pub const MIN_EXAMPLES: usize = 12;
 const FOLDS: usize = 5;
 /// How many key photos' worth of doubt a key photo correction starts with.
 const SHRINK: f32 = 3.0;
+/// A method must miss this much less than the one it replaces when tested: picking the best of several by testing
+/// flatters the winner, so small wins are mostly luck.
+pub const MARGIN: f32 = 0.95;
 
 /// The learned photos' measures, standardised, with how far apart each pair is.
 pub struct Library {
@@ -111,11 +114,10 @@ impl Library {
         }
         let mae = |guess: &dyn Fn(usize) -> f32| (0..n).map(|i| (guess(i) - ys[i]).abs()).sum::<f32>() / n as f32;
         s.miss = mae(&|i| by_usual[i]);
-        for b in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            let m = mae(&|i| b * by_knn[i] + (1.0 - b) * by_ridge[i]);
-            if m < s.miss {
-                (s.miss, s.knn) = (m, Some(b));
-            }
+        let blends = [0.0, 0.25, 0.5, 0.75, 1.0].map(|b| (mae(&|i| b * by_knn[i] + (1.0 - b) * by_ridge[i]), b));
+        let (m, b) = blends.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        if m < s.miss * MARGIN {
+            (s.miss, s.knn) = (m, Some(b));
         }
         if s.knn.is_some() {
             s.ridge = ridge(&rows.iter().map(|&r| &self.x[r][..]).collect::<Vec<_>>(), &ys, LAMBDA);
