@@ -1,24 +1,51 @@
-//! My Style: learns your Camera Raw look from photos you edited and writes it into unedited ones. Learning keeps, per
-//! edited photo, what's in it (the CLIP model's 512 numbers, from its preview) and its settings minus the parts that
-//! belong to that one photo (crop, healing, brushed masks...). Apply gives an unedited photo the settings of the most
-//! similar one learned. Works on DNGs (their own XMP) and raw files (their .xmp sidecar); never on online-only files,
-//! which reading would download. The memory is `style.json` in the app's settings folder.
-use std::collections::BTreeMap;
+//! My Style: learns your Camera Raw editing from photos you edited and edits unedited ones the same way. Learning
+//! keeps, per edited photo, how its unedited picture measures (`features`), what's in it (the CLIP model's 512
+//! numbers), and its settings minus the parts that belong to that one photo (crop, healing, brushed masks...). Apply
+//! takes the look (profile, curves, colour, masks) of the most fitting learned photo and predicts each slider and
+//! named mask's strength for each photo (`predict`), from the photos you already edited in its folder ("key photos")
+//! when there are enough, else from your other work. Works on DNGs (their own XMP) and raw files (their .xmp
+//! sidecar); never on online-only files, which reading would download. The memory is `style.json` in the app's
+//! settings folder.
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use crate::predict::{self, Library};
 use crate::xmp::{self, Prop};
-use crate::{clip, fs, tiff};
+use crate::{clip, dates, features, fs, tiff};
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 const DENOISE: &str = "needs-denoise";
-/// Marks photos whose copied AI masks Camera Raw must recompute (Update on each mask).
+/// Marks photos whose copied AI masks Camera Raw must recompute (Update AI Settings).
 const AI_MASK: &str = "update-ai-mask";
 const LENS_PROFILE: &[&str] = &["crs:LensProfileName", "crs:LensProfileFilename", "crs:LensProfileDigest", "crs:LensProfileIsEmbedded"];
 /// Photos fingerprinted at once.
 const BATCH: usize = 16;
+/// The sliders predicted for each photo, with Camera Raw's range. Temperature is predicted in mired (a million over
+/// kelvin), where equal steps look equally big.
+const SLIDERS: &[(&str, f32, f32)] = &[
+    ("crs:Exposure2012", -5.0, 5.0),
+    ("crs:Contrast2012", -100.0, 100.0),
+    ("crs:Highlights2012", -100.0, 100.0),
+    ("crs:Shadows2012", -100.0, 100.0),
+    ("crs:Whites2012", -100.0, 100.0),
+    ("crs:Blacks2012", -100.0, 100.0),
+    ("crs:Temperature", 1e6 / 50_000.0, 1e6 / 2_000.0),
+    ("crs:Tint", -150.0, 150.0),
+    ("crs:Texture", -100.0, 100.0),
+    ("crs:Clarity2012", -100.0, 100.0),
+    ("crs:Dehaze", -100.0, 100.0),
+    ("crs:Vibrance", -100.0, 100.0),
+    ("crs:Saturation", -100.0, 100.0),
+];
+const TEMPERATURE: &str = "crs:Temperature";
+const TINT: &str = "crs:Tint";
+/// How much alike content counts in finding similar photos, against how alike their light and colour are.
+const CLIP_WEIGHT: f32 = 2.0;
+/// Learned photos that vote on the look when the folder has no edited photos.
+const LOOK_VOTERS: usize = 7;
 
 /// Where My Style keeps things: its memory file, and the folder the image model downloads into.
 pub struct Dirs {
@@ -40,8 +67,30 @@ struct Learned {
     camera: Option<String>,
     lens: Option<String>,
     denoise: bool,
+    /// What's in the unedited picture.
     clip: Vec<f32>,
     settings: Vec<Prop>,
+    /// How the unedited picture measures (`features::read`); empty for photos learned before Index read those.
+    #[serde(default)]
+    features: Vec<f32>,
+    /// Capture time, "YYYY-MM-DD HH:MM:SS".
+    #[serde(default)]
+    time: Option<String>,
+    /// Of all its settings when learned: while they're unchanged, Learn needn't read the photo again.
+    #[serde(default)]
+    hash: String,
+}
+
+impl Learned {
+    fn usable(&self) -> bool {
+        self.features.len() == features::LEN
+    }
+    fn folder(&self) -> &Path {
+        Path::new(&self.path).parent().unwrap_or(Path::new(""))
+    }
+    fn secs(&self) -> Option<u64> {
+        dates::parse_iso(self.time.as_deref()?)
+    }
 }
 
 /// What the panel shows.
@@ -53,7 +102,8 @@ pub struct Info {
 }
 
 pub fn info(dirs: &Dirs) -> Result<Info, String> {
-    Ok(Info { learned: load(&dirs.memory)?.photos.len(), model: clip::find(&dirs.models).is_some() })
+    let learned = load(&dirs.memory)?.photos.values().filter(|l| l.usable()).count();
+    Ok(Info { learned, model: clip::find(&dirs.models).is_some() })
 }
 
 /// Runs `learn` (folders or photos), `apply`, `clean` (photos) or `reset`, and returns its report: a line per photo
@@ -76,8 +126,18 @@ pub fn run(cmd: &str, paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str)) ->
 
 fn learn(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Vec<String>) -> Result<(), String> {
     let mut mem = load(&dirs.memory)?;
-    let mut todo = Vec::new();
     let found: Vec<PathBuf> = paths.iter().flat_map(|p| photos(Path::new(p), true, report)).collect();
+    let learned = learn_into(&mut mem, found, dirs, progress, report)?;
+    report.push(format!("Learned {learned} edited photo(s) ({} in memory).", mem.photos.values().filter(|l| l.usable()).count()));
+    if let Some(line) = typical_miss(&mem) {
+        report.push(line);
+    }
+    Ok(())
+}
+
+/// Learns the edited photos among `found` into `mem` (and saves it); returns how many were read.
+fn learn_into(mem: &mut Memory, found: Vec<PathBuf>, dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Vec<String>) -> Result<usize, String> {
+    let mut todo = Vec::new();
     for photo in found {
         let Some(xmp) = readable(&photo, report) else { continue };
         if !xmp::is_edited(&xmp) {
@@ -90,42 +150,46 @@ fn learn(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Ve
                 continue;
             }
         };
-        if mem.applied.get(&key(&photo)) == Some(&hash(&settings.1)) {
+        let h = hash(&settings.1);
+        if mem.applied.get(&key(&photo)) == Some(&h) {
             continue; // still exactly what Apply wrote: not reviewed, so not your style yet
         }
-        todo.push((photo, settings));
-    }
-    let mut learned = 0;
-    if !todo.is_empty() {
-        let model = model(dirs, progress)?;
-        for chunk in todo.chunks(BATCH) {
-            progress(&format!("Learning · {} of {}", learned, todo.len()));
-            let photos: Vec<PathBuf> = chunk.iter().map(|(p, _)| p.clone()).collect();
-            for ((photo, (style, all)), print) in chunk.iter().zip(fingerprints(&model, &photos, report)) {
-                let Some((clip, camera, lens)) = print else { continue };
-                let learned_photo = Learned {
-                    path: photo.to_string_lossy().into_owned(),
-                    camera,
-                    lens,
-                    denoise: xmp::denoised(all),
-                    clip,
-                    settings: style.clone(),
-                };
-                mem.photos.insert(key(photo), learned_photo);
-                learned += 1;
-            }
+        if mem.photos.get(&key(&photo)).is_some_and(|l| l.usable() && l.hash == h) {
+            continue; // learned as it is
         }
-        save(&dirs.memory, &mem)?;
+        todo.push((photo, settings, h));
     }
-    report.push(format!("Learned {learned} edited photo(s) ({} in memory).", mem.photos.len()));
-    Ok(())
+    if todo.is_empty() {
+        return Ok(0);
+    }
+    let model = model(dirs, progress)?;
+    let mut learned = 0;
+    for chunk in todo.chunks(BATCH) {
+        progress(&format!("Learning · {} of {}", learned, todo.len()));
+        let photos: Vec<PathBuf> = chunk.iter().map(|(p, ..)| p.clone()).collect();
+        for ((photo, (style, all), h), before) in chunk.iter().zip(befores(&model, &photos, true, report)) {
+            let Some(b) = before else { continue };
+            let learned_photo = Learned {
+                path: photo.to_string_lossy().into_owned(),
+                camera: b.exif.camera,
+                lens: b.exif.lens,
+                denoise: xmp::denoised(all),
+                clip: b.clip,
+                settings: style.clone(),
+                features: b.features,
+                time: b.exif.created,
+                hash: h.clone(),
+            };
+            mem.photos.insert(key(photo), learned_photo);
+            learned += 1;
+        }
+    }
+    save(&dirs.memory, mem)?;
+    Ok(learned)
 }
 
 fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Vec<String>) -> Result<(), String> {
     let mut mem = load(&dirs.memory)?;
-    if mem.photos.is_empty() {
-        return Err("Nothing learned yet: open a folder of edited photos and click This folder.".into());
-    }
     let mut todo = Vec::new();
     let found: Vec<PathBuf> = paths.iter().flat_map(|p| photos(Path::new(p), false, report)).collect();
     for photo in found {
@@ -136,23 +200,57 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Ve
             todo.push(photo);
         }
     }
-    let learned: Vec<&Learned> = mem.photos.values().collect();
+    // The photos you edited in these folders are key photos: learn them first, so editing a few and applying to the
+    // rest is one step.
+    let folders: BTreeSet<PathBuf> = todo.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
+    if !todo.is_empty() {
+        let mut quiet = Vec::new();
+        let edited: Vec<PathBuf> = folders.iter().flat_map(|f| photos(f, false, &mut quiet)).collect();
+        learn_into(&mut mem, edited, dirs, progress, &mut quiet)?;
+    }
+    let all: Vec<&Learned> = mem.photos.values().filter(|l| l.usable()).collect();
+    if all.is_empty() {
+        return Err(if mem.photos.is_empty() {
+            "Nothing learned yet: open a folder of edited photos and click This folder.".into()
+        } else {
+            "My Style now learns from how photos looked before you edited them: click This folder again on your edited folders.".into()
+        });
+    }
+    let in_folders = |l: &Learned| folders.iter().any(|f| l.folder().to_string_lossy().eq_ignore_ascii_case(&f.to_string_lossy()));
+    let keys: Vec<&Learned> = all.iter().copied().filter(|l| in_folders(l)).collect();
+    // Trained without the key photos, so their misses show how this shoot differs from the rest of your work.
+    let others: Vec<&Learned> = all.iter().copied().filter(|l| !in_folders(l)).collect();
+    let (train, keys) = if others.len() >= predict::MIN_EXAMPLES { (others, keys) } else { (all.clone(), Vec::new()) };
+    let m = Model::train(&train);
+    let keyed = key_photos(&m, &keys);
+    if !keys.is_empty() {
+        report.push(format!("Uses {} edited photo(s) here as key photos.", keys.len()));
+    }
+
     let (mut done, mut ai, mut applied) = (0, 0, Vec::new());
     if !todo.is_empty() {
         let model = model(dirs, progress)?;
         for chunk in todo.chunks(BATCH) {
             progress(&format!("Applying · {} of {}", done, todo.len()));
-            for (photo, print) in chunk.iter().zip(fingerprints(&model, chunk, report)) {
-                let Some((clip, camera, lens)) = print else { continue };
-                let like = nearest(&learned, &clip);
+            for (photo, before) in chunk.iter().zip(befores(&model, chunk, false, report)) {
+                let Some(b) = before else { continue };
+                let secs = b.exif.created.as_deref().and_then(dates::parse_iso);
+                let hours = |k: &Learned| match (secs, k.secs()) {
+                    (Some(a), Some(b)) => a.abs_diff(b) as f32 / 3600.0,
+                    _ => 24.0,
+                };
+                let like = look(&all, &keys, &b.clip, &hours);
+                let predicted = guess(&m, &Seen::new(&m, &b.features, &b.clip), &keyed, &m.values(like));
+                let shot = as_shot(&m.as_shot, &b.exif.camera, &b.features);
                 let mut settings = like.settings.clone();
-                if like.camera != camera {
+                if like.camera != b.exif.camera {
                     settings.retain(|p| p.name() != "crs:CameraProfileDigest"); // digests are per camera model
                 }
-                if like.lens != lens && settings.iter().any(|p| p.name() == "crs:LensProfileSetup") {
+                if like.lens != b.exif.lens && settings.iter().any(|p| p.name() == "crs:LensProfileSetup") {
                     settings.retain(|p| !LENS_PROFILE.contains(&p.name()) && p.name() != "crs:LensProfileSetup");
                     settings.push(Prop::Attr("crs:LensProfileSetup".into(), "LensDefaults".into())); // Camera Raw picks this lens's
                 }
+                let said = with_predictions(&mut settings, &predicted, &m, shot)?;
                 let mut tags = Vec::new();
                 if like.denoise {
                     tags.push(DENOISE);
@@ -173,7 +271,7 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Ve
                         done += 1;
                         ai += tags.contains(&AI_MASK) as usize;
                         let tags: String = tags.iter().map(|t| format!("  [{t}]")).collect();
-                        report.push(format!("{}: styled like {}{tags}", name(photo), name(Path::new(&like.path))));
+                        report.push(format!("{}: {said}, look of {}{tags}", name(photo), name(Path::new(&like.path))));
                     }
                     Err(e) => report.push(format!("skip {}: {e}", name(photo))),
                 }
@@ -186,9 +284,310 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Ve
     }
     report.push(format!("Applied your style to {done} photo(s)."));
     if ai > 0 {
-        report.push(format!("{ai} of them have AI masks to update: click AI-mask updates in My Style, then Update on each mask."));
+        report.push(format!("{ai} of them have AI masks to update: in Camera Raw select them in the filmstrip, right-click, Update AI Settings."));
     }
     Ok(())
+}
+
+/// Everything predicted per photo, trained on learned photos.
+struct Model {
+    lib: Library,
+    clips: Vec<Vec<f32>>,
+    targets: Vec<(String, predict::Slider)>,
+    as_shot: AsShot,
+    /// Sliders where the look's own value beat any prediction when testing on your edits (as Dehaze can).
+    follows_look: BTreeSet<String>,
+}
+
+/// Per camera: Camera Raw's as-shot temperature (mired) and tint from the camera's red and blue gains, fitted on the
+/// photos you left As Shot. White balance is predicted as the step from there, which follows the light far better
+/// than the temperature itself.
+type AsShot = BTreeMap<Option<String>, [Vec<f32>; 2]>;
+
+impl Model {
+    fn train(photos: &[&Learned]) -> Model {
+        let mut rows: Vec<&Learned> = photos.to_vec();
+        rows.sort_by_key(|l| l.time.clone());
+        let as_shot = fit_as_shot(&rows);
+        let vals: Vec<BTreeMap<String, f32>> = rows.iter().map(|l| target_values(l, &as_shot)).collect();
+        let clips: Vec<Vec<f32>> = rows.iter().map(|l| l.clip.clone()).collect();
+        // A folder is a shoot: cross-validation holds out whole folders.
+        let mut folders: Vec<&Path> = Vec::new();
+        let shoot: Vec<usize> = rows
+            .iter()
+            .map(|l| folders.iter().position(|f| *f == l.folder()).unwrap_or_else(|| {
+                folders.push(l.folder());
+                folders.len() - 1
+            }))
+            .collect();
+        let lib = Library::new(&rows.iter().map(|l| l.features.clone()).collect::<Vec<_>>(), &clips, CLIP_WEIGHT, &shoot);
+        let targets: Vec<(String, predict::Slider)> = targets(&vals)
+            .into_iter()
+            .map(|t| {
+                let y: Vec<Option<f32>> = vals.iter().map(|v| v.get(&t).copied()).collect();
+                let fit = lib.fit(&y);
+                (t, fit)
+            })
+            .collect();
+        // Each photo against the one most like it in content from another shoot, as a look is picked.
+        let dot = |a: usize, b: usize| clips[a].iter().zip(&clips[b]).map(|(x, y)| x * y).sum::<f32>();
+        let look_of: Vec<Option<usize>> =
+            (0..rows.len()).map(|i| (0..rows.len()).filter(|&j| shoot[j] != shoot[i]).max_by(|&a, &b| dot(i, a).total_cmp(&dot(i, b)))).collect();
+        let follows_look = targets
+            .iter()
+            .filter(|(t, fit)| {
+                let misses: Vec<f32> = (0..rows.len()).filter_map(|i| Some((vals[i].get(t)? - vals[look_of[i]?].get(t)?).abs())).collect();
+                t != TEMPERATURE && t != TINT && misses.len() >= predict::MIN_EXAMPLES && misses.iter().sum::<f32>() / (misses.len() as f32) < fit.miss
+            })
+            .map(|(t, _)| t.clone())
+            .collect();
+        Model { targets, lib, clips, as_shot, follows_look }
+    }
+
+    fn values(&self, l: &Learned) -> BTreeMap<String, f32> {
+        target_values(l, &self.as_shot)
+    }
+
+    /// Predictions for a photo with these measures (`scale`d) and content.
+    fn predict(&self, x: &[f32], clip: &[f32]) -> BTreeMap<String, f32> {
+        let d = self.lib.distances(x, Some((clip, &self.clips)), CLIP_WEIGHT);
+        self.targets.iter().map(|(t, fit)| (t.clone(), fit.predict(x, &d))).collect()
+    }
+
+    fn fit(&self, target: &str) -> Option<&predict::Slider> {
+        self.targets.iter().find(|(t, _)| t == target).map(|(_, f)| f)
+    }
+}
+
+fn white_balance(l: &Learned) -> Option<&str> {
+    l.settings.iter().find_map(|p| match p {
+        Prop::Attr(n, v) if n == "crs:WhiteBalance" => Some(v.as_str()),
+        _ => None,
+    })
+}
+
+/// The camera's gains as `AsShot` reads them: log red, log blue, and their squares and product.
+fn gains(features: &[f32]) -> Option<Vec<f32>> {
+    let (r, b) = (features[features::LIGHT + 9], features[features::LIGHT + 10]);
+    (r.is_finite() && b.is_finite()).then(|| vec![r, b, r * r, b * b, r * b])
+}
+
+fn fit_as_shot(rows: &[&Learned]) -> AsShot {
+    // Per camera: its gains, as-shot mired and tint.
+    let mut by_camera: BTreeMap<_, Vec<(Vec<f32>, f32, f32)>> = BTreeMap::new();
+    for l in rows.iter().filter(|l| white_balance(l) == Some("As Shot")) {
+        if let (Some(g), Some(k), Some(t)) = (gains(&l.features), number(&l.settings, TEMPERATURE), number(&l.settings, TINT)) {
+            by_camera.entry(l.camera.clone()).or_default().push((g, 1e6 / k.max(1.0), t));
+        }
+    }
+    by_camera
+        .into_iter()
+        .filter(|(_, v)| v.len() >= predict::MIN_EXAMPLES)
+        .map(|(camera, v)| {
+            let x: Vec<&[f32]> = v.iter().map(|(g, ..)| &g[..]).collect();
+            let fit = |y: Vec<f32>| predict::ridge(&x, &y, 1e-4);
+            (camera, [fit(v.iter().map(|r| r.1).collect()), fit(v.iter().map(|r| r.2).collect())])
+        })
+        .collect()
+}
+
+/// A photo's as-shot white balance (mired, tint), when its camera's is known.
+fn as_shot(fits: &AsShot, camera: &Option<String>, features: &[f32]) -> Option<(f32, f32)> {
+    let [m, t] = fits.get(camera)?;
+    let g = gains(features)?;
+    Some((predict::linear(m, &g), predict::linear(t, &g)))
+}
+
+/// A learned photo's values as the model predicts them: white balance as the step from as-shot (none when that's
+/// unknown).
+fn target_values(l: &Learned, fits: &AsShot) -> BTreeMap<String, f32> {
+    let mut v = values(l);
+    match as_shot(fits, &l.camera, &l.features) {
+        Some((m, t)) => {
+            v.entry(TEMPERATURE.into()).and_modify(|x| *x -= m);
+            v.entry(TINT.into()).and_modify(|x| *x -= t);
+        }
+        None => {
+            v.remove(TEMPERATURE);
+            v.remove(TINT);
+        }
+    }
+    v
+}
+
+/// A photo to predict, as the model reads it.
+struct Seen {
+    x: Vec<f32>,
+    clip: Vec<f32>,
+}
+
+impl Seen {
+    fn new(m: &Model, features: &[f32], clip: &[f32]) -> Seen {
+        Seen { x: m.lib.scale(features), clip: clip.to_vec() }
+    }
+    fn distance(&self, other: &Seen) -> f32 {
+        predict::pair(&self.x, &other.x, &self.clip, &other.clip, CLIP_WEIGHT)
+    }
+}
+
+/// A key photo as `guess` uses it: how the model sees it, its values, and what the model would have guessed.
+type Key = (Seen, BTreeMap<String, f32>, BTreeMap<String, f32>);
+
+fn key_photos(m: &Model, keys: &[&Learned]) -> Vec<Key> {
+    keys.iter()
+        .map(|k| {
+            let seen = Seen::new(m, &k.features, &k.clip);
+            let g = m.predict(&seen.x, &seen.clip);
+            (seen, m.values(k), g)
+        })
+        .collect()
+}
+
+/// The values for `photo`: with enough key photos, those of the key photos most like it (your edits of this shoot
+/// beat any model of your other work); otherwise the model's, corrected by its misses on the most alike key photos,
+/// or for sliders that follow the look, the `look`'s own.
+fn guess(m: &Model, photo: &Seen, keys: &[Key], look: &BTreeMap<String, f32>) -> BTreeMap<String, f32> {
+    let mut guess = m.predict(&photo.x, &photo.clip);
+    for (t, g) in guess.iter_mut() {
+        let near: Vec<(f32, f32, f32)> = keys.iter().filter_map(|(k, truth, kg)| Some((*truth.get(t)?, truth[t] - kg.get(t)?, photo.distance(k)))).collect();
+        *g = if near.len() >= predict::MIN_EXAMPLES {
+            predict::like(&near.iter().map(|&(v, _, d)| (v, d)).collect::<Vec<_>>())
+        } else if let Some(v) = look.get(t).filter(|_| m.follows_look.contains(t)) {
+            *v
+        } else {
+            *g + predict::key_correction(&near.iter().map(|&(_, miss, d)| (miss, d)).collect::<Vec<_>>())
+        };
+    }
+    guess
+}
+
+/// What's predicted, from the photos' values: every slider, and each strength of your own named masks that's set on
+/// enough photos and not always the same.
+fn targets(vals: &[BTreeMap<String, f32>]) -> Vec<String> {
+    let mut masks: BTreeMap<&String, (usize, BTreeSet<u32>)> = BTreeMap::new();
+    for (t, v) in vals.iter().flatten() {
+        if t.contains('/') && *v != 0.0 {
+            let m = masks.entry(t).or_default();
+            m.0 += 1;
+            m.1.insert(v.to_bits());
+        }
+    }
+    let masks = masks.into_iter().filter(|(_, (n, kinds))| *n >= predict::MIN_EXAMPLES && kinds.len() > 1).map(|(t, _)| t.clone());
+    SLIDERS.iter().map(|(s, ..)| s.to_string()).chain(masks).collect()
+}
+
+/// A learned photo's slider values (temperature in mired), and its named masks' strengths as "name/attribute".
+fn values(l: &Learned) -> BTreeMap<String, f32> {
+    let mut out = BTreeMap::new();
+    for &(s, ..) in SLIDERS {
+        if let Some(v) = number(&l.settings, s) {
+            out.insert(s.to_string(), if s == TEMPERATURE { 1e6 / v.max(1.0) } else { v });
+        }
+    }
+    for (name, strengths) in xmp::corrections(&l.settings) {
+        // Camera Raw names new masks "Mask 1", "Mask 2"...: those mean something else on each photo.
+        let default = name.strip_prefix("Mask ").is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
+        if !name.is_empty() && !default {
+            for (attr, v) in strengths {
+                out.entry(format!("{name}/{attr}")).or_insert(v);
+            }
+        }
+    }
+    out
+}
+
+fn number(settings: &[Prop], name: &str) -> Option<f32> {
+    settings.iter().find_map(|p| match p {
+        Prop::Attr(n, v) if n == name => v.trim_start_matches('+').parse().ok(),
+        _ => None,
+    })
+}
+
+/// Writes the predictions into `settings` (a look) and says the main ones: "+0.35 EV, 5200 K". White balance is the
+/// photo's as-shot (`shot`, mired and tint) plus the predicted step; As Shot when the step is nil or as-shot unknown.
+fn with_predictions(settings: &mut Vec<Prop>, guess: &BTreeMap<String, f32>, m: &Model, shot: Option<(f32, f32)>) -> Result<String, String> {
+    let mut set = |name: &str, value: Option<String>| {
+        settings.retain(|p| p.name() != name);
+        if let Some(v) = value {
+            settings.push(Prop::Attr(name.into(), v));
+        }
+    };
+    let signed = |v: f32| if v.round() == 0.0 { "0".to_string() } else { format!("{:+}", v.round() as i32) };
+    for &(s, lo, hi) in SLIDERS {
+        let Some(&v) = guess.get(s) else { continue };
+        match s {
+            "crs:Exposure2012" => set(s, Some(format!("{:+.2}", v.clamp(lo, hi)))),
+            TEMPERATURE | TINT => {}
+            _ => set(s, Some(signed(v.clamp(lo, hi)))),
+        }
+    }
+    let step = (guess.get(TEMPERATURE).copied().unwrap_or(0.0), guess.get(TINT).copied().unwrap_or(0.0));
+    let kelvin = match shot {
+        Some((mired, tint)) if step.0.abs() >= 2.0 || step.1.abs() >= 1.0 => {
+            let (_, lo, hi) = SLIDERS.iter().find(|(s, ..)| *s == TEMPERATURE).unwrap();
+            let k = (1e6 / (mired + step.0).clamp(*lo, *hi) / 50.0).round() * 50.0;
+            set(TEMPERATURE, Some(format!("{k}")));
+            set(TINT, Some(signed((tint + step.1).clamp(-150.0, 150.0))));
+            set("crs:WhiteBalance", Some("Custom".into()));
+            Some(k)
+        }
+        _ => {
+            set(TEMPERATURE, None);
+            set(TINT, None);
+            set("crs:WhiteBalance", Some("As Shot".into()));
+            None
+        }
+    };
+    // A mask strength only where the model beat your usual value; otherwise the look's own stays.
+    let masks: Vec<(String, String, f32)> = guess
+        .iter()
+        .filter(|(t, _)| m.fit(t).is_some_and(|f| f.knn.is_some()))
+        .filter_map(|(t, &v)| t.split_once('/').map(|(c, a)| (c.to_string(), a.to_string(), v)))
+        .collect();
+    xmp::set_corrections(settings, &masks)?;
+    let ev = guess.get("crs:Exposure2012").map_or(0.0, |v| v.clamp(-5.0, 5.0));
+    Ok(format!("{ev:+.2} EV, {}", kelvin.map_or("as shot".into(), |k| format!("{k} K"))))
+}
+
+/// The look a new photo gets: the commonest among the folder's key photos (the nearest in time among those), or else
+/// the one most voted for by the learned photos most like it.
+fn look<'a>(all: &[&'a Learned], keys: &[&'a Learned], clip: &[f32], hours: &dyn Fn(&Learned) -> f32) -> &'a Learned {
+    let candidates: Vec<(&Learned, f32)> = if keys.is_empty() {
+        let dot = |l: &Learned| l.clip.iter().zip(clip).map(|(a, b)| a * b).sum::<f32>();
+        let mut near: Vec<(&Learned, f32)> = all.iter().map(|l| (*l, dot(l))).collect();
+        near.sort_by(|a, b| b.1.total_cmp(&a.1));
+        near.truncate(LOOK_VOTERS);
+        near
+    } else {
+        keys.iter().map(|k| (*k, 1.0 + 1.0 / (1.0 + hours(k)))).collect() // a vote each, ties to the nearest in time
+    };
+    let mut votes: BTreeMap<String, f32> = BTreeMap::new();
+    for (l, w) in &candidates {
+        *votes.entry(look_key(&l.settings)).or_default() += w.max(0.0);
+    }
+    let best = votes.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(k, _)| k.clone()).unwrap_or_default();
+    candidates.iter().filter(|(l, _)| look_key(&l.settings) == best).max_by(|a, b| a.1.total_cmp(&b.1)).map_or(all[0], |(l, _)| l)
+}
+
+/// What makes a look: the settings without predicted sliders, and masks by name without their strengths.
+fn look_key(settings: &[Prop]) -> String {
+    let predicted = |n: &str| SLIDERS.iter().any(|(s, ..)| *s == n) || n == "crs:WhiteBalance";
+    let rest: Vec<Prop> = settings.iter().filter(|p| !predicted(p.name()) && p.name() != "crs:MaskGroupBasedCorrections").cloned().collect();
+    let masks: Vec<String> = xmp::corrections(settings).into_iter().map(|(n, _)| n).collect();
+    format!("{}{}", hash(&rest), masks.join("|"))
+}
+
+/// How far off My Style is on your own edits, each shoot predicted from the others, before any key photos:
+/// "Typical miss without edits in the folder: exposure 0.50 EV, white balance 6 mired."
+fn typical_miss(mem: &Memory) -> Option<String> {
+    let all: Vec<&Learned> = mem.photos.values().filter(|l| l.usable()).collect();
+    if all.len() < predict::MIN_EXAMPLES {
+        return None;
+    }
+    let m = Model::train(&all);
+    let ev = m.fit("crs:Exposure2012")?.miss;
+    let wb = m.fit(TEMPERATURE).map_or(String::new(), |f| format!(", white balance {:.0} mired", f.miss));
+    Some(format!("Typical miss without edits in the folder: exposure {ev:.2} EV{wb}."))
 }
 
 fn clean(paths: &[String], report: &mut Vec<String>) -> Result<(), String> {
@@ -270,28 +669,27 @@ fn readable(photo: &Path, report: &mut Vec<String>) -> Option<String> {
     }
 }
 
-/// What's in each photo (from its preview, upright), and its camera and lens; None, reported, when unreadable.
-#[allow(clippy::type_complexity)]
-fn fingerprints(model: &clip::Model, photos: &[PathBuf], report: &mut Vec<String>) -> Vec<Option<(Vec<f32>, Option<String>, Option<String>)>> {
-    let read: Vec<Option<(Vec<u8>, tiff::Exif)>> = photos
-        .iter()
-        .map(|p| {
-            let picture = tiff::info(p, false).map_err(|e| e.to_string()).and_then(|i| {
-                let jpeg = tiff::jpeg(p, clip::SIDE as u32).map_err(|e| e.to_string())?;
-                Ok((clip::input(&jpeg, i.orientation)?, i.exif))
-            });
-            picture.map_err(|e| report.push(format!("skip {}: no usable preview ({e})", name(p)))).ok()
-        })
-        .collect();
-    let pictures: Vec<Vec<u8>> = read.iter().flatten().map(|(px, _)| px.clone()).collect();
-    let mut prints = model.embed(&pictures).into_iter();
-    read.into_iter().map(|r| r.map(|(_, exif)| (prints.next().unwrap_or_default(), exif.camera, exif.lens))).collect()
+/// A photo as it was before editing: how it measures, what's in it, and the photo's own camera, lens and time.
+struct Before {
+    features: Vec<f32>,
+    clip: Vec<f32>,
+    exif: tiff::Exif,
 }
 
-/// The learned photo most like `clip` (fingerprints have length 1, so the largest dot product).
-fn nearest<'a>(learned: &[&'a Learned], clip: &[f32]) -> &'a Learned {
-    let dot = |l: &Learned| l.clip.iter().zip(clip).map(|(a, b)| a * b).sum::<f32>();
-    learned.iter().copied().max_by(|a, b| dot(a).total_cmp(&dot(b))).expect("something learned")
+/// Each photo before editing (see `features::before`); None, reported, when that can't be read.
+fn befores(model: &clip::Model, photos: &[PathBuf], edited: bool, report: &mut Vec<String>) -> Vec<Option<Before>> {
+    let read: Vec<_> = photos
+        .iter()
+        .map(|p| {
+            let b = features::read(p, edited).map_err(|e| report.push(format!("skip {}: {e}", name(p)))).ok()?;
+            // Camera and lens as the photo itself says: a DNG's can differ from its raw file's (a lens named by Adobe).
+            let exif = if b.source == *p { b.exif.clone() } else { tiff::info(p, false).map(|i| i.exif).unwrap_or_else(|_| b.exif.clone()) };
+            Some((b, exif))
+        })
+        .collect();
+    let pictures: Vec<Vec<u8>> = read.iter().flatten().map(|(b, _)| b.picture.clone()).collect();
+    let mut prints = model.embed(&pictures).into_iter();
+    read.into_iter().map(|r| r.map(|(b, exif)| Before { features: b.features, clip: prints.next().unwrap_or_default(), exif })).collect()
 }
 
 /// The image model, downloaded first when it isn't on this PC.
@@ -362,77 +760,4 @@ pub fn ai_masks(paths: &[String]) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Learn, Apply, Clean and Reset on copies of a real DNG and raw file, with the image model; skipped where either
-    /// is missing.
-    #[test]
-    fn learns_applies_and_forgets_on_copies() {
-        let home = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-        let dng = home.join(r"Pictures\test\dng\20260818_0018.dng");
-        let nef = home.join(r"Pictures\test\raw\20260420_0139.NEF");
-        let dir = std::env::temp_dir().join(format!("index-style-{}", std::process::id()));
-        let dirs = Dirs { memory: dir.join("settings").join("style.json"), models: dir.join("models") };
-        if clip::find(&dirs.models).is_none() || ![&dng, &nef].iter().all(|p| p.is_file() && fs::is_local(p)) {
-            return eprintln!("skipped: needs the image model and both photos on this PC");
-        }
-        std::fs::create_dir_all(dir.join("photos")).unwrap();
-        let (dng, nef) = (dir.join("photos").join(dng.file_name().unwrap()), {
-            std::fs::copy(&dng, dir.join("photos").join(dng.file_name().unwrap())).unwrap();
-            std::fs::copy(&nef, dir.join("photos").join(nef.file_name().unwrap())).unwrap();
-            dir.join("photos").join(nef.file_name().unwrap())
-        });
-        // The DNG becomes an edit with a look of its own; the NEF has no sidecar, so it's unedited.
-        let look = vec![Prop::Attr("crs:Exposure2012".into(), "+0.85".into()), Prop::Attr("crs:CropTop".into(), "0.2".into())];
-        xmp::update(&dng, |x| xmp::paste(x, &look, &["Basic tone".into(), "Crop".into()])).unwrap();
-        let s = |cmd: &str, paths: &[&Path]| {
-            let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-            run(cmd, &paths, &dirs, &|_| ()).unwrap()
-        };
-        let photos = dir.join("photos");
-
-        assert!(s("learn", &[&photos]).ends_with("Learned 1 edited photo(s) (1 in memory)."));
-        let applied = s("apply", &[&nef]);
-        assert!(applied.contains("20260420_0139.NEF: styled like 20260818_0018.dng"), "{applied}");
-        let sidecar = std::fs::read_to_string(nef.with_extension("xmp")).unwrap();
-        assert!(xmp::is_edited(&sidecar) && sidecar.contains("crs:Exposure2012=\"+0.85\""), "{sidecar}");
-        assert!(!sidecar.contains("CropTop") && sidecar.contains("crs:HasCrop=\"False\""), "the crop stays with its photo");
-
-        assert!(s("apply", &[&nef]).contains("skip 20260420_0139.NEF: already edited"), "never overwrites an edit");
-        assert!(s("learn", &[&photos]).ends_with("(1 in memory)."), "unreviewed output isn't learned");
-        xmp::update(&nef, |x| xmp::keywords_changed(x, &[DENOISE], &[])).unwrap();
-        assert!(s("clean", &[&nef, &dng]).ends_with("Removed helper keywords from 1 photo(s)."));
-        assert!(!std::fs::read_to_string(nef.with_extension("xmp")).unwrap().contains(DENOISE));
-        assert_eq!(info(&dirs).unwrap().learned, 1);
-        assert!(s("reset", &[]).starts_with("Forgot 1 learned photo(s)."));
-        assert_eq!((info(&dirs).unwrap().learned, load(&dirs.memory).unwrap().applied.len()), (0, 1));
-        assert!(dirs.memory.with_extension("json.bak").is_file());
-        assert!(run("apply", &[nef.to_string_lossy().into_owned()], &dirs, &|_| ()).unwrap_err().starts_with("Nothing learned yet"));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// Learns `$STYLE_LEARN` (a folder, read only) into a temp memory and applies it to the photos in `$STYLE_APPLY`
-    /// (copies), printing the report and times. `cargo test real_folders -- --ignored --nocapture`
-    #[test]
-    #[ignore]
-    fn real_folders() {
-        let (Some(learn), Some(apply)) = (std::env::var_os("STYLE_LEARN"), std::env::var_os("STYLE_APPLY")) else { return };
-        let dir = std::env::temp_dir().join(format!("index-style-real-{}", std::process::id()));
-        let dirs = Dirs { memory: dir.join("style.json"), models: dir.join("models") };
-        for (cmd, path) in [("learn", learn), ("apply", apply)] {
-            let start = std::time::Instant::now();
-            let report = run(cmd, &[path.to_string_lossy().into_owned()], &dirs, &|_| ()).unwrap();
-            eprintln!("{report}\n{cmd}: {:.1} s", start.elapsed().as_secs_f64());
-        }
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn settings_hash_tells_settings_apart() {
-        let a = |v: &str| vec![Prop::Attr("crs:Exposure2012".into(), v.into())];
-        assert_eq!((hash(&a("+1")), hash(&a("+1")).len()), (hash(&a("+1")), 16));
-        assert_ne!(hash(&a("+1")), hash(&a("+2")));
-        assert_ne!(hash(&[Prop::Attr("a".into(), "bc".into())]), hash(&[Prop::Attr("ab".into(), "c".into())]));
-    }
-}
+mod tests;

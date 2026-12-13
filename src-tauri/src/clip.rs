@@ -262,10 +262,21 @@ fn matmul(x: &[f32], rows: usize, k: usize, rhs: &[f32], n: usize, cs: isize, rs
 
 /// A photo's preview as the model sees it: the middle square, upright, at `SIDE` px, as 8-bit RGB row by row.
 pub fn input(jpeg: &[u8], orientation: u32) -> Result<Vec<u8>, String> {
+    let (px, w, h) = upright_rgb(jpeg, orientation, SIDE, true)?;
+    if (w, h) != (SIDE, SIDE) {
+        return Err(format!("the preview came out {w}×{h}"));
+    }
+    Ok(px)
+}
+
+/// A JPEG upright as 8-bit RGB row by row, with its width and height: `side` px on the long edge, or (`square`) the
+/// middle square of `side` px.
+pub fn upright_rgb(jpeg: &[u8], orientation: u32, side: usize, square: bool) -> Result<(Vec<u8>, usize, usize), String> {
     crate::export::start_vips();
     let err = |what: &'static str| move |e: vips_pipeline::libvips::error::Error| format!("{what} failed ({e:?})");
-    let opts = ThumbnailBufferOptions { height: SIDE as i32, size: Size::Both, crop: Interesting::Centre, no_rotate: true, ..Default::default() };
-    let mut img = ops::thumbnail_buffer_with_opts(jpeg, SIDE as i32, &opts).map_err(err("Reading the preview"))?;
+    let crop = if square { Interesting::Centre } else { Interesting::None };
+    let opts = ThumbnailBufferOptions { height: side as i32, size: Size::Both, crop, no_rotate: true, ..Default::default() };
+    let mut img = ops::thumbnail_buffer_with_opts(jpeg, side as i32, &opts).map_err(err("Reading the preview"))?;
     if img.get_bands() != 3 {
         img = ops::colourspace(&img, Interpretation::Srgb).map_err(err("Converting to RGB"))?;
         if img.get_bands() > 3 {
@@ -284,11 +295,12 @@ pub fn input(jpeg: &[u8], orientation: u32) -> Result<Vec<u8>, String> {
         Some(a) => VipsImage::image_copy_memory(img).and_then(|whole| ops::rot(&whole, a)).map_err(err("Turning"))?,
         None => img,
     };
+    let (w, h) = (img.get_width() as usize, img.get_height() as usize);
     let px = img.image_write_to_memory();
-    if px.len() != SIDE * SIDE * 3 {
-        return Err(format!("the preview came out {}×{}×{}", img.get_width(), img.get_height(), img.get_bands()));
+    if px.len() != w * h * 3 {
+        return Err(format!("the preview came out {w}×{h}×{}", img.get_bands()));
     }
-    Ok(px)
+    Ok((px, w, h))
 }
 
 #[cfg(test)]

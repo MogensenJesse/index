@@ -110,6 +110,17 @@ impl Tiff {
         let b = self.bytes(pos, len).ok()?;
         Some(String::from_utf8_lossy(&b).trim_end_matches('\0').trim().to_string()).filter(|s| !s.is_empty())
     }
+    /// The first `n` RATIONAL values of a tag.
+    fn rationals(&mut self, ifd: &Ifd, tag: u16, n: usize) -> Option<Vec<f64>> {
+        let &(pos, signed) = ifd.rats.get(&tag)?;
+        let b = self.bytes(pos, 8 * n).ok()?;
+        let v = b.chunks_exact(8).map(|r| {
+            let (n, d) = (self.u32(r), self.u32(&r[4..]));
+            let (n, d) = if signed { (n as i32 as f64, d as i32 as f64) } else { (n as f64, d as f64) };
+            if d == 0.0 { f64::NAN } else { n / d }
+        });
+        Some(v.collect())
+    }
     fn rational(&mut self, ifd: &Ifd, tag: u16) -> Option<f64> {
         let &(pos, signed) = ifd.rats.get(&tag)?;
         let b = self.bytes(pos, 8).ok()?;
@@ -157,6 +168,43 @@ fn exif(t: &mut Tiff, ifd0: &Ifd) -> Exif {
             .filter(|s| s.len() >= 19)
             .map(|s| format!("{}-{}-{} {}", &s[0..4], &s[5..7], &s[8..10], &s[11..19])),
     }
+}
+
+/// What the camera measured besides the picture, for My Style: whether the flash fired, and the white balance it shot
+/// with as red and blue gains (green is 1).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shot {
+    pub flash: bool,
+    pub wb: Option<(f64, f64)>,
+}
+
+pub fn shot(path: &Path) -> io::Result<Shot> {
+    let (mut t, first) = Tiff::open(path)?;
+    let ifd0 = t.ifd(first)?;
+    let mut shot = Shot::default();
+    // A DNG's AsShotNeutral: a grey's colour in camera terms, so the gains are its inverse.
+    if let Some(n) = t.rationals(&ifd0, 50728, 3).filter(|n| n.iter().all(|v| *v > 0.0)) {
+        shot.wb = Some((n[1] / n[0], n[1] / n[2]));
+    }
+    let Some(e) = ifd0.one(34665).and_then(|o| t.ifd(o as u64).ok()) else { return Ok(shot) };
+    shot.flash = e.one(37385).is_some_and(|f| f & 1 == 1);
+    if shot.wb.is_none() {
+        shot.wb = nikon_wb(&mut t, &e);
+    }
+    Ok(shot)
+}
+
+/// A Nikon raw file's white balance gains: WB_RBLevels in its maker note, a TIFF of its own after "Nikon\0" and
+/// 4 bytes.
+fn nikon_wb(t: &mut Tiff, exif: &Ifd) -> Option<(f64, f64)> {
+    let &(pos, len) = exif.blobs.get(&37500)?;
+    if len < 18 || t.bytes(pos, 6).ok()? != b"Nikon\0" {
+        return None;
+    }
+    let (mut note, first) = Tiff::open_at(t.f.try_clone().ok()?, t.base + pos + 10).ok()?;
+    let ifd = note.ifd(first).ok()?;
+    let rb = note.rationals(&ifd, 0x000C, 2)?;
+    (rb[0] > 0.0 && rb[1] > 0.0).then(|| (rb[0], rb[1]))
 }
 
 /// A JPEG file's EXIF, orientation and pixel size, from its first segments.

@@ -412,6 +412,48 @@ pub fn has_ai_mask(settings: &[Prop]) -> bool {
     settings.iter().any(|p| matches!(p, Prop::Elem(_, xml) if xml.contains("crs:What=\"Mask/Image\"")))
 }
 
+/// Whether a mask correction's attribute is one of its strengths: its amount, or a `crs:Local…` slider.
+fn strength(attr: &str) -> bool {
+    attr.starts_with("crs:Local") || attr == "crs:CorrectionAmount"
+}
+
+/// Each mask correction's name with its strengths, as numbers.
+pub fn corrections(settings: &[Prop]) -> Vec<(String, Vec<(String, f32)>)> {
+    let Some(Prop::Elem(_, xml)) = settings.iter().find(|p| p.name() == "crs:MaskGroupBasedCorrections") else { return Vec::new() };
+    let Ok(mut group) = Tree::parse(xml) else { return Vec::new() };
+    let Some(seq) = group.child_mut("rdf:Seq") else { return Vec::new() };
+    seq.trees_mut()
+        .map(|li| {
+            let node = li.node_mut();
+            let name = node.attr("crs:CorrectionName").unwrap_or_default().to_string();
+            let values = node.attrs.iter().filter(|(k, _)| strength(k)).filter_map(|(k, v)| Some((k.clone(), v.trim_start_matches('+').parse().ok()?)));
+            (name, values.collect())
+        })
+        .collect()
+}
+
+/// Sets strengths of named mask corrections: (correction name, attribute, value). Others stay as they are.
+pub fn set_corrections(settings: &mut [Prop], values: &[(String, String, f32)]) -> Result<(), String> {
+    for p in settings.iter_mut() {
+        let Prop::Elem(n, xml) = p else { continue };
+        if n != "crs:MaskGroupBasedCorrections" {
+            continue;
+        }
+        let mut group = Tree::parse(xml)?;
+        for li in group.child_mut("rdf:Seq").into_iter().flat_map(|s| s.trees_mut()) {
+            let node = li.node_mut();
+            let name = node.attr("crs:CorrectionName").unwrap_or_default().to_string();
+            for (k, v) in node.attrs.iter_mut() {
+                if let Some((_, _, value)) = values.iter().find(|(c, a, _)| *c == name && a == k) {
+                    *v = format!("{}", (value * 10_000.0).round() / 10_000.0);
+                }
+            }
+        }
+        *xml = group.to_xml();
+    }
+    Ok(())
+}
+
 /// The settings without what belongs to the one photo: crop, straightening, healing, filters, and masks drawn on
 /// it. Masks that fit any photo stay: gradients, a luminance range, and Subject/Sky/Landscape (to be recomputed).
 pub fn style_only(settings: &[Prop]) -> Result<Vec<Prop>, String> {
@@ -731,6 +773,19 @@ mod tests {
 
         let only_brushes = vec![Prop::Elem("crs:MaskGroupBasedCorrections".into(), format!("<crs:MaskGroupBasedCorrections><rdf:Seq>{}</rdf:Seq></crs:MaskGroupBasedCorrections>", correction(brush)))];
         assert_eq!(style_only(&only_brushes).unwrap().len(), 1, "no correction left: the group goes, HasCrop stays");
+    }
+
+    #[test]
+    fn named_mask_strengths_are_read_and_set() {
+        let radial = r#"<rdf:li crs:What="Mask/CircularGradient" crs:Top="0.1"/>"#;
+        let two = format!("{}{}", correction(radial), correction(radial).replace("\"Mask\"", "\"Vignette\""));
+        let mut settings = vec![Prop::Elem("crs:MaskGroupBasedCorrections".into(), format!("<crs:MaskGroupBasedCorrections><rdf:Seq>{two}</rdf:Seq></crs:MaskGroupBasedCorrections>"))];
+        let read = corrections(&settings);
+        assert_eq!(read, [("Mask".to_string(), vec![("crs:LocalExposure2012".to_string(), -0.625)]), ("Vignette".to_string(), vec![("crs:LocalExposure2012".to_string(), -0.625)])]);
+        set_corrections(&mut settings, &[("Vignette".into(), "crs:LocalExposure2012".into(), -0.123_456)]).unwrap();
+        let read = corrections(&settings);
+        assert_eq!((read[0].1[0].1, read[1].1[0].1), (-0.625, -0.1235), "only the named one changes, to 4 decimals");
+        assert!(matches!(&settings[0], Prop::Elem(_, x) if x.contains("crs:Top=\"0.1\"")), "its mask stays");
     }
 
     #[test]

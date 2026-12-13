@@ -59,7 +59,7 @@ async function openAiMasks(raws: string[]) {
   try {
     const found = await api.aiMaskPhotos(raws);
     const text = found.length
-      ? `Opened ${plural(found.length, "photo")} in Camera Raw: click Update on each AI mask, then Done.`
+      ? `Opened ${plural(found.length, "photo")} in Camera Raw: select them all in the filmstrip, right-click, Update AI Settings (or click Update on each mask), then Done.`
       : `None of these ${plural(raws.length, "photo")} have AI masks to update.`;
     if (!found.length || (await openFiles(found))) (s.notify(text), useStyle.setState({ report: text }));
   } catch (e) {
@@ -78,7 +78,7 @@ export const style = {
 };
 
 export const TIP = {
-  apply: "Gives unedited photos the settings of the most similar photo you edited",
+  apply: "Edits unedited photos the way you would: your look, with exposure, white balance and tone set per photo",
   unlearned: "Learn from edited photos first",
   learnFolder: "Remembers every edited photo in the folder and its subfolders",
   clean: "Removes the keywords My Style adds to mark its work",

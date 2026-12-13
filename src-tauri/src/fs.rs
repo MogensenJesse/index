@@ -27,7 +27,7 @@ pub fn is_local(path: &Path) -> bool {
 }
 
 /// Raw formats Adobe DNG Converter turns into DNG.
-const RAW_EXT: &[&str] = &["nef", "nrw", "cr2", "cr3", "crw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq"];
+pub(crate) const RAW_EXT: &[&str] = &["nef", "nrw", "cr2", "cr3", "crw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq"];
 /// Photos and videos besides raw files; anything else shows as an icon and never downloads.
 const MEDIA_EXT: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "tif", "tiff", "psd", "psb", "dng", "mp4", "mov"];
 const VIDEO_EXT: &[&str] = &["mp4", "mov"];
