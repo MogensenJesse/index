@@ -1,7 +1,7 @@
 // The folder tree, lazily loaded from the drives down; the open folder's ancestors open automatically. Drives and the
 // known folders (home, Desktop, Pictures, ...) carry a coloured icon; right-click for Open, Explorer, Copy path, Pin.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { folderMenu } from "../actions";
+import { dropProps, folderMenu } from "../actions";
 import { api, type Folder } from "../api";
 import { crumbs } from "../format";
 import { GLYPH, Icon, PlaceIcon } from "../icons";
@@ -51,7 +51,7 @@ export default function Folders() {
     return (
       <div key={f.path} role="none">
         <div ref={isCurrent ? current : undefined} role="treeitem" aria-expanded={isOpen} aria-selected={isCurrent}
-          className={"list-item tree-row" + (isCurrent ? " current" : "")} style={{ paddingLeft: 6 + depth * 14 }}
+          className={"list-item tree-row" + (isCurrent ? " current" : "")} style={{ paddingLeft: 6 + depth * 14 }} {...dropProps(f.path)}
           onContextMenu={(e) => (e.preventDefault(), useApp.getState().setMenu({ x: e.clientX, y: e.clientY, items: folderMenu(f.path) }))}>
           <button className="twisty" tabIndex={-1} aria-label={isOpen ? "Collapse" : "Expand"}
             style={{ visibility: !f.hasChildren || (kids && !kids.length) ? "hidden" : undefined }} onClick={() => toggle(f.path)}>

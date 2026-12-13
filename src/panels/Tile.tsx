@@ -1,5 +1,7 @@
-// The grid's tiles: a subfolder, or a photo with its stack badge, place in an open stack, and outdated marker.
-import { memo } from "react";
+// The grid's tiles: a subfolder, or a photo with its stack badge, place in an open stack, and outdated marker. Both
+// can be dragged onto a folder, and their name edited in place (F2).
+import { memo, useRef } from "react";
+import { renameTo } from "../actions";
 import { matches } from "../arrange";
 import type { FileEntry, Folder } from "../api";
 import { LabelDot, Photo, Stars } from "../components/Photo";
@@ -28,20 +30,44 @@ function Name({ name, query }: { name: string; query: string }) {
   );
 }
 
+/** The name being edited (F2, New folder): Enter or clicking away renames, Esc keeps the old name. A photo keeps its
+ * extension, shown after the field. */
+function RenameField({ path, name, folder }: { path: string; name: string; folder: boolean }) {
+  const dot = folder ? -1 : name.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  const done = useRef(false);
+  const finish = (value: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    if (value === null || value.trim() === stem) useApp.getState().setRenaming(null);
+    else renameTo(path, value);
+  };
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation(); // the grid's keys, clicks and drags stay out of it
+  return (
+    <span className="rename">
+      <input className="field" defaultValue={stem} aria-label="New name" autoFocus spellCheck={false}
+        onFocus={(e) => e.currentTarget.select()} onBlur={(e) => finish(e.currentTarget.value)}
+        onKeyDown={(e) => (stop(e), e.key === "Enter" ? finish(e.currentTarget.value) : e.key === "Escape" && finish(null))}
+        onClick={stop} onDoubleClick={stop} onPointerDown={stop} onContextMenu={stop} />
+      {ext && <span className="ext">{ext}</span>}
+    </span>
+  );
+}
+
 /** "miss" fades a tile whose name doesn't hold the search. */
 const missed = (name: string, query: string) => (query && !matches(name, query) ? " miss" : "");
 
-export const FolderTile = memo(function FolderTile({ folder, index, selected, lead, query }: { folder: Folder; index: number; selected: boolean; lead: boolean; query: string }) {
+export const FolderTile = memo(function FolderTile({ folder, index, selected, lead, query, renaming }: { folder: Folder; index: number; selected: boolean; lead: boolean; query: string; renaming: boolean }) {
   const kind = placeKind(folder.path, useApp((s) => s.places)); // Desktop, Pictures, QSync, ... get the tree's coloured icon
   return (
-    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${missed(folder.name, query)}`} data-index={index} title={`${folder.name} (double-click to open)`}>
+    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${missed(folder.name, query)}`} data-index={index} title={`${folder.name} (double-click to open)`} draggable={!renaming}>
       <div className="fit frame">
         <span className="icon folder-icon" aria-hidden style={kind ? { color: PLACE[kind].color } : undefined}>
           {kind ? PLACE[kind].glyph : GLYPH.folder}
         </span>
       </div>
       <div className="caption">
-        <Name name={folder.name} query={query} />
+        {renaming ? <RenameField path={folder.path} name={folder.name} folder /> : <Name name={folder.name} query={query} />}
       </div>
     </div>
   );
@@ -64,12 +90,14 @@ interface TileProps {
   outdated: boolean;
   /** The search box's text, trimmed. */
   query: string;
+  /** Its name is being edited. */
+  renaming: boolean;
 }
 
-export const Tile = memo(function Tile({ file, index, selected, lead, big, stackKey, stackSize, stackPos, stackOpen, outdated, query }: TileProps) {
+export const Tile = memo(function Tile({ file, index, selected, lead, big, stackKey, stackSize, stackPos, stackOpen, outdated, query, renaming }: TileProps) {
   const stacked = stackSize > 0 ? (stackOpen ? " stacked" : " stack") : "";
   return (
-    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${stacked}${missed(file.name, query)}`} data-index={index} title={file.name}>
+    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${stacked}${missed(file.name, query)}`} data-index={index} title={file.name} draggable={!renaming}>
       <div className="fit frame">
         <Photo file={file} sizes={big ? ["medium", "thumb"] : ["thumb", "medium"]} />
         {stackKey ? (
@@ -92,7 +120,7 @@ export const Tile = memo(function Tile({ file, index, selected, lead, big, stack
       </div>
       <div className="caption">
         <LabelDot label={file.label} />
-        <Name name={file.name} query={query} />
+        {renaming ? <RenameField path={file.path} name={file.name} folder={false} /> : <Name name={file.name} query={query} />}
         <Stars rating={file.rating} />
       </div>
     </div>

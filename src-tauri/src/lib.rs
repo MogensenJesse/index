@@ -3,6 +3,7 @@ mod convert;
 mod dates;
 mod download;
 mod export;
+mod files;
 mod fs;
 mod jpeg;
 mod preview;
@@ -253,6 +254,55 @@ async fn ai_mask_photos(paths: Vec<String>) -> Vec<String> {
     style::ai_masks(&paths)
 }
 
+/// Index's window, which owns the clipboard and the shell's dialogs.
+fn hwnd(app: &tauri::AppHandle) -> isize {
+    app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize)
+}
+
+fn paths_of(paths: Vec<String>) -> Vec<PathBuf> {
+    paths.into_iter().map(PathBuf::from).collect()
+}
+
+/// Puts files and folders on the Windows clipboard, to paste here or in Explorer: copied, or cut to move.
+#[tauri::command]
+fn copy_files(paths: Vec<String>, cut: bool, app: tauri::AppHandle) -> Result<(), String> {
+    files::to_clipboard(hwnd(&app), &paths_of(paths), cut)
+}
+
+/// Pastes the clipboard's files into `dest` (see files.rs); returns what happened.
+#[tauri::command]
+async fn paste_files(dest: String, app: tauri::AppHandle) -> Result<String, String> {
+    let hwnd = hwnd(&app);
+    tauri::async_runtime::spawn_blocking(move || files::paste(hwnd, Path::new(&dest))).await.map_err(|e| e.to_string())?
+}
+
+/// Moves (or copies) files and folders into `dest`, for a drop onto a folder.
+#[tauri::command]
+async fn move_files(paths: Vec<String>, dest: String, copy: bool, app: tauri::AppHandle) -> Result<String, String> {
+    let hwnd = hwnd(&app);
+    let run = move || files::transfer(hwnd, &paths_of(paths), Path::new(&dest), copy).map(|(report, _)| report);
+    tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
+}
+
+/// Deletes files and folders: to the Recycle Bin, or for good (`permanent`) once Windows has asked.
+#[tauri::command]
+async fn delete_files(paths: Vec<String>, permanent: bool, app: tauri::AppHandle) -> Result<String, String> {
+    let hwnd = hwnd(&app);
+    tauri::async_runtime::spawn_blocking(move || files::delete(hwnd, &paths_of(paths), permanent)).await.map_err(|e| e.to_string())?
+}
+
+/// Makes a new folder in `parent`; returns its path.
+#[tauri::command]
+fn new_folder(parent: String) -> Result<PathBuf, String> {
+    files::new_folder(Path::new(&parent))
+}
+
+/// Renames a folder, or a photo with its sidecar (`name` without the extension); returns the new path.
+#[tauri::command]
+fn rename_item(path: String, name: String) -> Result<PathBuf, String> {
+    files::rename(Path::new(&path), &name)
+}
+
 /// The clipboard's text (Paste in the app's text menu), without the webview's permission prompt.
 #[tauri::command]
 fn clipboard_text() -> Option<String> {
@@ -357,6 +407,12 @@ pub fn run() {
             open_files,
             reveal,
             clipboard_text,
+            copy_files,
+            paste_files,
+            move_files,
+            delete_files,
+            new_folder,
+            rename_item,
             style_info,
             run_style,
             ai_mask_photos,

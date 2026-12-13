@@ -1,8 +1,9 @@
 // The grid: subfolders first, then the files. Only the rows in view are rendered, so folders with thousands of photos
-// scroll smoothly. Clicks, keys and the right-click menu select; a drag from empty space selects a rectangle.
+// scroll smoothly. Clicks, keys and the right-click menu select; a drag from empty space selects a rectangle, a drag
+// from a tile moves the chosen items onto a folder tile (or the tree, or a Favorite).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { openFiles } from "../actions";
+import { chosenPaths, dragOver, dropOn, endDrag, openFiles, startDrag } from "../actions";
 import { nextIndex, typeAhead } from "../arrange";
 import { StatusBar, TILE_MAX, TILE_MIN } from "../components/StatusBar";
 import { useApp, useArranged } from "../store";
@@ -22,6 +23,7 @@ export default function Content() {
   const expanded = useApp((s) => s.expanded);
   const pasted = useApp((s) => s.pasted);
   const query = useApp((s) => s.search).trim();
+  const renaming = useApp((s) => s.renaming);
   const scroller = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: "", at: 0 }); // type-to-select: what was typed, and when
   const [width, setWidth] = useState(0);
@@ -137,6 +139,25 @@ export default function Content() {
     s.setMenu({ x: e.clientX, y: e.clientY });
   }
 
+  function onDragStart(e: React.DragEvent) {
+    const i = indexAt(e);
+    if (i < 0) return e.preventDefault();
+    const s = useApp.getState();
+    // Like Explorer: dragging an item outside the selection takes that item alone.
+    if (!selected.has(items[i].path)) {
+      s.select(items, i, "single");
+      if (!isFolder(i)) s.selectPaths(membersOf(items[i].path));
+    }
+    startDrag(e, chosenPaths());
+  }
+
+  /** The folder tile under a drag, with its path. */
+  const folderAt = (e: React.DragEvent) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-index]");
+    const i = Number(el?.dataset.index ?? -1);
+    return el && i >= 0 && isFolder(i) ? { el, path: items[i].path } : null;
+  };
+
   function onDoubleClick(e: React.MouseEvent) {
     const i = indexAt(e);
     if (i < 0) return;
@@ -192,6 +213,17 @@ export default function Content() {
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
+        onDragStart={onDragStart}
+        onDragEnd={endDrag}
+        onDragOver={(e) => {
+          const t = folderAt(e);
+          if (t) dragOver(e, t.path, t.el);
+        }}
+        onDragLeave={(e) => folderAt(e)?.el.classList.remove("drop-target")}
+        onDrop={(e) => {
+          const t = folderAt(e);
+          if (t) dropOn(e, t.path);
+        }}
         {...drag.handlers}
       >
         {message ? (
@@ -208,7 +240,7 @@ export default function Content() {
                   {Array.from({ length: Math.min(cols, count - row.index * cols) }, (_, j) => {
                     const k = row.index * cols + j;
                     const path = items[k].path;
-                    if (isFolder(k)) return <FolderTile key={path} folder={folders[k]} index={k} selected={selected.has(path)} lead={path === lead} query={query} />;
+                    if (isFolder(k)) return <FolderTile key={path} folder={folders[k]} index={k} selected={selected.has(path)} lead={path === lead} query={query} renaming={path === renaming} />;
                     const f = visible[k - folders.length];
                     const stack = stackOf.get(f.path);
                     return (
@@ -225,6 +257,7 @@ export default function Content() {
                         stackOpen={!!stack && expanded.has(stack.key)}
                         outdated={(f.preview?.date ?? 0) < (pasted[f.path] ?? 0)}
                         query={query}
+                        renaming={f.path === renaming}
                       />
                     );
                   })}

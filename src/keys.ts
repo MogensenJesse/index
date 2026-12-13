@@ -1,6 +1,6 @@
 // The app-wide shortcuts, mouse buttons and right-click fallback, Bridge-style, in one place. The grid's arrows and the loupe's keys stay
 // with their components (they need what's on screen); both step with arrange.ts's nextIndex.
-import { copySettings, pasteSettings, rate, stackChosen, toggleLabel, unstackChosen } from "./actions";
+import { copyFiles, copySettings, deleteChosen, newFolder, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, unstackChosen } from "./actions";
 import { api } from "./api";
 import { LABELS } from "./arrange";
 import { chosenNow, useApp, type MenuEntry } from "./store";
@@ -29,6 +29,13 @@ function onKey(e: KeyboardEvent) {
   else if (e.ctrlKey && !e.altKey && digit !== undefined && Number(digit) <= 5) rate(Number(digit));
   else if (e.ctrlKey && !e.altKey && digit !== undefined) toggleLabel(LABELS[Number(digit) - 6]);
   else if (e.altKey && (e.key === "Delete" || e.key === "Backspace")) rate(-1);
+  // Explorer's file keys. Ctrl+C with text selected on the page copies that text instead.
+  else if (e.ctrlKey && !e.altKey && e.code === "KeyC" && !getSelection()?.toString()) copyFiles(false);
+  else if (e.ctrlKey && !e.altKey && e.code === "KeyX") copyFiles(true);
+  else if (e.ctrlKey && !e.altKey && e.code === "KeyV") pasteFiles();
+  else if (e.key === "Delete" && !e.ctrlKey) deleteChosen(e.shiftKey);
+  else if (e.key === "F2") startRename();
+  else if (e.ctrlKey && e.shiftKey && e.code === "KeyN") newFolder();
   else return;
   e.preventDefault();
 }

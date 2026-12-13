@@ -1,6 +1,6 @@
 // Favorites: pinned folders, in the order you put them. Pin a folder from its right-click menu (tree, grid, or the grid's
 // empty space for the open folder), or with the button here.
-import { folderMenu } from "../actions";
+import { dropProps, folderMenu } from "../actions";
 import { crumbs } from "../format";
 import { GLYPH, Icon, PlaceIcon } from "../icons";
 import { useApp } from "../store";
@@ -29,7 +29,7 @@ export default function Favorites() {
       {pinned.map((path, i) => {
         const [name, parent] = crumbs(path).slice(-2).reverse();
         return (
-          <button key={path} className={"list-item" + (path === folder ? " current" : "")} title={path} onClick={() => open(path)}
+          <button key={path} className={"list-item" + (path === folder ? " current" : "")} title={path} onClick={() => open(path)} {...dropProps(path)}
             onContextMenu={(e) => {
               e.preventDefault();
               setMenu({ x: e.clientX, y: e.clientY, items: [

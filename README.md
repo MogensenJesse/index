@@ -46,7 +46,9 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   memory is `style.json` in the settings folder. `clip.rs`: the image model it matches photos with (open_clip
   ViT-B/32, LAION-2B), run on the CPU; its weights come from the Hugging Face cache or download once (605 MB) into
   `%LOCALAPPDATA%\com.jessemogensen.index\models`. `win.rs`: opening files (photos in
-  Camera Raw via Photoshop) and Explorer.
+  Camera Raw via Photoshop) and Explorer. `files.rs`: Explorer's file tools (copy, cut, paste, delete, new folder,
+  rename) on the Windows clipboard and through the shell, so Explorer's own dialogs and Recycle Bin apply; a raw
+  file's hidden sidecars always go along.
 - `export.rs`: the Export panel's job. JPEG (mozjpeg), PNG, WebP or AVIF at a size, in sRGB, Display P3 or the
   photo's own color profile, through libvips (`vips-pipeline`, shared with Image Optimizer), up to 8 photos at once.
   Pixels come from the file itself (read by libvips), a DNG's Camera Raw preview, or for a raw file a DNG Converter
@@ -58,7 +60,8 @@ In `src/`:
 
 - `api.ts`: the Rust commands and events. `store.ts`: the app's state and the actions that change it.
 - `arrange.ts`: what the grid shows (filters, name order, stacks), search and type-to-select matching. `format.ts`: counts, sizes, names, paths and dates.
-- `actions.ts`: rate, label, copy/paste settings, stack, open. `keys.ts`: the app-wide shortcuts. `style.ts`: My Style.
+- `actions.ts`: rate, label, copy/paste settings, stack, open, and the file tools with drag onto a folder.
+  `keys.ts`: the app-wide shortcuts. `style.ts`: My Style.
 - `components/`: the title bar (the window has no Windows frame), the Content footer and notices, right-click menu,
   loupe, photo and zoom. `dialogs/`: paste, auto-stack, rename.
 - `panels/`: the dockview panels (Favorites, Folders, Filter, Content, Preview, Metadata, My Style, Export); the

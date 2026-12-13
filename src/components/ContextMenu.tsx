@@ -3,7 +3,7 @@
 // Elsewhere (tabs, the tree, Favorites, text fields) it shows the list of items it was given.
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { copySettings, copyText, openFiles, pasteSettings, rate, stackChosen, toggleLabel, unstackChosen } from "../actions";
+import { copyFiles, copySettings, copyText, deleteChosen, newFolder, openFiles, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, unstackChosen } from "../actions";
 import { api, type FileEntry } from "../api";
 import { LABELS, LABEL_COLORS } from "../arrange";
 import { plural } from "../format";
@@ -91,6 +91,21 @@ export function ContextMenu() {
       {item(at.here ? "Open in Explorer" : "Show in Explorer", "", () => api.reveal(paths[0], !!at.here).catch(fail))}
       {item(paths.length > 1 ? `Copy ${paths.length} paths` : "Copy path", "", copyPaths)}
       {pinnable && item(pinned ? "Unpin from Favorites" : "Pin to Favorites", "", () => useApp.getState().togglePin(paths[0]))}
+      <hr className="menu-sep" />
+      {at.here ? (
+        <>
+          {item("Paste", "Ctrl+V", () => pasteFiles(folder))}
+          {item("New folder", "Ctrl+Shift+N", newFolder)}
+        </>
+      ) : (
+        <>
+          {item("Cut", "Ctrl+X", () => copyFiles(true))}
+          {item("Copy", "Ctrl+C", () => copyFiles(false))}
+          {subs.length === 1 && !photos.length && item("Paste into folder", "", () => pasteFiles(subs[0].path))}
+          {item("Rename", "F2", startRename)}
+          {item("Delete", "Del", () => deleteChosen(false))}
+        </>
+      )}
       {photos.length > 0 && (
         <>
           <hr className="menu-sep" />

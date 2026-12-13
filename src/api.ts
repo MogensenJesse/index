@@ -80,6 +80,18 @@ export const api = {
   onStyleProgress: (handler: (line: string) => void) => listen<string>("style-progress", (e) => handler(e.payload)),
   /** The photos My Style marked for an AI mask update. */
   aiMaskPhotos: (paths: string[]) => invoke<string[]>("ai_mask_photos", { paths }),
+  /** Puts files and folders on the Windows clipboard, to paste here or in Explorer; cut: to move them. */
+  copyFiles: (paths: string[], cut: boolean) => invoke<void>("copy_files", { paths, cut }),
+  /** Pastes the clipboard's files into the folder, moved when they were cut; resolves to what happened. */
+  pasteFiles: (dest: string) => invoke<string>("paste_files", { dest }),
+  /** Moves (copy: copies) files and folders into the folder; resolves to what happened. */
+  moveFiles: (paths: string[], dest: string, copy: boolean) => invoke<string>("move_files", { paths, dest, copy }),
+  /** To the Recycle Bin, or (permanent) deleted for good once Windows has asked; resolves to what happened. */
+  deleteFiles: (paths: string[], permanent: boolean) => invoke<string>("delete_files", { paths, permanent }),
+  /** Makes "New folder" (or "New folder (2)"...) in the folder; resolves to its path. */
+  newFolder: (parent: string) => invoke<string>("new_folder", { parent }),
+  /** Renames a folder, or a photo with its sidecar (name without the extension); resolves to the new path. */
+  renameItem: (path: string, name: string) => invoke<string>("rename_item", { path, name }),
   /** Selects the file or folder in Explorer; inside: opens the folder itself. */
   reveal: (path: string, inside = false) => invoke<void>("reveal", { path, inside }),
   /** The clipboard's text, read by the app (the webview's own clipboard API asks the user first). */

@@ -63,6 +63,8 @@ interface AppState {
   /** The Export panel's rows (each photo is written once per row) and its folder (null: Export next to the photos). */
   exportRows: ExportRow[];
   exportDest: string | null;
+  /** The file or folder whose name is being edited in the grid (F2, New folder). */
+  renaming: string | null;
 
   open: (path: string) => Promise<void>;
   /** Replaces the folder's stacks and saves them into the folder. */
@@ -88,6 +90,7 @@ interface AppState {
   /** Moves a pinned folder up (-1) or down (1). */
   movePin: (path: string, by: number) => void;
   setSearch: (search: string) => void;
+  setRenaming: (path: string | null) => void;
   setDialog: (dialog: Dialog | null) => void;
   setClip: (clip: AppState["clip"]) => void;
   /** These DNGs got pasted settings now: their previews are outdated until Camera Raw saves them. */
@@ -166,6 +169,7 @@ export const useApp = create<AppState>()(
         exportRows: [{ size: "1x", format: "jpg", suffix: "", quality: 90 }],
         exportDest: null,
         search: "",
+        renaming: null,
         downloadMode: "all",
         pasted: {},
 
@@ -268,6 +272,7 @@ export const useApp = create<AppState>()(
           set({ pinned });
         },
         setSearch: (search) => set({ search }),
+        setRenaming: (renaming) => set({ renaming }),
         setDialog: (dialog) => set({ dialog }),
         setClip: (clip) => set({ clip }),
         markPasted: (paths) => {
