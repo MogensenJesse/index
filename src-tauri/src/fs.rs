@@ -31,7 +31,8 @@ const RAW_EXT: &[&str] = &["nef", "nrw", "cr2", "cr3", "crw", "arw", "srf", "sr2
 /// Photos and videos besides raw files; anything else shows as an icon and never downloads.
 const MEDIA_EXT: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "tif", "tiff", "psd", "psb", "dng", "mp4", "mov"];
 const VIDEO_EXT: &[&str] = &["mp4", "mov"];
-/// Sidecars belong to their photo and are never listed: Camera Raw's settings (.xmp) and AI data (.acr).
+/// Sidecars belong to their photo and are never listed: Camera Raw's settings (.xmp), AI data (.acr), and the
+/// settings My Style replaced (.xmp.bak).
 const SIDECAR_EXT: &[&str] = &["xmp", "acr"];
 
 /// The extension in lower case, "" when there is none.
@@ -211,7 +212,7 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
         let lower = name.to_lowercase();
         let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
         // Dot-files are tools' data (stacks, temp files).
-        if SIDECAR_EXT.contains(&ext) || name.starts_with('.') {
+        if SIDECAR_EXT.contains(&ext) || lower.ends_with(".xmp.bak") || name.starts_with('.') {
             continue;
         }
         let path = entry.path();
@@ -316,15 +317,15 @@ mod tests {
         assert_eq!(signature(&dir), 0, "a folder that's gone");
     }
 
-    /// Folders know whether they have subfolders; the listing shows every file except sidecars (.xmp, .acr) and
-    /// dot-files.
+    /// Folders know whether they have subfolders; the listing shows every file except sidecars (.xmp, .acr,
+    /// .xmp.bak) and dot-files.
     #[test]
     fn folders_and_all_files() {
         let dir = std::env::temp_dir().join(format!("index-fs-{}", std::process::id()));
         fs::create_dir_all(dir.join(r"a\inner")).unwrap();
         fs::create_dir_all(dir.join("b")).unwrap();
         fs::create_dir_all(dir.join(".tool")).unwrap();
-        for f in ["report.pdf", "photo.jpg", "photo.xmp", "photo.acr", ".stacks.json"] {
+        for f in ["report.pdf", "photo.jpg", "photo.xmp", "photo.acr", "photo.dng.xmp.bak", ".stacks.json"] {
             fs::write(dir.join(f), b"x").unwrap();
         }
         let folders = subfolders(&dir).unwrap();

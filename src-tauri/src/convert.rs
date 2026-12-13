@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::tiff;
 
 /// Subfolder the converted raw files and their sidecars move to.
-const ORIGINALS: &str = "Originals";
+pub(crate) const ORIGINALS: &str = "Originals";
 /// Files per DNG Converter run: progress moves after each run. With -mp a run converts its files in parallel.
 /// Measured on 8 local NEFs (8-core PC): 6 per run without -mp 12.5 s, 8 per run with -mp 7.4 s, two -mp runs of 4
 /// at once 6.6 s. ponytail: run two batches at once (threads + shared progress) if the last ~10% matters.

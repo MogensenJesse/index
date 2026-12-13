@@ -25,6 +25,15 @@ tauri-plugin-dialog = "2"
 # Export: libvips load, resize, colour and encode (mozjpeg, WebP, AVIF), shared with Image Optimizer
 vips-pipeline = { path = "../../image-optimizer/crates/vips-pipeline" }
 tauri-plugin-window-state = "2.5.1"
+# My Style: the CLIP image model's matrix products (clip.rs), and its GELU's erf
+gemm = { version = "0.19", default-features = false, features = ["std", "rayon"] }
+libm = "0.2.16"
+
+# My Style's matrix products, optimised even in dev builds: learning runs ~4x faster (0.8 s a photo, not 2.9).
+[profile.dev.package.gemm-common]
+opt-level = 3
+[profile.dev.package.gemm-f32]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

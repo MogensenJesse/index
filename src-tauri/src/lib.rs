@@ -1,3 +1,4 @@
+mod clip;
 mod convert;
 mod dates;
 mod download;
@@ -225,19 +226,28 @@ async fn open_files(paths: Vec<String>) -> Result<(), String> {
     win::open(&paths)
 }
 
-/// How many photos Apply My Style has learned from; None when the tool isn't installed.
-#[tauri::command]
-async fn style_info() -> Option<u32> {
-    style::learned()
+/// Where My Style keeps its memory (with the app's settings) and the image model it downloads.
+fn style_dirs(app: &tauri::AppHandle, state: &AppState) -> style::Dirs {
+    let models = app.path().app_local_data_dir().unwrap_or_else(|_| state.config.clone()).join("models");
+    style::Dirs { memory: state.config.join("style.json"), models }
 }
 
-/// Runs Apply My Style (`learn`, `apply` or `clean`) on raw files or folders and returns its report.
+/// How many photos My Style has learned from, and whether its image model is on this PC.
 #[tauri::command]
-async fn run_style(cmd: String, paths: Vec<String>) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || style::run(&cmd, &paths)).await.map_err(|e| e.to_string())?
+async fn style_info(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<style::Info, String> {
+    style::info(&style_dirs(&app, &state))
 }
 
-/// The raw files among `paths` that Apply My Style marked for an AI mask update.
+/// Runs My Style (`learn`, `apply`, `clean` or `reset`) on photos or folders and returns its report, with
+/// `style-progress` events while it works.
+#[tauri::command]
+async fn run_style(cmd: String, paths: Vec<String>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    let dirs = style_dirs(&app, &state);
+    let run = move || style::run(&cmd, &paths, &dirs, &|line| drop(app.emit("style-progress", line)));
+    tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
+}
+
+/// The photos among `paths` that My Style marked for an AI mask update.
 #[tauri::command]
 async fn ai_mask_photos(paths: Vec<String>) -> Vec<String> {
     style::ai_masks(&paths)

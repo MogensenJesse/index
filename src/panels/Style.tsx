@@ -1,15 +1,15 @@
-// The My Style panel: how many photos Apply My Style learned from, Apply, learning and the Camera Raw helpers, then the
-// tool's report.
+// The My Style panel: how many photos My Style learned from, Apply, learning and the Camera Raw helpers, then the
+// report of the last run.
 import { useEffect, useState } from "react";
 import { plural } from "../format";
 import { useApp, useArranged, useChosen } from "../store";
-import { TIP, loadLearned, style, useStyle } from "../style";
+import { TIP, loadLearned, style, styleable, useStyle } from "../style";
 
 export default function Style() {
-  const { learned, busy, report } = useStyle();
+  const { learned, model, busy, report } = useStyle();
   const folder = useApp((s) => s.folder);
   const { ordered } = useArranged();
-  const raws = useChosen().filter((f) => f.raw).map((f) => f.path);
+  const raws = useChosen().filter(styleable).map((f) => f.path);
   const [reset, setReset] = useState(false); // reset asks for a second click
   useEffect(loadLearned, []);
   useEffect(() => {
@@ -19,10 +19,8 @@ export default function Style() {
   }, [reset]);
 
   if (learned === undefined) return <div className="panel" />;
-  if (learned === null)
-    return <div className="panel empty-state">Apply My Style wasn't found in Documents\Tools\ApplyMyStyle.</div>;
   // Nothing selected: AI-mask updates look through the whole folder.
-  const maskTargets = raws.length ? raws : ordered.filter((f) => f.raw).map((f) => f.path);
+  const maskTargets = raws.length ? raws : ordered.filter(styleable).map((f) => f.path);
   return (
     <div className="panel style-panel" data-scrollbar>
       <div className="style-stat">
@@ -34,6 +32,7 @@ export default function Style() {
         ) : (
           <p className="dim">Nothing learned yet: open a folder of edited photos and click This folder.</p>
         )}
+        {!model && <p className="dim">Learn and Apply first download the image model (605 MB).</p>}
       </div>
       <button className="btn primary" disabled={busy || !raws.length || !learned} title={learned ? TIP.apply : TIP.unlearned} onClick={() => style.apply(raws)}>
         Apply to {raws.length ? plural(raws.length, "photo") : "selected photos"}
@@ -62,7 +61,7 @@ export default function Style() {
         </div>
       </section>
 
-      <pre className="log" aria-live="polite" data-scrollbar>{report || "Select raw photos, then click a button."}</pre>
+      <pre className="log" aria-live="polite" data-scrollbar>{report || "Select DNGs or raw photos, then click a button."}</pre>
     </div>
   );
 }

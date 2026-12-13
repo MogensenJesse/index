@@ -124,7 +124,7 @@ fn with_jpeg_xmp(b: &[u8], packet: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// A top-level property: `crs:Exposure2012="+0.50"` (value kept escaped) or a whole `<crs:ToneCurvePV2012>` element.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Prop {
     Attr(String, String),
     Elem(String, String),
@@ -381,6 +381,230 @@ pub fn paste(xmp: &str, settings: &[Prop], groups: &[String]) -> Result<String, 
     Ok(edited)
 }
 
+// --- My Style ---------------------------------------------------------------------------------------------------
+
+const NS_DC: (&str, &str) = ("dc", "http://purl.org/dc/elements/1.1/");
+/// Settings that belong to one photo's content (crop, straightening): never part of a style.
+const PER_PHOTO_ATTRS: &[&str] = &["crs:Crop", "crs:Perspective", "crs:Upright", "crs:RawFileName"];
+/// Healing, red eye, brushed corrections and filters such as Denoise and Generative Remove.
+const PER_PHOTO_ELEMS: &[&str] = &["crs:RetouchAreas", "crs:RetouchInfo", "crs:RedEyeInfo", "crs:PaintBasedCorrections", "crs:FilterList"];
+/// What an AI mask keeps of the photo it was made on; without it Camera Raw recomputes the mask (after Update).
+const AI_MASK_PIXELS: &[&str] = &[
+    "crs:InputDigest", "crs:InputDigestVersion", "crs:LocalInputDigest", "crs:LocalInputDigestVersion", "crs:MaskDigest",
+    "crs:WholeImageArea", "crs:Origin", "crs:FullMaskSize",
+];
+
+/// Whether Camera Raw settings were saved for the photo, by you or by My Style.
+pub fn is_edited(xmp: &str) -> bool {
+    value(xmp, "crs:HasSettings") == Some("True")
+}
+
+/// Whether these settings ran Denoise (a filter named so).
+pub fn denoised(settings: &[Prop]) -> bool {
+    settings.iter().any(|p| match p {
+        Prop::Elem(n, xml) if n == "crs:FilterList" => xml.split("crs:Title=\"").skip(1).any(|t| t.split('"').next().unwrap_or("").contains("Denoise")),
+        _ => false,
+    })
+}
+
+/// Whether these settings hold an AI mask (Subject, Sky, Landscape, Objects...).
+pub fn has_ai_mask(settings: &[Prop]) -> bool {
+    settings.iter().any(|p| matches!(p, Prop::Elem(_, xml) if xml.contains("crs:What=\"Mask/Image\"")))
+}
+
+/// The settings without what belongs to the one photo: crop, straightening, healing, filters, and masks drawn on
+/// it. Masks that fit any photo stay: gradients, a luminance range, and Subject/Sky/Landscape (to be recomputed).
+pub fn style_only(settings: &[Prop]) -> Result<Vec<Prop>, String> {
+    let mut out = Vec::new();
+    for p in settings {
+        let name = p.name();
+        if PER_PHOTO_ATTRS.iter().any(|s| name.starts_with(s)) || PER_PHOTO_ELEMS.contains(&name) || name == "crs:HasCrop" {
+            continue;
+        }
+        match p {
+            Prop::Elem(n, xml) if n == "crs:MaskGroupBasedCorrections" => {
+                let mut group = Tree::parse(xml)?;
+                if keep_transferable_corrections(&mut group) {
+                    out.push(Prop::Elem(n.clone(), group.to_xml()));
+                }
+            }
+            _ => out.push(p.clone()),
+        }
+    }
+    out.push(Prop::Attr("crs:HasCrop".into(), "False".into()));
+    Ok(out)
+}
+
+/// Writes `settings` into an unedited photo's XMP in place of any Camera Raw values it has, keeping its rating, label
+/// and keywords, and adds `keywords`. Refuses a photo with saved settings: My Style never overwrites an edit.
+pub fn apply_style(xmp: &str, settings: &[Prop], keywords: &[&str]) -> Result<String, String> {
+    if is_edited(xmp) {
+        return Err("already edited".into());
+    }
+    let mut add: Vec<Prop> = settings.iter().filter(|p| p.name().starts_with("crs:") && !OWN.contains(&p.name())).cloned().collect();
+    add.push(Prop::Attr("crs:AlreadyApplied".into(), "False".into()));
+    add.push(Prop::Attr("crs:HasSettings".into(), "True".into()));
+    add.push(Prop::Attr("xmp:MetadataDate".into(), dates::now_iso()));
+    let styled = edit(xmp, |n| n.starts_with("crs:") || n == "xmp:MetadataDate", &add, &[NS_CRS, NS_XMP])?;
+    keywords_changed(&styled, keywords, &[])
+}
+
+/// The XMP with `add` among its keywords and `remove` gone from them (unchanged when nothing changes).
+pub fn keywords_changed(xmp: &str, add: &[&str], remove: &[&str]) -> Result<String, String> {
+    let old: Vec<String> = match props(xmp, |n| n == "dc:subject")?.first() {
+        Some(Prop::Elem(_, xml)) => Tree::parse(xml)?.texts("rdf:li"),
+        _ => Vec::new(),
+    };
+    let mut words: Vec<String> = old.iter().filter(|w| !remove.contains(&w.as_str())).cloned().collect();
+    words.extend(add.iter().filter(|a| !old.iter().any(|w| w == *a)).map(|a| a.to_string()));
+    if words == old {
+        return Ok(xmp.to_string());
+    }
+    let lis: String = words.iter().map(|w| format!("\n     <rdf:li>{w}</rdf:li>")).collect();
+    let subject = (!words.is_empty()).then(|| Prop::Elem("dc:subject".into(), format!("<dc:subject>\n    <rdf:Bag>{lis}\n    </rdf:Bag>\n   </dc:subject>")));
+    edit(xmp, |n| n == "dc:subject", subject.as_slice(), &[NS_DC])
+}
+
+/// Drops each mask correction with a part that belongs to one photo (a brush, an object, a color range...); false if
+/// none is left. Its parts add, subtract and intersect, so a correction keeps all of them or goes.
+fn keep_transferable_corrections(group: &mut Tree) -> bool {
+    let Some(seq) = group.child_mut("rdf:Seq") else { return false };
+    seq.kids.retain_mut(|k| match k {
+        Kid::Tree(li) => {
+            let parts = li.node_mut().child_mut("crs:CorrectionMasks").and_then(|m| m.child_mut("rdf:Seq"));
+            parts.is_some_and(|parts| parts.trees_mut().all(|p| transferable(p.node_mut())))
+        }
+        Kid::Text(_) => true,
+    });
+    seq.trees_mut().next().is_some()
+}
+
+fn transferable(mask: &mut Tree) -> bool {
+    let (what, sub) = (mask.attr("crs:What").map(str::to_string), mask.attr("crs:MaskSubType").map(str::to_string));
+    match what.as_deref() {
+        Some("Mask/Gradient" | "Mask/CircularGradient") => true, // relative to the frame: fits any photo
+        // A luminance range selects by brightness, not by place; a color range samples one photo.
+        Some("Mask/RangeMask") => mask.child_mut("crs:CorrectionRangeMask").is_some_and(|r| r.node_mut().attr("crs:Type") == Some("2")),
+        Some("Mask/Image") => {
+            // Subject (1), Sky (2), or a Landscape category (0 with a category id); 0 without one is Select Objects.
+            let landscape = sub.as_deref() == Some("0") && mask.attr("crs:MaskSubCategoryID").is_some() && mask.trees_mut().next().is_none();
+            if !(matches!(sub.as_deref(), Some("1" | "2")) || landscape) {
+                return false;
+            }
+            mask.attrs.retain(|(k, _)| !AI_MASK_PIXELS.contains(&k.as_str()));
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A small XML tree for editing one property element; attribute values and text stay escaped as read.
+#[derive(Debug)]
+struct Tree {
+    name: String,
+    attrs: Vec<(String, String)>,
+    kids: Vec<Kid>,
+}
+
+#[derive(Debug)]
+enum Kid {
+    Tree(Tree),
+    Text(String),
+}
+
+impl Tree {
+    fn parse(xml: &str) -> Result<Tree, String> {
+        let mut reader = Reader::from_reader(xml.as_bytes());
+        let mut stack: Vec<Tree> = Vec::new();
+        let new = |e: &BytesStart| -> Result<Tree, String> {
+            Ok(Tree { name: e.name().as_ref().to_string(), attrs: attrs(e)?, kids: Vec::new() })
+        };
+        loop {
+            let done = match reader.read_event().map_err(|e| format!("unreadable XMP: {e}"))? {
+                Event::Start(e) => {
+                    stack.push(new(&e)?);
+                    None
+                }
+                Event::Empty(e) => Some(new(&e)?),
+                Event::End(_) => stack.pop(),
+                // Text stays escaped: an entity such as &amp; comes as its own event.
+                Event::Text(t) => {
+                    if let Some(top) = stack.last_mut() {
+                        top.kids.push(Kid::Text((*t).to_owned()));
+                    }
+                    None
+                }
+                Event::GeneralRef(r) => {
+                    if let Some(top) = stack.last_mut() {
+                        top.kids.push(Kid::Text(format!("&{};", &*r)));
+                    }
+                    None
+                }
+                Event::Eof => return Err("unreadable XMP: unclosed element".into()),
+                _ => None,
+            };
+            if let Some(tree) = done {
+                match stack.last_mut() {
+                    Some(parent) => parent.kids.push(Kid::Tree(tree)),
+                    None => return Ok(tree),
+                }
+            }
+        }
+    }
+
+    fn to_xml(&self) -> String {
+        let mut out = format!("<{}", self.name);
+        for (k, v) in &self.attrs {
+            out += &format!(" {k}=\"{v}\"");
+        }
+        if self.kids.is_empty() {
+            return out + "/>";
+        }
+        out.push('>');
+        for kid in &self.kids {
+            match kid {
+                Kid::Tree(t) => out += &t.to_xml(),
+                Kid::Text(s) => out += s,
+            }
+        }
+        out + &format!("</{}>", self.name)
+    }
+
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+
+    fn trees_mut(&mut self) -> impl Iterator<Item = &mut Tree> {
+        self.kids.iter_mut().filter_map(|k| match k {
+            Kid::Tree(t) => Some(t),
+            Kid::Text(_) => None,
+        })
+    }
+
+    fn child_mut(&mut self, name: &str) -> Option<&mut Tree> {
+        self.trees_mut().find(|t| t.name == name)
+    }
+
+    /// An `rdf:li` holds its fields itself or in one nested `rdf:Description`.
+    fn node_mut(&mut self) -> &mut Tree {
+        if self.child_mut("rdf:Description").is_some() { self.child_mut("rdf:Description").unwrap() } else { self }
+    }
+
+    /// The text of every element called `name`, in order.
+    fn texts(&self, name: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for kid in &self.kids {
+            if let Kid::Tree(t) = kid {
+                if t.name == name {
+                    out.push(t.kids.iter().map(|k| if let Kid::Text(s) = k { s.as_str() } else { "" }).collect());
+                }
+                out.extend(t.texts(name));
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,6 +681,80 @@ mod tests {
         let two = with_jpeg_xmp(&one, b"<longer/>").unwrap();
         assert_eq!(&two[jpeg::app1(&two, JPEG_XMP).unwrap()], b"<longer/>");
         assert_eq!(two.len(), one.len() + 5, "replaced, not added");
+    }
+
+    /// One mask correction as Camera Raw writes it (trimmed), with these mask parts.
+    fn correction(parts: &str) -> String {
+        format!(r#"
+     <rdf:li>
+      <rdf:Description crs:What="Correction" crs:CorrectionName="Mask" crs:LocalExposure2012="-0.625">
+      <crs:CorrectionMasks>
+       <rdf:Seq>{parts}
+       </rdf:Seq>
+      </crs:CorrectionMasks>
+      </rdf:Description>
+     </rdf:li>"#)
+    }
+
+    #[test]
+    fn style_only_keeps_what_fits_any_photo() {
+        let sky = r#"<rdf:li crs:What="Mask/Image" crs:MaskSubType="2" crs:MaskName="Sky &amp; sun" crs:InputDigest="CD91" crs:MaskDigest="FA3F" crs:WholeImageArea="0/1,0/1,1920/1,2876/1" crs:Origin="1516,0" crs:FullMaskSize="2876,1920"/>"#;
+        let radial = r#"<rdf:li crs:What="Mask/CircularGradient" crs:Top="0.1"/>"#;
+        let brush = r#"<rdf:li crs:What="Mask/Paint"><crs:Dabs><rdf:Seq><rdf:li>d 0.5 0.5</rdf:li></rdf:Seq></crs:Dabs></rdf:li>"#;
+        let range = |t: &str| format!(r#"<rdf:li crs:What="Mask/RangeMask"><crs:CorrectionRangeMask crs:Type="{t}"/></rdf:li>"#);
+        let objects = r#"<rdf:li crs:What="Mask/Image" crs:MaskSubType="0"><crs:Polygon>1 2</crs:Polygon></rdf:li>"#;
+        let corrections = [sky.to_string(), radial.to_string(), brush.to_string(), range("1"), range("2"), objects.to_string(), format!("{radial}{brush}")]
+            .map(|p| correction(&p))
+            .concat();
+        let masks = format!("<crs:MaskGroupBasedCorrections>\n    <rdf:Seq>{corrections}\n    </rdf:Seq>\n   </crs:MaskGroupBasedCorrections>");
+        let filters = r#"<crs:FilterList><rdf:Seq><rdf:li><rdf:Description crs:Title="$$$/CRaw/Filter/Title/Denoise=Denoise"/></rdf:li></rdf:Seq></crs:FilterList>"#;
+        let settings = vec![
+            Prop::Attr("crs:Exposure2012".into(), "+0.50".into()),
+            Prop::Attr("crs:CropTop".into(), "0.1".into()),
+            Prop::Attr("crs:HasCrop".into(), "True".into()),
+            Prop::Attr("crs:UprightVersion".into(), "151388160".into()),
+            Prop::Elem("crs:MaskGroupBasedCorrections".into(), masks),
+            Prop::Elem("crs:FilterList".into(), filters.into()),
+        ];
+        assert!(denoised(&settings) && has_ai_mask(&settings));
+
+        let style = style_only(&settings).unwrap();
+        let names: Vec<_> = style.iter().map(Prop::name).collect();
+        assert_eq!(names, ["crs:Exposure2012", "crs:MaskGroupBasedCorrections", "crs:HasCrop"]);
+        assert_eq!(style[2], Prop::Attr("crs:HasCrop".into(), "False".into()));
+        let Prop::Elem(_, kept) = &style[1] else { panic!() };
+        assert_eq!(Tree::parse(kept).unwrap().to_xml(), *kept, "written back as it was read");
+        let whats: Vec<&str> = kept.split("crs:What=\"Mask/").skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        assert_eq!(whats, ["Image", "CircularGradient", "RangeMask"], "sky, radial and the luminance range stay: {kept}");
+        assert!(!kept.contains("InputDigest") && !kept.contains("FullMaskSize"), "the sky is recomputed for the new photo");
+        assert!(kept.contains("Sky &amp; sun") && kept.contains("crs:LocalExposure2012=\"-0.625\""), "the rest is kept as written");
+
+        let only_brushes = vec![Prop::Elem("crs:MaskGroupBasedCorrections".into(), format!("<crs:MaskGroupBasedCorrections><rdf:Seq>{}</rdf:Seq></crs:MaskGroupBasedCorrections>", correction(brush)))];
+        assert_eq!(style_only(&only_brushes).unwrap().len(), 1, "no correction left: the group goes, HasCrop stays");
+    }
+
+    #[test]
+    fn keywords_are_added_and_removed() {
+        let added = keywords_changed(SIDECAR, &["needs-denoise", "kept"], &[]).unwrap();
+        let Prop::Elem(_, subject) = &props(&added, |n| n == "dc:subject").unwrap()[0] else { panic!() };
+        assert_eq!(Tree::parse(subject).unwrap().texts("rdf:li"), ["kept", "needs-denoise"]);
+        assert!(added.contains("xmlns:dc="), "{added}");
+        assert_eq!(keywords_changed(&added, &[], &["nope"]).unwrap(), added, "nothing to change");
+        let gone = keywords_changed(&added, &[], &["kept", "needs-denoise"]).unwrap();
+        assert!(props(&gone, |n| n == "dc:subject").unwrap().is_empty(), "{gone}");
+        assert!(rating_label(&gone) == (2, Some("Review".into())));
+    }
+
+    #[test]
+    fn apply_style_replaces_settings_of_unedited_photos_only() {
+        let style = vec![Prop::Attr("crs:Exposure2012".into(), "+1.35".into()), Prop::Attr("crs:HasCrop".into(), "False".into())];
+        let out = apply_style(SIDECAR, &style, &["update-ai-mask"]).unwrap();
+        let settings = develop(&out).unwrap();
+        assert_eq!(settings, style, "every old Camera Raw value is replaced: {out}");
+        assert!(is_edited(&out) && out.contains("crs:AlreadyApplied=\"False\"") && !out.contains("RawFileName"));
+        assert_eq!(rating_label(&out), (2, Some("Review".into())));
+        assert!(out.contains("<rdf:li>kept</rdf:li>") && out.contains("<rdf:li>update-ai-mask</rdf:li>"));
+        assert_eq!(apply_style(&out, &style, &[]), Err("already edited".to_string()));
     }
 
     /// Rating, label and a pasted setting round-trip through copies of real files; skipped where they're absent.

@@ -72,11 +72,13 @@ export const api = {
   download: (paths: string[]) => invoke<void>("download", { paths }),
   /** Photos open in Camera Raw via Photoshop, other files in their default app. */
   openFiles: (paths: string[]) => invoke<void>("open_files", { paths }),
-  /** Photos Apply My Style has learned from; null when the tool isn't installed. */
-  styleInfo: () => invoke<number | null>("style_info"),
-  /** Runs Apply My Style on raw files or folders (reset: forgets everything learned); resolves to what it printed. */
+  /** Photos My Style has learned from, and whether its image model is on this PC. */
+  styleInfo: () => invoke<{ learned: number; model: boolean }>("style_info"),
+  /** Runs My Style on photos or folders (reset: forgets everything learned); resolves to its report. */
   runStyle: (cmd: "learn" | "apply" | "clean" | "reset", paths: string[]) => invoke<string>("run_style", { cmd, paths }),
-  /** The raw files Apply My Style marked for an AI mask update. */
+  /** What a running My Style is doing: downloading the model, how many photos are done. */
+  onStyleProgress: (handler: (line: string) => void) => listen<string>("style-progress", (e) => handler(e.payload)),
+  /** The photos My Style marked for an AI mask update. */
   aiMaskPhotos: (paths: string[]) => invoke<string[]>("ai_mask_photos", { paths }),
   /** Selects the file or folder in Explorer; inside: opens the folder itself. */
   reveal: (path: string, inside = false) => invoke<void>("reveal", { path, inside }),

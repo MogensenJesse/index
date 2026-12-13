@@ -8,7 +8,7 @@ import { api, type FileEntry } from "../api";
 import { LABELS, LABEL_COLORS } from "../arrange";
 import { plural } from "../format";
 import { chosenNow, useApp } from "../store";
-import { TIP, loadLearned, style, useStyle } from "../style";
+import { TIP, loadLearned, style, styleable, useStyle } from "../style";
 
 export function ContextMenu() {
   const at = useApp((s) => s.menu);
@@ -127,13 +127,13 @@ export function ContextMenu() {
   );
 }
 
-/** Apply My Style on the chosen raw files or folders: shown when the tool is installed (see style.ts). */
+/** My Style on the chosen DNGs, raw files or folders (see style.ts). */
 function StyleSection({ photos, folders, close }: { photos: FileEntry[]; folders: string[]; close: () => void }) {
   const learned = useStyle((s) => s.learned);
   const busy = useStyle((s) => s.busy);
   useEffect(loadLearned, []);
-  if (learned == null) return null;
-  const raws = photos.filter((f) => f.raw).map((f) => f.path);
+  if (learned === undefined) return null;
+  const raws = photos.filter(styleable).map((f) => f.path);
   if (!raws.length && !folders.length) return null;
   const item = (label: string, run: () => void, disabled = false, title?: string) => (
     <button className="menu-item" role="menuitem" disabled={busy || disabled} title={title} onClick={() => (close(), run())}>

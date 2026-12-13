@@ -42,7 +42,10 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
 - `convert.rs`: raw to DNG with Adobe DNG Converter; the original, its `.xmp` and `.acr` move to `Originals\`.
   `rename.rs`: batch rename by name stem, two-phase. `stacks.rs`: stacks per folder in a hidden `.index-stacks.json`,
   so QSync carries them along. `download.rs`: online-only photos download three at a time in grid order.
-  `style.rs`: runs Apply My Style (`Documents\Tools\ApplyMyStyle\style.py`). `win.rs`: opening files (photos in
+  `style.rs`: My Style, which learns your edits and applies the nearest one to unedited DNGs and raw files; its
+  memory is `style.json` in the settings folder. `clip.rs`: the image model it matches photos with (open_clip
+  ViT-B/32, LAION-2B), run on the CPU; its weights come from the Hugging Face cache or download once (605 MB) into
+  `%LOCALAPPDATA%\com.jessemogensen.index\models`. `win.rs`: opening files (photos in
   Camera Raw via Photoshop) and Explorer.
 - `export.rs`: the Export panel's job. JPEG (mozjpeg), PNG, WebP or AVIF at a size, in sRGB, Display P3 or the
   photo's own color profile, through libvips (`vips-pipeline`, shared with Image Optimizer), up to 8 photos at once.

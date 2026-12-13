@@ -125,11 +125,16 @@ fn export(f: &Path, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<(), 
     Ok(())
 }
 
+/// libvips starts with the first export or My Style run and stays up.
+pub(crate) fn start_vips() {
+    static VIPS: OnceLock<VipsRuntime> = OnceLock::new();
+    VIPS.get_or_init(VipsRuntime::init);
+}
+
 /// Exports the photos into `dest` (made if missing), several at once, reporting after each photo. `exe` is DNG
 /// Converter, for raw files.
 pub fn run(exe: Option<&Path>, files: &[PathBuf], rows: &[Row], dest: &Path, report: impl Fn(&Progress) + Sync) {
-    static VIPS: OnceLock<VipsRuntime> = OnceLock::new();
-    VIPS.get_or_init(VipsRuntime::init); // libvips starts with the first export and stays up
+    start_vips();
     let p = Mutex::new(Progress { total: files.len(), dest: dest.to_string_lossy().into_owned(), ..Progress::default() });
     report(&p.lock().unwrap());
     let temp = std::env::temp_dir().join(format!("index-export-{}", std::process::id()));
