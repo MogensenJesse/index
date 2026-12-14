@@ -29,6 +29,7 @@
         "default-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost",
         "img-src": "'self' http://preview.localhost",
+        "media-src": "'self' http://preview.localhost",
         "style-src": "'self' 'unsafe-inline'"
       },
       "devCsp": null,

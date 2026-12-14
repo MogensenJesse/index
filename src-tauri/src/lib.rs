@@ -16,6 +16,7 @@ mod rename;
 mod stacks;
 mod style;
 mod tiff;
+mod video;
 mod win;
 mod xmp;
 
@@ -436,6 +437,20 @@ fn image(state: &AppState, path: &str) -> Response<Vec<u8>> {
     .unwrap()
 }
 
+/// A range of a video for the player (see preview::video_range).
+fn video(path: &str, range: Option<&str>) -> Response<Vec<u8>> {
+    match preview::video_range(path, range) {
+        Some((bytes, start, total)) => Response::builder()
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header("Content-Type", "video/mp4") // a .mov too: the player reads both the same way
+            .header("Accept-Ranges", "bytes")
+            .header("Content-Range", format!("bytes {start}-{}/{total}", start + bytes.len() as u64 - 1))
+            .body(bytes),
+        None => Response::builder().status(StatusCode::RANGE_NOT_SATISFIABLE).body(Vec::new()),
+    }
+    .unwrap()
+}
+
 /// Once a second (every few for a slow network folder), tells the page when the folder on screen changes: a photo
 /// edited elsewhere (Camera Raw re-renders a DNG's previews), added or removed. Reported once the folder has been still
 /// from one check to the next, so a file still being written isn't read half-way.
@@ -474,6 +489,13 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("preview", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
+            // A video plays straight from the file, a range at a time, apart from the picture queues: playing never
+            // waits behind thumbnails.
+            if path.starts_with("/video/") {
+                let range = request.headers().get("range").and_then(|r| r.to_str().ok()).map(str::to_string);
+                std::thread::spawn(move || responder.respond(video(&path, range.as_deref())));
+                return;
+            }
             let file = path.trim_start_matches('/').split_once('/').map(|(_, f)| percent_encoding::percent_decode_str(f).decode_utf8_lossy().into_owned());
             let queue = &PREVIEWS[file.is_some_and(|f| fs::on_network(Path::new(&f))) as usize];
             queue.add(move || responder.respond(image(&app.state::<AppState>(), &path)));

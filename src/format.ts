@@ -10,6 +10,14 @@ export function formatBytes(n: number) {
   return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 
+/** A video's length as players show it, whole seconds cut off: "0:07", "12:30", "1:02:03". */
+export function clock(seconds: number) {
+  const s = Math.floor(seconds);
+  const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
+  const two = (n: number) => String(n).padStart(2, "0");
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}
+
 /** "C:\Photos\a.NEF" → "a.NEF". */
 export const basename = (path: string) => path.slice(path.lastIndexOf("\\") + 1);
 

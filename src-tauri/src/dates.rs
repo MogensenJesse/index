@@ -24,6 +24,18 @@ pub fn parse_iso(s: &str) -> Option<u64> {
     u64::try_from(days * 86400 + h * 3600 + mi * 60 + se - zone).ok()
 }
 
+/// Unix seconds (UTC) as this PC's local time, "YYYY-MM-DD HH:MM:SS", with that date's daylight saving time.
+pub fn local(unix: u64) -> Option<String> {
+    use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    let t = (unix + 11_644_473_600) * 10_000_000; // 100 ns steps since 1601
+    let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
+    let (mut utc, mut here): (SYSTEMTIME, SYSTEMTIME) = unsafe { std::mem::zeroed() };
+    let ok = unsafe { FileTimeToSystemTime(&ft, &mut utc) != 0 && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut here) != 0 };
+    let SYSTEMTIME { wYear: y, wMonth: mo, wDay: d, wHour: h, wMinute: mi, wSecond: s, .. } = here;
+    ok.then(|| format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}"))
+}
+
 /// Unix seconds as `2026-12-10T13:05:09Z` (H. Hinnant's civil_from_days).
 pub fn iso(secs: i64) -> String {
     let (days, rest) = (secs.div_euclid(86400), secs.rem_euclid(86400));

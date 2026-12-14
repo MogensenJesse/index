@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { basename, cleanPath, crumbs, formatBytes, plural, stemOf, typeOf, withoutExt } from "./format";
+import { basename, cleanPath, clock, crumbs, formatBytes, plural, stemOf, typeOf, withoutExt } from "./format";
 
 describe("format", () => {
   test("plural says 1 photo, not 1 photos", () => {
@@ -43,5 +43,9 @@ describe("format", () => {
     expect(cleanPath('"C:/Photos/2026/"')).toBe("C:\\Photos\\2026");
     expect(cleanPath("d:")).toBe("d:\\");
     expect(cleanPath("C:\\")).toBe("C:\\");
+  });
+
+  test("a video's length shows as a clock", () => {
+    expect([clock(0.85), clock(17.92), clock(750), clock(3723.9)]).toEqual(["0:00", "0:17", "12:30", "1:02:03"]);
   });
 });

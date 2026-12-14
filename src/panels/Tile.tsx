@@ -5,6 +5,7 @@ import { renameTo } from "../actions";
 import { matches } from "../arrange";
 import type { FileEntry, Folder } from "../api";
 import { LabelDot, Photo, Stars } from "../components/Photo";
+import { clock } from "../format";
 import { GLYPH } from "../icons";
 import { PLACE, placeKind } from "../places";
 import { useApp } from "../store";
@@ -112,6 +113,7 @@ export const Tile = memo(function Tile({ file, index, selected, lead, big, stack
         ) : (
           stackOpen && <span className="pill solid stack chip" title={`Photo ${stackPos} of a stack of ${stackSize}`}>{stackPos}/{stackSize}</span>
         )}
+        {file.duration !== undefined && <span className="pill solid length" title="Video">{clock(file.duration)}</span>}
         {outdated && (
           <span className="pill solid warn outdated" title="Pasted settings don't show yet: open it in Camera Raw, change anything and click Done to update the preview">
             {"↻"}

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::dates::unix;
-use crate::{jpeg, tiff, xmp};
+use crate::{jpeg, tiff, video, xmp};
 
 const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4; // FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
 /// Cloud placeholders (QSync, OneDrive, ...): the content lives elsewhere, and reading even one byte makes the sync
@@ -55,6 +55,10 @@ pub fn ext(path: &Path) -> String {
 
 pub fn is_raw(path: &Path) -> bool {
     RAW_EXT.contains(&ext(path).as_str())
+}
+
+pub fn is_video(path: &Path) -> bool {
+    VIDEO_EXT.contains(&ext(path).as_str())
 }
 
 /// A file the double-click opens in Camera Raw via Photoshop, rather than in its default app.
@@ -202,13 +206,18 @@ pub struct Meta {
     pub rotation: i64,
     pub width: Option<i64>,
     pub height: Option<i64>,
+    /// A video's length in seconds and frames per second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<f64>,
     #[serde(flatten)]
     pub exif: tiff::Exif,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { rating: 0, label: None, rotation: 1, width: None, height: None, exif: tiff::Exif::default() }
+        Meta { rating: 0, label: None, rotation: 1, width: None, height: None, duration: None, fps: None, exif: tiff::Exif::default() }
     }
 }
 
@@ -372,7 +381,9 @@ fn entries(path: &Path, cache: &MetaCache) -> std::io::Result<(Vec<FileEntry>, V
         // A sidecar on this PC counts even when its raw file is online-only.
         let sidecar = sidecars.get(stem).filter(|&&(.., off)| raw && !off).map(|&(t, len, _)| (t, len));
         let stamp = (meta.last_write_time(), meta.len(), sidecar, online);
-        let known = cache.files.lock().unwrap().get(&path).filter(|c| c.0 == stamp).map(|c| (c.1.clone(), c.2));
+        // A video read before videos had pictures is read again, once.
+        let stale = |c: &Read| VIDEO_EXT.contains(&ext) && !online && c.2.is_none();
+        let known = cache.files.lock().unwrap().get(&path).filter(|c| c.0 == stamp && !stale(c)).map(|c| (c.1.clone(), c.2));
         let pending = known.is_none();
         if pending && !reading.contains(&path) {
             let (ext, sidecar) = (ext.to_string(), sidecar.is_some());
@@ -474,6 +485,12 @@ fn read(path: &Path, ext: &str, raw: bool, online: bool, modified: u64, sidecar:
         preview = Some(Render { date: modified, full: m.width.max(m.height).is_some_and(|e| e > 2048) });
     } else if !online && matches!(ext, "png" | "gif" | "webp" | "avif") {
         preview = Some(Render { date: modified, full: true });
+    } else if !online && VIDEO_EXT.contains(&ext) {
+        if let Some(v) = video::info(path) {
+            (m.duration, m.fps, m.width, m.height) = (Some(v.duration), v.fps, v.width, v.height);
+            (m.exif.camera, m.exif.created) = (v.camera, v.created);
+        }
+        preview = Some(Render { date: modified, full: false });
     }
     if !online && matches!(ext, "tif" | "tiff") {
         if let Some(x) = xmp::read(path).ok().flatten() {

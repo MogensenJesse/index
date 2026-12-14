@@ -281,6 +281,7 @@ img { image-orientation: none; }
 .fit { container-type: size; display: grid; place-items: center; overflow: hidden; }
 .fit img { grid-area: 1 / 1; max-width: 100cqw; max-height: 100cqh; border-radius: 4px; }
 .fit img.arriving { opacity: 0; }
+.fit video { max-width: 100cqw; max-height: 100cqh; border-radius: 4px; background: #000; }
 .fit img.o6, .fit img.o8 { max-width: 100cqh; max-height: 100cqw; }
 /* A photo not read yet (a folder new to Index, on a slow share): its place, until it is. */
 .fit .reading { width: min(100cqw, 150cqh); aspect-ratio: 3 / 2; border-radius: 4px; background: var(--press); }
@@ -309,6 +310,7 @@ img { image-orientation: none; }
 .folder-icon { font-size: 52px; color: var(--text-2); }
 .frame > .badge, .frame > .chip { position: absolute; top: 6px; left: 6px; }
 .frame > .outdated { position: absolute; top: 6px; right: 6px; }
+.frame > .length { position: absolute; bottom: 6px; right: 6px; font-variant-numeric: tabular-nums; }
 /* A collapsed stack is a pile of cards that follows the photo's edges, also for rotated photos. */
 .tile.stack .fit img {
   max-width: calc(100cqw - 14px); max-height: calc(100cqh - 14px); translate: -5px 5px;

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { FileEntry } from "../api";
 import { displaySize } from "../arrange";
 import { LabelDot, Stars } from "../components/Photo";
-import { exifDate, formatBytes, plural } from "../format";
+import { clock, exifDate, formatBytes, plural } from "../format";
 import { useChosen } from "../store";
 
 function date(text: string) {
@@ -34,6 +34,8 @@ function rows(f: FileEntry): [string, ReactNode][] {
     ["ISO", f.iso ? String(f.iso) : null],
     ["Focal length", f.focalLength ? `${round(f.focalLength)} mm` : null],
     ["Dimensions", size ? `${size[0]} × ${size[1]}` : null],
+    ["Duration", f.duration !== undefined ? clock(f.duration) : null],
+    ["Frame rate", f.fps ? `${+f.fps.toFixed(2)} fps` : null],
     ["File size", formatBytes(f.bytes)],
     ["Label", f.label ? <><LabelDot label={f.label} />{f.label}</> : null],
     ["Rating", f.rating ? <Stars rating={f.rating} /> : null],

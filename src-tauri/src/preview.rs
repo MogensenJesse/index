@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::Path;
 
-use crate::{fs, jpeg, tiff};
+use crate::{fs, jpeg, tiff, video};
 
 /// Long edge a grid thumbnail is decoded to at least (tiles are up to 320 px, on high-DPI screens).
 const EDGE: u32 = 512;
@@ -26,6 +26,11 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
     let raw = fs::is_raw(&file);
     let jpeg = |b: Vec<u8>| Some((b, "image/jpeg"));
     match (ext.as_str(), size) {
+        // A frame, made by Windows (see video.rs) once per size.
+        ("mp4" | "mov", "thumb" | "medium" | "large") => {
+            let edge = match size { "thumb" => EDGE, "medium" => 1024, _ => LARGE };
+            jpeg(cached(thumbs, &file, &meta, edge, || video::picture(&file, edge))?)
+        }
         ("png", _) => Some((std::fs::read(&file).ok()?, "image/png")),
         ("gif", _) => Some((std::fs::read(&file).ok()?, "image/gif")),
         ("webp", _) => Some((std::fs::read(&file).ok()?, "image/webp")),
@@ -47,6 +52,30 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
         (_, "large") if raw => jpeg(cached(thumbs, &file, &meta, LARGE, || tiff::jpeg(&file, LARGE))?),
         _ => None,
     }
+}
+
+/// Most of a video sent per range request: the player asks for the rest.
+const CHUNK: u64 = 4 << 20;
+
+/// Part of a video for the player: the bytes the Range header asks for ("bytes=START-" or "bytes=START-END"; none is
+/// the start), at most CHUNK of them, with where they start and the file's size. Only videos, never online-only ones.
+pub fn video_range(url_path: &str, range: Option<&str>) -> Option<(Vec<u8>, u64, u64)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let file = url_path.trim_start_matches('/').strip_prefix("video/")?;
+    let file = std::path::PathBuf::from(percent_encoding::percent_decode_str(file).decode_utf8().ok()?.as_ref());
+    let meta = std::fs::metadata(&file).ok()?;
+    if !meta.is_file() || fs::online_only(&meta) || !fs::is_video(&file) {
+        return None;
+    }
+    let total = meta.len();
+    let (start, end) = range.and_then(|r| r.trim().strip_prefix("bytes=")?.split_once('-')).unwrap_or(("0", ""));
+    let start: u64 = start.parse().ok().filter(|&s| s < total)?;
+    let end = end.parse::<u64>().map_or(total, |e| e + 1).min(total).min(start + CHUNK);
+    let mut f = std::fs::File::open(&file).ok()?;
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::with_capacity((end - start) as usize);
+    f.take(end - start).read_to_end(&mut bytes).ok()?;
+    (!bytes.is_empty()).then_some((bytes, start, total))
 }
 
 /// `file`'s preview at least `edge` px long, made from `source` (a JPEG) the first time and kept in `dir`. Keyed by

@@ -36,7 +36,10 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   (QSync/OneDrive placeholder): one read would download it first. Sidecars (`.xmp`, `.acr`) are never listed.
 - `tiff.rs`: the TIFF reader for DNG and raw files: previews (JPEG, JPEG XL tiles, Nikon's camera JPEGs) and EXIF,
   also EXIF inside JPEG files. `jpeg.rs`: JPEG segments, size, scaling and encoding. `dates.rs`: EXIF/XMP dates.
-- `preview.rs`: the `preview` image protocol (`thumb`, `medium`, `large`, `full`). Grid thumbnails and the 2,048 px
+- `video.rs`: `.mp4`/`.mov` length, frame rate, size, camera and capture date from the `moov` box (a Nikon's own tags
+  and a phone's keys give local time; otherwise UTC turned local), and a frame made by Windows, as Explorer makes it.
+- `preview.rs`: the `preview` image protocol (`thumb`, `medium`, `large`, `full`, and `video`, a video in ranges
+  for the player). Grid thumbnails and the 2,048 px
   pictures Preview and the loupe show are made once and kept in the app's cache folder; `full` is only for zooming.
   Requests are served newest first (lib.rs), four at a time for a network share, so after a scroll the tiles in view
   load first.

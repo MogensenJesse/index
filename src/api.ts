@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { ExportSize } from "./exportSize";
 
 /** thumb: grid tiles (512 px); medium: big tiles (about 1,000 px); large: Preview and the loupe (2,048 px); full: zoom. */
-export type Size = "thumb" | "medium" | "large" | "full";
+export type Size = "thumb" | "medium" | "large" | "full" | "video";
 
 export interface Folder {
   name: string;
@@ -46,6 +46,9 @@ export interface FileEntry {
   compensation: number | null;
   iso: number | null;
   focalLength: number | null;
+  /** A video's length in seconds and frames per second. */
+  duration?: number;
+  fps?: number;
 }
 
 export type DriveKind = "fixed" | "removable" | "network" | "cd";
@@ -173,7 +176,10 @@ export interface ExportProgress {
   dest: string;
 }
 
-/** URL of a photo's preview at a size ("thumb": grid tile, "full": for 100 %), if it has one. */
+export const isVideo = (f: FileEntry) => /\.(mp4|mov)$/i.test(f.name);
+
+/** URL of a photo's preview at a size ("thumb": grid tile, "full": for 100 %, "video": the video to play), if it has
+ * one. */
 export function previewUrl(file: FileEntry, size: Size): string | undefined {
   const p = file.preview;
   if (!p || (size === "full" && !p.full)) return undefined;

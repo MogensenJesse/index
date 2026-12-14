@@ -1,0 +1,221 @@
+//! Videos (.mp4, .mov): details from the QuickTime/MP4 box tree (`moov`), and pictures of a frame made by Windows,
+//! as Explorer makes its thumbnails.
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+
+use crate::{dates, jpeg};
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Video {
+    /// Seconds.
+    pub duration: f64,
+    pub fps: Option<f64>,
+    /// As it plays: a phone held upright gives a portrait video.
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub camera: Option<String>,
+    /// Local time, "YYYY-MM-DD HH:MM:SS" like a photo's EXIF date.
+    pub created: Option<String>,
+}
+
+/// The video's details; none without a readable `moov`.
+pub fn info(path: &Path) -> Option<Video> {
+    parse(&moov(path)?)
+}
+
+/// The `moov` box's contents. A camera writes it after the video data, so the boxes before it are skipped by their
+/// headers: a few small reads, even on a NAS.
+fn moov(path: &Path) -> Option<Vec<u8>> {
+    let mut f = jpeg::open_random(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let mut pos = 0;
+    while pos + 8 <= len {
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        let mut h = [0; 16];
+        f.read_exact(&mut h[..8]).ok()?;
+        let (size, head) = match be(&h, 0, 4)? {
+            1 => (f.read_exact(&mut h[8..]).ok().and_then(|_| be(&h, 8, 8))?, 16),
+            0 => (len - pos, 8),
+            s => (s, 8),
+        };
+        if size < head {
+            return None;
+        }
+        if &h[4..8] == b"moov" {
+            // ponytail: a moov past 64 MB (many hours of video) isn't read; read its parts instead if that's ever needed.
+            let mut body = vec![0; usize::try_from(size - head).ok().filter(|&n| n <= 64 << 20)?];
+            f.read_exact(&mut body).ok()?;
+            return Some(body);
+        }
+        pos += size;
+    }
+    None
+}
+
+fn parse(moov: &[u8]) -> Option<Video> {
+    let mvhd = child(moov, b"mvhd")?;
+    let (since_1904, scale, length) = match mvhd.first()? {
+        1 => (be(mvhd, 4, 8)?, be(mvhd, 20, 4)?, be(mvhd, 24, 8)?),
+        _ => (be(mvhd, 4, 4)?, be(mvhd, 12, 4)?, be(mvhd, 16, 4)?),
+    };
+    let mut v = Video { duration: length as f64 / scale.max(1) as f64, ..Video::default() };
+    let traks = || boxes(moov).filter(|(t, _)| *t == b"trak").map(|(_, t)| t);
+    let handler = |trak| path(trak, &[b"mdia", b"hdlr"]);
+    if let Some(trak) = traks().find(|&t| handler(t).and_then(|h| h.get(8..12)) == Some(b"vide")) {
+        if let Some(tkhd) = child(trak, b"tkhd") {
+            let at = if tkhd.first() == Some(&1) { 52 } else { 40 }; // the matrix, after the times and the volume
+            let px = |i: usize| be(tkhd, at + 36 + 4 * i, 4).map(|x| (x >> 16) as i64).filter(|&x| x > 0);
+            // A quarter turn in the matrix: the player and Windows' thumbnails turn the frame, so its size is turned.
+            let turned = be(tkhd, at, 4) == Some(0) && be(tkhd, at + 16, 4) == Some(0);
+            (v.width, v.height) = if turned { (px(1), px(0)) } else { (px(0), px(1)) };
+        }
+        v.fps = fps(trak);
+    }
+    // The camera's own record, in local time: a Nikon's tags, a phone's metadata keys.
+    let tags = path(moov, &[b"udta", b"NCDT", b"NCTG"]).map(nikon).unwrap_or_default();
+    let keys = child(moov, b"meta").map(keyed).unwrap_or_default();
+    let text = |name: &str| tags.iter().chain(&keys).find(|(k, _)| k.as_str() == name).map(|(_, v)| v.trim_end_matches('\0').trim().to_string());
+    v.camera = text("model").or_else(|| text("com.apple.quicktime.model")).or_else(|| {
+        keys.iter().find(|(k, _)| k.ends_with("product.model") || k.as_str() == "com.android.model").map(|(_, v)| v.trim().to_string())
+    });
+    // GoPro writes its clock's local time where the format wants UTC.
+    let gopro = traks().any(|t| handler(t).is_some_and(|h| h.windows(5).any(|w| w == b"GoPro")));
+    if gopro && v.camera.is_none() {
+        v.camera = Some("GoPro".into());
+    }
+    let local = text("created").map(|d| d.replacen(':', "-", 2)).or_else(|| text("com.apple.quicktime.creationdate"));
+    v.created = local.and_then(|d| Some(d.get(..19)?.replace('T', " "))).or_else(|| {
+        let unix = since_1904.checked_sub(2_082_844_800).filter(|&u| u > 0)?; // seconds from 1904 to 1970
+        if gopro { Some(dates::iso(unix as i64)[..19].replace('T', " ")) } else { dates::local(unix) }
+    });
+    Some(v)
+}
+
+/// Frames per second, from the duration most frames of the video track have: a phone varies it a little, and its
+/// "60 fps" clip would average 59.7.
+fn fps(trak: &[u8]) -> Option<f64> {
+    let mdhd = path(trak, &[b"mdia", b"mdhd"])?;
+    let scale = if mdhd.first()? == &1 { be(mdhd, 20, 4)? } else { be(mdhd, 12, 4)? };
+    let stts = path(trak, &[b"mdia", b"minf", b"stbl", b"stts"])?;
+    let mut frames = std::collections::HashMap::new(); // frames per duration
+    for i in 0..be(stts, 4, 4)? as usize {
+        *frames.entry(be(stts, 12 + 8 * i, 4)?).or_insert(0) += be(stts, 8 + 8 * i, 4)?;
+    }
+    let (tick, _) = frames.into_iter().filter(|&(d, _)| d > 0).max_by_key(|&(d, n)| (n, d))?;
+    Some(scale as f64 / tick as f64)
+}
+
+/// A Nikon's text tags (tag id, type, count, value), named as the rest of the parser wants them.
+fn nikon(mut t: &[u8]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    while let (Some(tag), Some(kind), Some(count)) = (be(t, 0, 4), be(t, 4, 2), be(t, 6, 2)) {
+        let len = count as usize * [1, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8].get(kind as usize).copied().unwrap_or(1);
+        let Some(value) = t.get(8..8 + len) else { break };
+        let name = match tag {
+            2 => "model",
+            0x11 => "created", // DateTimeOriginal, "YYYY:MM:DD HH:MM:SS"
+            _ => "",
+        };
+        if kind == 2 && !name.is_empty() {
+            out.push((name.into(), String::from_utf8_lossy(value).into_owned()));
+        }
+        t = &t[8 + len..];
+    }
+    out
+}
+
+/// QuickTime metadata keys as phones write them (`meta` holding `keys` and `ilst`): (key, text) for each text value.
+fn keyed(meta: &[u8]) -> Vec<(String, String)> {
+    let meta = if meta.get(4..8) == Some(b"hdlr") { meta } else { meta.get(4..).unwrap_or_default() }; // ISO's has a version first
+    let (Some(keys), Some(items)) = (child(meta, b"keys"), child(meta, b"ilst")) else { return Vec::new() };
+    // Each key is laid out as a box: its namespace ("mdta") where the type goes, then its name.
+    let names: Vec<&[u8]> = boxes(keys.get(8..).unwrap_or_default()).map(|(_, name)| name).collect();
+    boxes(items)
+        .filter_map(|(index, item)| {
+            let key = names.get((be(index, 0, 4)? as usize).checked_sub(1)?)?;
+            let data = child(item, b"data")?;
+            (be(data, 0, 4)? == 1).then(|| (String::from_utf8_lossy(key).into_owned(), String::from_utf8_lossy(&data[8.min(data.len())..]).into_owned()))
+        })
+        .collect()
+}
+
+/// The boxes in `b`, as (type, contents).
+fn boxes(mut b: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    std::iter::from_fn(move || {
+        let (size, head) = match be(b, 0, 4)? {
+            1 => (be(b, 8, 8)?, 16),
+            0 => (b.len() as u64, 8),
+            s => (s, 8),
+        };
+        let size = usize::try_from(size).ok().filter(|&s| s >= head && s <= b.len())?;
+        let (one, rest) = b.split_at(size);
+        b = rest;
+        Some((&one[4..8], &one[head..]))
+    })
+}
+
+fn child<'a>(b: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+    boxes(b).find(|(t, _)| *t == name).map(|(_, c)| c)
+}
+
+fn path<'a>(b: &'a [u8], names: &[&[u8]]) -> Option<&'a [u8]> {
+    names.iter().try_fold(b, |b, n| child(b, n))
+}
+
+/// `n` big-endian bytes at `at`.
+fn be(b: &[u8], at: usize, n: usize) -> Option<u64> {
+    Some(b.get(at..at.checked_add(n)?)?.iter().fold(0, |v, &x| v << 8 | x as u64))
+}
+
+/// A frame as Explorer shows it, as a JPEG that fits `edge`. Windows decodes it with its own codecs (HEVC through its
+/// extension); a video it can't decode has no picture.
+pub fn picture(path: &Path, edge: u32) -> io::Result<Vec<u8>> {
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW,
+    };
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY};
+    use windows::core::PCWSTR;
+
+    let name = crate::win::wide(path.as_os_str().to_string_lossy().replace('/', "\\")); // the shell parses only backslashes
+    let edge = edge.min(2560) as i32; // Windows' largest thumbnail
+    let (bgra, w, h) = unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let made = (|| -> windows::core::Result<(Vec<u8>, i32, i32)> {
+            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
+            let bitmap = factory.GetImage(SIZE { cx: edge, cy: edge }, SIIGBF_THUMBNAILONLY)?;
+            let mut bm = BITMAP::default();
+            GetObjectW(bitmap.into(), size_of::<BITMAP>() as i32, Some(&mut bm as *mut BITMAP as _));
+            let (w, h) = (bm.bmWidth, bm.bmHeight);
+            let header = BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top row first
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            };
+            let mut info = BITMAPINFO { bmiHeader: header, ..Default::default() };
+            let mut bgra = vec![0u8; (w.max(0) * h.max(0) * 4) as usize];
+            let dc = CreateCompatibleDC(None);
+            let lines = GetDIBits(dc, bitmap, 0, h as u32, Some(bgra.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
+            let _ = DeleteDC(dc);
+            let _ = DeleteObject(bitmap.into());
+            if lines != h || w <= 0 {
+                return Err(windows::core::Error::from_thread());
+            }
+            Ok((bgra, w, h))
+        })();
+        if init.is_ok() {
+            CoUninitialize();
+        }
+        made.map_err(io::Error::other)?
+    };
+    let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+    jpeg::encode(&rgb, w as u16, h as u16, 90)
+}
+
+#[cfg(test)]
+mod tests;
