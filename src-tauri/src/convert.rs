@@ -161,6 +161,7 @@ mod tests {
     /// Converts copies of up to two edited raw files from the user's photo folder in a temp folder; skipped when
     /// DNG Converter or the photos aren't there. Never touches the originals.
     #[test]
+    #[ignore = "needs DNG Converter and the QSync test photos"]
     fn converts_and_moves_originals_aside() {
         let Some(exe) = converter() else { return eprintln!("skipped: no DNG Converter") };
         let src = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\raw");

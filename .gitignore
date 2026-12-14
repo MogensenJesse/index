@@ -2,8 +2,9 @@ node_modules/
 dist/
 target/
 src-tauri/gen/schemas/
-__pycache__/
 *.exe
 *.log
+# Claude Code's local settings and preview config
+.claude/
 # libvips DLLs copied by build.rs for the installer
 src-tauri/native-dlls/

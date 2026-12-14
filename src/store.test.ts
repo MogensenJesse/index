@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { FileEntry } from "./api";
 import { file as photo } from "./testing";
-import { filledIn, gridNow, unchanged, useApp } from "./store";
+import { IMPORT_DEFAULTS } from "./dialogs/importPlan";
+import { filledIn, gridNow, mergeSaved, migrateSaved, unchanged, useApp } from "./store";
 
 const items = ["a", "b", "c", "d", "e"].map((p) => ({ path: p }));
 const state = () => {
@@ -71,4 +72,24 @@ test("a pending photo takes its read version, unless the file changed since", ()
 test("Ctrl+A takes in the photos of a collapsed stack, as a click on it does", () => {
   useApp.setState({ files: [photo("a.nef"), photo("b.nef"), photo("c.nef")], folders: [], stacks: [["a", "b"]], expanded: new Set() });
   expect(gridNow().map((f) => f.path)).toEqual(["C:\\test\\a.nef", "C:\\test\\b.nef", "C:\\test\\c.nef"]);
+});
+
+describe("saved settings", () => {
+
+  test("settings from before version 1 turn DNG on and name the custom folder {shoot}", () => {
+    const old = { importOptions: { ...IMPORT_DEFAULTS, dng: false, folderTemplate: "{yyyy} {mm} {name}\\_RAW" } };
+    const now = migrateSaved(old, 0);
+    expect(now.importOptions.dng).toBe(true);
+    expect(now.importOptions.folderTemplate).toBe("{yyyy} {mm} {shoot}\\_RAW");
+  });
+
+  test("a choice added since the settings were saved starts at its default; saved ones are kept", () => {
+    const current = useApp.getState();
+    const saved = { thumbSize: 200, importOptions: { dest: "D:\\Photos" }, pasteOff: ["Crop"] };
+    const merged = mergeSaved(saved, current);
+    expect(merged.thumbSize).toBe(200);
+    expect(merged.importOptions).toEqual({ ...IMPORT_DEFAULTS, dest: "D:\\Photos" });
+    expect(merged.pasteOff).toEqual(["Crop"]);
+    expect(mergeSaved({}, current).pasteOff).toEqual([]);
+  });
 });

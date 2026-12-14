@@ -1,9 +1,13 @@
 // Which copied Camera Raw setting groups to paste: all ticked at first, then whatever was ticked last time.
 import { useState } from "react";
-import { api } from "../api";
+import { api, type FileEntry } from "../api";
 import { plural } from "../format";
 import { chosenNow, fail, useApp } from "../store";
 import { useDialog } from "./useDialog";
+
+/** The DNGs among `targets` that took the paste: a failure reads "name: why", so a name that merely starts another
+ * one's (a.dng, a.dng.dng) doesn't count as failed. */
+export const pastedOnto = (targets: FileEntry[], failed: string[]) => targets.filter((f) => f.dng && !failed.some((m) => m.startsWith(`${f.name}:`)));
 
 export function PasteDialog() {
   const clip = useApp((s) => s.clip);
@@ -23,7 +27,7 @@ export function PasteDialog() {
       const failed = await api.pasteDevelop(targets.map((f) => f.path), on);
       // DNGs show their rendered preview, which Camera Raw only redoes when it saves the photo: mark them outdated.
       // A failure reads "name: why".
-      s.markPasted(targets.filter((f) => f.dng && !failed.some((m) => m.startsWith(`${f.name}:`))).map((f) => f.path));
+      s.markPasted(pastedOnto(targets, failed).map((f) => f.path));
       if (failed.length) s.notify(`${failed.length} not changed. ${failed[0]}`, true);
       else s.notify(`Pasted settings onto ${plural(targets.length, "photo")}. Previews update once Camera Raw saves them (open, change anything, Done)`);
       s.refresh();

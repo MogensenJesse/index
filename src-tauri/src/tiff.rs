@@ -410,6 +410,7 @@ mod tests {
 
     /// A NEF's two camera JPEGs (no size tags: read from the JPEG) and its EXIF; skipped where it isn't on this PC.
     #[test]
+    #[ignore = "needs the QSync test photos"]
     fn raw_camera_jpegs_and_exif() {
         let nef = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\raw\20260420_0139.NEF");
         if !crate::fs::is_local(&nef) {
@@ -428,6 +429,7 @@ mod tests {
 
     /// EXIF inside a JPEG file (an APP1 segment holding a TIFF structure); skipped where the folder is absent.
     #[test]
+    #[ignore = "needs the QSync test photos"]
     fn jpeg_file_exif() {
         let dir = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\jpeg");
         let Some(jpg) = std::fs::read_dir(&dir).ok().and_then(|d| {
@@ -446,6 +448,7 @@ mod tests {
 
     /// Runs against the HDR merges in Downloads\test (Camera Raw 17, JPEG XL previews); skipped where they're absent.
     #[test]
+    #[ignore = "needs the Downloads test DNG"]
     fn previews_decode_from_a_camera_raw_dng() {
         let dng = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Downloads\test\20250710_0005-HDR.dng");
         if !dng.exists() {

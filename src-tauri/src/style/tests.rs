@@ -5,6 +5,7 @@ use super::*;
 /// Learn, Apply, Clean and Reset on copies of a real DNG (with its raw original) and raw file, with the image model;
 /// skipped where any is missing.
 #[test]
+#[ignore = "needs the image model and the QSync test photos"]
 fn learns_applies_and_forgets_on_copies() {
     let home = PathBuf::from(std::env::var("USERPROFILE").unwrap());
     let raw = home.join(r"Pictures\test\dng");

@@ -173,6 +173,21 @@ function savedWhenChanged(): PersistStorage<Kept> | undefined {
   };
 }
 
+/** The saved settings over the defaults: a Get photos choice added since they were saved starts at its default. */
+export function mergeSaved<T extends Kept>(saved: unknown, current: T): T {
+  const s = saved as Partial<Kept>;
+  // Before pasteOff was a setting it had a localStorage entry of its own.
+  const pasteOff = s.pasteOff ?? JSON.parse(globalThis.localStorage?.getItem("paste-groups-off") ?? "[]");
+  return { ...current, ...s, pasteOff, importOptions: { ...current.importOptions, ...s.importOptions } };
+}
+
+/** Settings saved by an older version, brought up to `version` 1. */
+export function migrateSaved(saved: unknown, version: number) {
+  const s = saved as Kept;
+  const o = s.importOptions;
+  return version < 1 && o ? { ...s, importOptions: { ...o, dng: true, folderTemplate: o.folderTemplate.split("{name}").join("{shoot}") } } : s;
+}
+
 export const useApp = create<AppState>()(
   persist(
     (set, get) => {
@@ -435,18 +450,8 @@ export const useApp = create<AppState>()(
       // 1: Get photos converts to DNG unless you say not to, and its custom name is {shoot} (it was {name} in folders).
       version: 1,
       storage: savedWhenChanged(),
-      // A Get photos choice added since the settings were saved starts at its default.
-      merge: (saved, current) => {
-        const s = saved as Partial<Kept>;
-        // Before pasteOff was a setting it had a localStorage entry of its own.
-        const pasteOff = s.pasteOff ?? JSON.parse(globalThis.localStorage?.getItem("paste-groups-off") ?? "[]");
-        return { ...current, ...s, pasteOff, importOptions: { ...current.importOptions, ...s.importOptions } };
-      },
-      migrate: (saved, version) => {
-        const s = saved as Kept;
-        const o = s.importOptions;
-        return version < 1 && o ? { ...s, importOptions: { ...o, dng: true, folderTemplate: o.folderTemplate.split("{name}").join("{shoot}") } } : s;
-      },
+      merge: mergeSaved,
+      migrate: migrateSaved,
     },
   ),
 );

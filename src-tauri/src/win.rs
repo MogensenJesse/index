@@ -22,10 +22,18 @@ fn shell_open(file: impl AsRef<OsStr>, params: Option<&str>) -> bool {
     r as isize > 32 // ShellExecute returns a value above 32 on success
 }
 
+/// Files Windows would run rather than open: programs, scripts, installers and shortcuts.
+const RUNS: &[&str] = &["exe", "com", "scr", "pif", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "msi", "msp", "msc", "cpl", "jar", "reg", "lnk", "url", "appref-ms", "application"];
+
+fn runs(path: &Path) -> bool {
+    path.extension().is_some_and(|x| RUNS.iter().any(|r| x.eq_ignore_ascii_case(r)))
+}
+
 /// Opens files the way a double-click should: photos in Camera Raw via Photoshop (found through its App Paths
-/// entry, so any version), anything else in its default app. Only existing files; never a command or URL.
+/// entry, so any version), anything else in its default app. Only existing files; never a command, URL or program
+/// (a photo browser has no reason to start one, and a share may hold anything).
 pub fn open(paths: &[String]) -> Result<(), String> {
-    let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
+    let (refused, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().map(PathBuf::from).filter(|p| p.is_file()).partition(|p| runs(p));
     let (photos, others): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|p| fs::opens_in_camera_raw(p));
     if !photos.is_empty() {
         let params = photos.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" ");
@@ -38,7 +46,10 @@ pub fn open(paths: &[String]) -> Result<(), String> {
             return Err(format!("Windows has no app to open {}", p.display()));
         }
     }
-    Ok(())
+    match refused.first() {
+        Some(p) => Err(format!("Index doesn't run programs or scripts: open {} from Explorer.", fs::name(p))),
+        None => Ok(()),
+    }
 }
 
 /// Shows a file or folder selected in Explorer, or (inside) opens a folder in Explorer. Only existing paths.
@@ -78,5 +89,20 @@ pub fn clipboard_text() -> Option<String> {
         });
         CloseClipboard();
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programs_and_scripts_are_not_opened() {
+        for name in ["setup.exe", "RUN.BAT", "a.ps1", "photo.jpg.lnk", "x.appref-ms"] {
+            assert!(runs(Path::new(name)), "{name}");
+        }
+        for name in ["a.NEF", "b.dng", "notes.pdf", "clip.mp4", "exe", "readme"] {
+            assert!(!runs(Path::new(name)), "{name}");
+        }
     }
 }

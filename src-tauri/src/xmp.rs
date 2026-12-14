@@ -463,6 +463,7 @@ pub(crate) mod tests {
 
     /// Rating, label and a pasted setting round-trip through copies of real files; skipped where they're absent.
     #[test]
+    #[ignore = "needs the QSync and Downloads test photos"]
     fn writes_into_copies_of_real_files() {
         let home = Path::new(&std::env::var("USERPROFILE").unwrap()).to_path_buf();
         let dir = std::env::temp_dir().join(format!("index-xmp-{}", std::process::id()));
