@@ -146,7 +146,7 @@ pub fn run(cmd: &str, paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress)
 fn learn(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mut Vec<String>) -> Result<(), String> {
     let mut mem = load(&dirs.memory)?;
     let found: Vec<PathBuf> = paths.iter().flat_map(|p| photos(Path::new(p), true, report)).collect();
-    let learned = learn_into(&mut mem, found, dirs, progress, "Learning", report)?;
+    let learned = learn_into(&mut mem, found, dirs, &mut None, progress, "Learning", report)?;
     report.push(format!("Learned {learned} edited photo(s) ({} in memory).", mem.photos.values().filter(|l| l.usable()).count()));
     if let Some(line) = typical_miss(&mem) {
         report.push(line);
@@ -156,8 +156,17 @@ fn learn(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
 
 /// Learns the edited photos among `found` into `mem` (and saves it); returns how many are your style (`usable`).
 /// Photos only brightened to judge them are read too: Camera Raw saved their as-shot white balance, which is what
-/// white balance is predicted from. `doing` starts the progress line.
-fn learn_into(mem: &mut Memory, found: Vec<PathBuf>, dirs: &Dirs, progress: &dyn Fn(Progress), doing: &str, report: &mut Vec<String>) -> Result<usize, String> {
+/// white balance is predicted from. `doing` starts the progress line. The image model is loaded into `loaded` when
+/// needed, so a run that goes on to apply loads it once.
+fn learn_into(
+    mem: &mut Memory,
+    found: Vec<PathBuf>,
+    dirs: &Dirs,
+    loaded: &mut Option<clip::Model>,
+    progress: &dyn Fn(Progress),
+    doing: &str,
+    report: &mut Vec<String>,
+) -> Result<usize, String> {
     let mut todo = Vec::new();
     for photo in found {
         let Some(xmp) = readable(&photo, report) else { continue };
@@ -183,13 +192,13 @@ fn learn_into(mem: &mut Memory, found: Vec<PathBuf>, dirs: &Dirs, progress: &dyn
     if todo.is_empty() {
         return Ok(0);
     }
-    let model = model(dirs, progress)?;
+    let model = loaded_model(loaded, dirs, progress)?;
     let mut learned = 0;
     for (n, chunk) in todo.chunks(BATCH).enumerate() {
         let (done, total) = (n * BATCH, todo.len());
         progress(Progress { text: format!("{doing} · {done} of {total}"), done, total });
         let photos: Vec<PathBuf> = chunk.iter().map(|(p, ..)| p.clone()).collect();
-        for ((photo, (style, all), h), before) in chunk.iter().zip(befores(&model, &photos, true, report)) {
+        for ((photo, (style, all), h), before) in chunk.iter().zip(befores(model, &photos, true, report)) {
             let Some(b) = before else { continue };
             let learned_photo = Learned {
                 path: photo.to_string_lossy().into_owned(),
@@ -227,11 +236,12 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
     // The photos you edited in these folders are key photos: learn them first, so editing a few and applying to the
     // rest is one step.
     let folders: BTreeSet<PathBuf> = todo.iter().filter_map(|(p, _)| p.parent().map(Path::to_path_buf)).collect();
+    let mut loaded = None;
     let (todo, why): (Vec<PathBuf>, BTreeMap<PathBuf, &str>) = (todo.iter().map(|(p, _)| p.clone()).collect(), todo.into_iter().collect());
     if !todo.is_empty() {
         let mut quiet = Vec::new();
         let edited: Vec<PathBuf> = folders.iter().flat_map(|f| photos(f, false, &mut quiet)).collect();
-        let first = learn_into(&mut mem, edited, dirs, progress, "Reading the photos you edited in this folder", &mut quiet)?;
+        let first = learn_into(&mut mem, edited, dirs, &mut loaded, progress, "Reading the photos you edited in this folder", &mut quiet)?;
         if first > 0 {
             report.push(format!("First read the {first} photo(s) you edited in this folder: they guide the rest."));
         }
@@ -259,11 +269,11 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
 
     let (mut done, mut ai, mut applied) = (0, 0, Vec::new());
     if !todo.is_empty() {
-        let model = model(dirs, progress)?;
+        let model = loaded_model(&mut loaded, dirs, progress)?;
         for (n, chunk) in todo.chunks(BATCH).enumerate() {
             let (read, total) = (n * BATCH, todo.len());
             progress(Progress { text: format!("Applying · {read} of {total}"), done: read, total });
-            for (photo, before) in chunk.iter().zip(befores(&model, chunk, false, report)) {
+            for (photo, before) in chunk.iter().zip(befores(model, chunk, false, report)) {
                 let Some(b) = before else { continue };
                 let secs = b.exif.created.as_deref().and_then(dates::parse_iso);
                 let hours = |k: &Learned| match (secs, k.secs()) {
@@ -365,8 +375,9 @@ impl Model {
             .collect();
         // Each photo against the one most like it in content from another shoot, as a look is picked.
         let dot = |a: usize, b: usize| clips[a].iter().zip(&clips[b]).map(|(x, y)| x * y).sum::<f32>();
-        let look_of: Vec<Option<usize>> =
-            (0..rows.len()).map(|i| (0..rows.len()).filter(|&j| shoot[j] != shoot[i]).max_by(|&a, &b| dot(i, a).total_cmp(&dot(i, b)))).collect();
+        let look_of: Vec<Option<usize>> = (0..rows.len())
+            .map(|i| (0..rows.len()).filter(|&j| shoot[j] != shoot[i]).map(|j| (j, dot(i, j))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(j, _)| j))
+            .collect();
         let follows_look = targets
             .iter()
             .filter(|(t, fit)| {
@@ -728,18 +739,34 @@ struct Before {
 
 /// Each photo before editing (see `features::before`); None, reported, when that can't be read.
 fn befores(model: &clip::Model, photos: &[PathBuf], edited: bool, report: &mut Vec<String>) -> Vec<Option<Before>> {
-    let read: Vec<_> = photos
-        .iter()
-        .map(|p| {
-            let b = features::read(p, edited).map_err(|e| report.push(format!("skip {}: {e}", name(p)))).ok()?;
-            // Camera and lens as the photo itself says: a DNG's can differ from its raw file's (a lens named by Adobe).
-            let exif = if b.source == *p { b.exif.clone() } else { tiff::info(p, false).map(|i| i.exif).unwrap_or_else(|_| b.exif.clone()) };
-            Some((b, exif))
-        })
-        .collect();
+    // Read side by side: each is a few file reads and small decodes, slow one after another.
+    let read: Vec<Result<_, String>> = std::thread::scope(|s| {
+        let reads: Vec<_> = photos
+            .iter()
+            .map(|p| {
+                s.spawn(move || {
+                    let b = features::read(p, edited)?;
+                    // Camera and lens as the photo itself says: a DNG's can differ from its raw file's (a lens named by
+                    // Adobe).
+                    let exif = if b.source == *p { b.exif.clone() } else { tiff::info(p, false).map(|i| i.exif).unwrap_or_else(|_| b.exif.clone()) };
+                    Ok((b, exif))
+                })
+            })
+            .collect();
+        reads.into_iter().map(|r| r.join().unwrap_or_else(|_| Err("reading it failed".into()))).collect()
+    });
+    let read: Vec<_> = read.into_iter().zip(photos).map(|(r, p)| r.map_err(|e| report.push(format!("skip {}: {e}", name(p)))).ok()).collect();
     let pictures: Vec<Vec<u8>> = read.iter().flatten().map(|(b, _)| b.picture.clone()).collect();
     let mut prints = model.embed(&pictures).into_iter();
     read.into_iter().map(|r| r.map(|(b, exif)| Before { features: b.features, clip: prints.next().unwrap_or_default(), exif })).collect()
+}
+
+/// The image model in `loaded`, loaded (and downloaded) first if it isn't yet.
+fn loaded_model<'a>(loaded: &'a mut Option<clip::Model>, dirs: &Dirs, progress: &dyn Fn(Progress)) -> Result<&'a clip::Model, String> {
+    if loaded.is_none() {
+        *loaded = Some(model(dirs, progress)?);
+    }
+    Ok(loaded.as_ref().unwrap())
 }
 
 /// The image model, downloaded first when it isn't on this PC.

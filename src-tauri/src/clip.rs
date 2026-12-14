@@ -174,7 +174,7 @@ impl Model {
             x.iter_mut().zip(&a).for_each(|(x, a)| *x += a);
             let h = self.norm(&x, &format!("transformer.resblocks.{l}.ln_2"));
             let mut m = linear(&h, b * TOKENS, w("mlp.c_fc.weight"), 4 * WIDTH, Some(w("mlp.c_fc.bias")));
-            m.iter_mut().for_each(|v| *v = 0.5 * *v * (1.0 + libm::erff(*v * std::f32::consts::FRAC_1_SQRT_2))); // exact GELU
+            parallel(&mut m, 1, |_, part| part.iter_mut().for_each(|v| *v = 0.5 * *v * (1.0 + libm::erff(*v * std::f32::consts::FRAC_1_SQRT_2)))); // exact GELU
             let m = linear(&m, b * TOKENS, w("mlp.c_proj.weight"), WIDTH, Some(w("mlp.c_proj.bias")));
             x.iter_mut().zip(&m).for_each(|(x, m)| *x += m);
         }
@@ -195,45 +195,69 @@ impl Model {
     /// LayerNorm over each WIDTH-long row (eps 1e-5, as PyTorch).
     fn norm(&self, x: &[f32], name: &str) -> Vec<f32> {
         let (g, bias) = (self.get(&format!("{name}.weight")), self.get(&format!("{name}.bias")));
-        x.chunks(WIDTH)
-            .flat_map(|row| {
+        let mut out = vec![0f32; x.len()];
+        parallel(&mut out, WIDTH, |at, part| {
+            for (row, o) in x[at..].chunks(WIDTH).zip(part.chunks_mut(WIDTH)) {
                 let mean = row.iter().sum::<f32>() / WIDTH as f32;
                 let var = row.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / WIDTH as f32;
                 let inv = 1.0 / (var + 1e-5).sqrt();
-                row.iter().zip(g).zip(bias).map(move |((v, g), b)| (v - mean) * inv * g + b)
-            })
-            .collect()
+                o.iter_mut().zip(row).zip(g).zip(bias).for_each(|(((o, v), g), b)| *o = (v - mean) * inv * g + b);
+            }
+        });
+        out
     }
 }
 
+/// Runs `f` on `out` cut into about one piece per core, each a whole number of `unit`s, with where each piece starts.
+/// For the steps gemm doesn't spread over the cores itself; every value comes out as it would one piece at a time.
+fn parallel(out: &mut [f32], unit: usize, f: impl Fn(usize, &mut [f32]) + Sync) {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let piece = out.len().div_ceil(unit).div_ceil(cores).max(1) * unit;
+    std::thread::scope(|s| {
+        for (n, part) in out.chunks_mut(piece).enumerate() {
+            let f = &f;
+            s.spawn(move || f(n * piece, part));
+        }
+    });
+}
+
 /// Multi-head self-attention over each picture's tokens, from the `qkv` rows (query, key and value side by side).
+/// The pictures run side by side: each one's tokens attend only to each other.
 fn attention(qkv: &[f32], pictures: usize) -> Vec<f32> {
+    let one = TOKENS * WIDTH;
+    let mut out = vec![0f32; pictures * one];
+    parallel(&mut out, one, |at, part| {
+        for (k, o) in part.chunks_mut(one).enumerate() {
+            attend(&qkv[(at / one + k) * 3 * one..][..3 * one], o);
+        }
+    });
+    out
+}
+
+/// attention() for one picture's `qkv` rows, into its `out` rows.
+fn attend(qkv: &[f32], out: &mut [f32]) {
     let head = WIDTH / HEADS;
     let scale = 1.0 / (head as f32).sqrt();
-    let mut out = vec![0f32; pictures * TOKENS * WIDTH];
     let mut scores = [0f32; TOKENS];
-    for i in 0..pictures {
-        let row = |t: usize| &qkv[(i * TOKENS + t) * 3 * WIDTH..][..3 * WIDTH];
-        for h in 0..HEADS {
-            let cols = h * head..(h + 1) * head;
-            for t in 0..TOKENS {
-                let q = &row(t)[cols.clone()];
-                for (s, score) in scores.iter_mut().enumerate() {
-                    let k = &row(s)[WIDTH..][cols.clone()];
-                    *score = q.iter().zip(k).map(|(a, b)| a * b).sum::<f32>() * scale;
-                }
-                let max = scores.iter().fold(f32::MIN, |a, &b| a.max(b));
-                scores.iter_mut().for_each(|s| *s = (*s - max).exp());
-                let sum: f32 = scores.iter().sum();
-                let dst = &mut out[(i * TOKENS + t) * WIDTH..][cols.clone()];
-                for (s, p) in scores.iter().enumerate() {
-                    let v = &row(s)[2 * WIDTH..][cols.clone()];
-                    dst.iter_mut().zip(v).for_each(|(d, v)| *d += p / sum * v);
-                }
+    let row = |t: usize| &qkv[t * 3 * WIDTH..][..3 * WIDTH];
+    for h in 0..HEADS {
+        let cols = h * head..(h + 1) * head;
+        for t in 0..TOKENS {
+            let q = &row(t)[cols.clone()];
+            for (s, score) in scores.iter_mut().enumerate() {
+                let k = &row(s)[WIDTH..][cols.clone()];
+                *score = q.iter().zip(k).map(|(a, b)| a * b).sum::<f32>() * scale;
+            }
+            let max = scores.iter().fold(f32::MIN, |a, &b| a.max(b));
+            scores.iter_mut().for_each(|s| *s = (*s - max).exp());
+            let sum: f32 = scores.iter().sum();
+            let dst = &mut out[t * WIDTH..][cols.clone()];
+            for (s, p) in scores.iter().enumerate() {
+                let v = &row(s)[2 * WIDTH..][cols.clone()];
+                dst.iter_mut().zip(v).for_each(|(d, v)| *d += p / sum * v);
             }
         }
     }
-    out
 }
 
 /// `x` (rows × k) times `w` transposed (`w` is n × k, as PyTorch keeps it), plus `bias`.

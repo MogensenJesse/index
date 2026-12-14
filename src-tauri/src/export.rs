@@ -144,37 +144,44 @@ pub fn run(exe: Option<&Path>, files: &[PathBuf], rows: &[Row], dest: &Path, rep
     } else {
         let names = names(files, rows, dest);
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-        for (batch, batch_names) in files.chunks(BATCH).zip(names.chunks(BATCH)) {
-            let raws: Vec<&PathBuf> = batch.iter().filter(|f| fs::is_raw(f)).collect();
-            if let (Some(exe), false) = (exe, raws.is_empty())
-                && std::fs::create_dir_all(&temp).is_ok()
-            {
-                let _ = convert::dng(exe, &temp, &raws); // each DNG is checked as it's read
-            }
-            // A photo per thread (the encoders are single-threaded), each with a share of the cores for libvips' own.
-            let workers = cores.min(batch.len());
-            vips_pipeline::set_concurrency(cores / workers);
+        // A photo per thread (the encoders are single-threaded), each with a share of the cores for libvips' own.
+        let pool = |work: &[(&PathBuf, &Vec<PathBuf>)]| {
+            let workers = cores.min(work.len());
+            vips_pipeline::set_concurrency(cores / workers.max(1));
             let next = AtomicUsize::new(0);
             std::thread::scope(|s| {
                 for _ in 0..workers {
-                    s.spawn(|| loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let (Some(f), Some(names)) = (batch.get(i), batch_names.get(i)) else { break };
-                        let result = if fs::is_raw(f) && exe.is_none() {
-                            Err("Adobe DNG Converter wasn't found; install it (free, from adobe.com) to export raw files".into())
-                        } else {
-                            export(f, rows, names, &temp)
-                        };
-                        let mut p = p.lock().unwrap();
-                        if let Err(e) = result {
-                            p.failed.push(format!("{}: {e}", name(f)));
+                    s.spawn(|| {
+                        while let Some(&(f, names)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
+                            let result = if fs::is_raw(f) && exe.is_none() {
+                                Err("Adobe DNG Converter wasn't found; install it (free, from adobe.com) to export raw files".into())
+                            } else {
+                                export(f, rows, names, &temp)
+                            };
+                            let mut p = p.lock().unwrap();
+                            if let Err(e) = result {
+                                p.failed.push(format!("{}: {e}", name(f)));
+                            }
+                            p.done += 1;
+                            report(&p);
                         }
-                        p.done += 1;
-                        report(&p);
                     });
                 }
             });
+        };
+        // Raw files go through DNG Converter a batch at a time; everything else in one go, so no thread waits for the
+        // slowest photo of a batch.
+        let (raws, others): (Vec<_>, Vec<_>) = files.iter().zip(&names).partition(|(f, _)| fs::is_raw(f));
+        pool(&others);
+        for batch in raws.chunks(BATCH) {
+            if let Some(exe) = exe
+                && std::fs::create_dir_all(&temp).is_ok()
+            {
+                let _ = convert::dng(exe, &temp, &batch.iter().map(|(f, _)| *f).collect::<Vec<_>>()); // each DNG is checked as it's read
+            }
+            pool(batch);
         }
+        vips_pipeline::set_concurrency(cores); // My Style and previews use libvips too
     }
     let _ = std::fs::remove_dir_all(&temp);
     let mut p = p.into_inner().unwrap();
@@ -228,5 +235,28 @@ mod tests {
         assert_eq!(sizes, [(200, 150); 4]);
         assert!(webp.starts_with(b"RIFF") && &webp[8..12] == b"WEBP");
         assert!(webp.windows(4).any(|w| w == b"ICCP"), "the P3 profile is embedded");
+    }
+
+    /// Times exporting the first `$INDEX_BENCH_N` (default 20) DNG and JPEG files of `$INDEX_BENCH` (read only) as
+    /// full-size JPEGs and 2048 px WebPs, into a temporary folder. `cargo test --release --lib bench_export -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench_export() {
+        let Some(folder) = std::env::var_os("INDEX_BENCH") else { return };
+        let n = std::env::var("INDEX_BENCH_N").ok().and_then(|n| n.parse().ok()).unwrap_or(20);
+        let mut files: Vec<PathBuf> = std::fs::read_dir(folder).unwrap().flatten().map(|e| e.path()).filter(|p| matches!(fs::ext(p).as_str(), "dng" | "jpg") && fs::is_local(p)).collect();
+        files.sort();
+        files.truncate(n);
+        let dir = std::env::temp_dir().join(format!("index-export-bench-{}", std::process::id()));
+        let rows = [
+            Row { size: Fit::Full, format: Format::Jpg, suffix: String::new(), quality: 90, profile: Profile::Srgb },
+            Row { size: Fit::Edge(2048), format: Format::Webp, suffix: String::new(), quality: 80, profile: Profile::Srgb },
+        ];
+        let start = std::time::Instant::now();
+        let last = Mutex::new(Progress::default());
+        run(None, &files, &rows, &dir, |p| *last.lock().unwrap() = p.clone());
+        let p = last.into_inner().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        eprintln!("export {} photos: {:.2?} ({} failed)", p.done, start.elapsed(), p.failed.len());
     }
 }

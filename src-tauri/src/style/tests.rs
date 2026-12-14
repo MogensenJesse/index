@@ -348,3 +348,32 @@ fn evaluate_on_library() {
         eprintln!("  {t:<38} {how:<16} miss {:.3}", fit.miss);
     }
 }
+
+/// Times training on the memory in `$STYLE_BENCH_MEMORY` (read only), as it is and grown five times with jittered
+/// copies, as a library of a few thousand photos would be. `cargo test --release --lib bench_train -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn bench_train() {
+    let Some(memory) = std::env::var_os("STYLE_BENCH_MEMORY") else { return };
+    let mem = load(Path::new(&memory)).unwrap();
+    let rows: Vec<&Learned> = mem.photos.values().filter(|l| l.usable()).collect();
+    let shots = fit_as_shot(&mem.photos.values().collect::<Vec<_>>());
+    let start = Instant::now();
+    Model::train(&rows, shots.clone());
+    eprintln!("train on {}: {:.2?}", rows.len(), start.elapsed());
+    let mut seed = 7u64;
+    let grown: Vec<Learned> = (0..5)
+        .flat_map(|k| rows.iter().map(move |l| (k, *l)))
+        .map(|(k, l)| {
+            let mut c = l.clone();
+            c.path = format!("{}-{k}", l.path);
+            c.features.iter_mut().for_each(|f| *f += noise(&mut seed) * 0.01);
+            c.clip.iter_mut().for_each(|f| *f += noise(&mut seed) * 0.01);
+            c
+        })
+        .collect();
+    let grown: Vec<&Learned> = grown.iter().collect();
+    let start = Instant::now();
+    Model::train(&grown, shots);
+    eprintln!("train on {}: {:.2?}", grown.len(), start.elapsed());
+}
