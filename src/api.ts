@@ -25,6 +25,8 @@ export interface FileEntry {
   media: boolean;
   /** Only a placeholder on this PC (QSync online-only): never read, so nothing downloads. */
   online: boolean;
+  /** Not read yet: a folder new to Index lists at once, and its photos follow in "files-read" events. */
+  pending: boolean;
   /** The preview Index can show. date (unix seconds) versions its URL; full: over 2048 px, so it can zoom to 100 %. */
   preview: { date: number; full: boolean } | null;
   rating: number;
@@ -110,6 +112,8 @@ export const api = {
   onDownload: (handler: (e: DownloadEvent) => void) => listen<DownloadEvent>("download", (e) => handler(e.payload)),
   /** Fires when the open folder's files change (an edit elsewhere, a conversion, a download). */
   onFolderChanged: (handler: () => void) => listen("folder-changed", handler),
+  /** Photos of `folder` read after its listing came back (it had them `pending`). */
+  onFilesRead: (handler: (e: FilesRead) => void) => listen<FilesRead>("files-read", (e) => handler(e.payload)),
 };
 
 export interface DownloadEvent {
@@ -147,6 +151,11 @@ export interface ExportRowJob {
   quality: number;
   /** sRGB when missing. */
   profile?: ExportProfile;
+}
+
+export interface FilesRead {
+  folder: string;
+  files: FileEntry[];
 }
 
 export interface ExportProgress {

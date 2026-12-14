@@ -282,6 +282,8 @@ img { image-orientation: none; }
 .fit img { grid-area: 1 / 1; max-width: 100cqw; max-height: 100cqh; border-radius: 4px; }
 .fit img.arriving { opacity: 0; }
 .fit img.o6, .fit img.o8 { max-width: 100cqh; max-height: 100cqw; }
+/* A photo not read yet (a folder new to Index, on a slow share): its place, until it is. */
+.fit .reading { width: min(100cqw, 150cqh); aspect-ratio: 3 / 2; border-radius: 4px; background: var(--press); }
 .o3 { transform: rotate(180deg); }
 .o6 { transform: rotate(90deg); }
 .o8 { transform: rotate(-90deg); }

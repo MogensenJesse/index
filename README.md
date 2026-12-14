@@ -30,7 +30,8 @@ Point the build output somewhere short first: `$env:CARGO_TARGET_DIR = 'C:\build
 The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`src/`) shows them.
 
 - `fs.rs`: drives, folders and files on disk, with what each photo says about itself (cached per file, and per folder
-  in the app's cache folder, so a folder opened before lists without reading its photos again), the
+  in the app's cache folder, so a folder opened before lists without reading its photos again; a new folder lists at
+  once and its photos follow as they're read, in name order), the
   file-type table, safe writes (temp file renamed over) and the last open folder. Never opens an online-only file
   (QSync/OneDrive placeholder): one read would download it first. Sidecars (`.xmp`, `.acr`) are never listed.
 - `tiff.rs`: the TIFF reader for DNG and raw files: previews (JPEG, JPEG XL tiles, Nikon's camera JPEGs) and EXIF,

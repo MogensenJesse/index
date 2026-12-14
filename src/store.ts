@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { api, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type Folder, type Places } from "./api";
+import { api, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
 
 export type Theme = "dark" | "neutral" | "light";
@@ -105,6 +105,8 @@ interface AppState {
   setLoupe: (loupe: boolean) => void;
   setZoom: (zoom: boolean) => void;
   onDownload: (e: DownloadEvent) => void;
+  /** Photos of the open folder read since it listed them as pending. */
+  onFilesRead: (e: FilesRead) => void;
   setDownloadMode: (mode: "all" | "selected") => void;
   /** Downloads these online-only files, in order, instead of whatever was still waiting. */
   queueDownloads: (paths: string[]) => void;
@@ -121,14 +123,26 @@ export function unchanged(old: FileEntry[], listed: FileEntry[]): FileEntry[] {
   return files.length === old.length && files.every((f, i) => f === old[i]) ? old : files;
 }
 
+/** `files` with each pending one replaced by its version in `read`, if that's of the same file (time and size). */
+export function filledIn(files: FileEntry[], read: Map<string, FileEntry>): FileEntry[] {
+  return files.map((f) => {
+    const r = f.pending ? read.get(f.path) : undefined;
+    return r && r.modified === f.modified && r.bytes === f.bytes ? r : f;
+  });
+}
+
 export const useApp = create<AppState>()(
   persist(
     (set, get) => {
       let asked = 0; // listings asked for
       let shown = 0; // the newest listing applied: an older one that arrives later is dropped
+      // The open folder's photos read in the background so far: a listing taken before they were read, or one that
+      // arrives after them, still gets them.
+      let read = new Map<string, FileEntry>();
       async function load(path: string, history: Pick<AppState, "back" | "forward">) {
         const n = ++asked;
         const same = path === get().folder;
+        if (!same) read = new Map();
         set({
           ...history,
           folder: path,
@@ -148,7 +162,7 @@ export const useApp = create<AppState>()(
           const [listed, folders] = await Promise.all([api.listFiles(path), api.subfolders(path).catch(() => [] as Folder[])]);
           if (get().folder !== path || n < shown) return; // ignore answers for a folder already left, or outdated
           shown = n;
-          const files = unchanged(get().files, listed);
+          const files = unchanged(get().files, filledIn(listed, read));
           // A DNG whose preview Camera Raw rendered after the paste is up to date again.
           const pasted = { ...get().pasted };
           const renewed = files.filter((f) => pasted[f.path] && (f.preview?.date ?? 0) >= pasted[f.path]);
@@ -309,6 +323,11 @@ export const useApp = create<AppState>()(
         setLoupe: (loupe) => set({ loupe, zoom: false }),
         setZoom: (zoom) => set({ zoom }),
         onDownload: ({ path, state }) => set({ fetching: { ...get().fetching, [path]: state } }),
+        onFilesRead: ({ folder, files }) => {
+          if (folder !== get().folder) return;
+          files.forEach((f) => read.set(f.path, f));
+          set({ files: filledIn(get().files, read) });
+        },
         setDownloadMode: (downloadMode) => {
           set({ downloadMode });
           get().queueDownloads((downloadMode === "all" ? orderedNow() : chosenNow()).filter(awaitsDownload).map((f) => f.path));

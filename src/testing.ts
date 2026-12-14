@@ -11,6 +11,7 @@ export function file(name: string, extra: Partial<FileEntry> = {}): FileEntry {
     raw: /\.nef$/i.test(name),
     media: true,
     online: false,
+    pending: false,
     preview: { date: 1, full: true },
     rating: 0,
     label: null,

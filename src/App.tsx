@@ -89,6 +89,7 @@ export default function App() {
     });
     const off = api.onFolderChanged(() => useApp.getState().refresh());
     const offDownload = api.onDownload((e) => useApp.getState().onDownload(e));
+    const offRead = api.onFilesRead((e) => useApp.getState().onFilesRead(e));
     const offKeys = installShortcuts();
     // "Download selected": the chosen online-only photos download, instead of whatever was still waiting.
     const offSelect = useApp.subscribe((s, prev) => {
@@ -102,6 +103,7 @@ export default function App() {
       offSelect();
       off.then((unlisten) => unlisten());
       offDownload.then((unlisten) => unlisten());
+      offRead.then((unlisten) => unlisten());
     };
   }, []);
 

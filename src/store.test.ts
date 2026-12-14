@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { FileEntry } from "./api";
-import { unchanged, useApp } from "./store";
+import { file as photo } from "./testing";
+import { filledIn, unchanged, useApp } from "./store";
 
 const items = ["a", "b", "c", "d", "e"].map((p) => ({ path: p }));
 const state = () => {
@@ -55,4 +56,14 @@ test("a reload keeps unchanged files as the same objects, and the same list when
   expect(next[1]).not.toBe(old[1]);
   expect(next[1].rating).toBe(3);
   expect(unchanged(old, [file("a", 0)])).toEqual([old[0]]);
+});
+
+test("a pending photo takes its read version, unless the file changed since", () => {
+  const pending = [photo("a.nef", { pending: true }), photo("b.nef", { pending: true }), photo("c.nef", { rating: 1 })];
+  const read = new Map([
+    ["C:\\test\\a.nef", photo("a.nef", { rating: 2 })],
+    ["C:\\test\\b.nef", photo("b.nef", { rating: 3, modified: 1 })], // read before it was rewritten
+    ["C:\\test\\c.nef", photo("c.nef", { rating: 4 })], // c is already read: its listing stands
+  ]);
+  expect(filledIn(pending, read).map((f) => [f.pending, f.rating])).toEqual([[false, 2], [true, 0], [false, 1]]);
 });

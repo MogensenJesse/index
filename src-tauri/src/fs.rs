@@ -5,6 +5,7 @@ use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -152,7 +153,7 @@ pub fn subfolders(path: &Path) -> std::io::Result<Vec<Folder>> {
     Ok(out)
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileEntry {
     pub name: String,
@@ -166,6 +167,8 @@ pub struct FileEntry {
     pub media: bool,
     /// Only a placeholder on this PC (e.g. QSync online-only): the app never reads it, so nothing downloads.
     pub online: bool,
+    /// Not read yet: a folder new to the cache shows at once, and its photos follow as they're read (`list_soon`).
+    pub pending: bool,
     /// The preview Index can show, if any (none for online-only files and types it can't preview).
     pub preview: Option<Render>,
     #[serde(flatten)]
@@ -218,6 +221,8 @@ pub struct MetaCache {
     files: Mutex<HashMap<PathBuf, Read>>,
     /// Folders whose saved reads were loaded this session.
     loaded: Mutex<std::collections::HashSet<PathBuf>>,
+    /// Files being read in the background (`list_soon`): a reload meanwhile doesn't read them a second time.
+    reading: Mutex<std::collections::HashSet<PathBuf>>,
     /// Where each folder's reads are saved, by name; None keeps them in memory only.
     pub dir: Option<PathBuf>,
 }
@@ -261,7 +266,69 @@ impl MetaCache {
     }
 }
 
+/// The folder's files with every photo read (new ones 16 at a time), for tests and benchmarks; the app uses `list_soon`.
+#[cfg(test)]
 pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
+    let (mut files, todo) = entries(path, cache)?;
+    read_into(path, cache, &mut files, &todo, &|| true, &mut |_| {});
+    Ok(files)
+}
+
+/// The folder's files after at most `wait` spent reading new photos. Those not read by then come back `pending`, are
+/// read on in the background while `go_on` holds, and go to `read` in batches as they come. A folder on this PC is
+/// usually read in time; 2,000 new photos on a NAS show at once instead of after a minute.
+pub fn list_soon(
+    path: &Path,
+    cache: &'static MetaCache,
+    wait: Duration,
+    go_on: impl Fn() -> bool + Send + Sync + 'static,
+    read: impl Fn(Vec<FileEntry>) + Send + 'static,
+) -> std::io::Result<Vec<FileEntry>> {
+    use std::sync::mpsc::RecvTimeoutError;
+    let (mut files, todo) = entries(path, cache)?;
+    if todo.is_empty() {
+        return Ok(files);
+    }
+    cache.reading.lock().unwrap().extend(todo.iter().map(|t| t.path.clone()));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (folder, mut mine) = (path.to_path_buf(), files.clone());
+    std::thread::spawn(move || {
+        read_into(&folder, cache, &mut mine, &todo, &go_on, &mut |batch| {
+            let _ = tx.send(batch);
+        });
+        let mut reading = cache.reading.lock().unwrap();
+        for t in &todo {
+            reading.remove(&t.path);
+        }
+    });
+    let at: HashMap<String, usize> = files.iter().enumerate().map(|(i, f)| (f.path.clone(), i)).collect();
+    let deadline = Instant::now() + wait;
+    loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(batch) => batch.into_iter().filter_map(|f| Some((*at.get(&f.path)?, f))).for_each(|(i, f)| files[i] = f),
+            Err(RecvTimeoutError::Disconnected) => return Ok(files), // all read in time
+            Err(RecvTimeoutError::Timeout) => break,
+        }
+    }
+    std::thread::spawn(move || rx.into_iter().for_each(read));
+    Ok(files)
+}
+
+/// A file the cache doesn't know: its place in the listing, and what reading it takes.
+struct Todo {
+    i: usize,
+    path: PathBuf,
+    stamp: Stamp,
+    ext: String,
+    raw: bool,
+    online: bool,
+    modified: u64,
+    sidecar: bool,
+}
+
+/// The folder's files as the cache knows them (`pending` where it doesn't), and the files to read: all of those but
+/// the ones already being read in the background.
+fn entries(path: &Path, cache: &MetaCache) -> std::io::Result<(Vec<FileEntry>, Vec<Todo>)> {
     cache.load(path);
     let entries: Vec<(fs::DirEntry, fs::Metadata)> = fs::read_dir(path)?
         .flatten()
@@ -277,8 +344,9 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
             Some((stem, (m.last_write_time(), m.len(), online_only(m))))
         })
         .collect();
+    let reading = cache.reading.lock().unwrap();
     let mut files = Vec::new();
-    let mut todo = Vec::new(); // (index in files, stamp, extension, sidecar) of files the cache doesn't know
+    let mut todo = Vec::new();
     for (entry, meta) in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         let lower = name.to_lowercase();
@@ -296,8 +364,10 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
         let sidecar = sidecars.get(stem).filter(|&&(.., off)| raw && !off).map(|&(t, len, _)| (t, len));
         let stamp = (meta.last_write_time(), meta.len(), sidecar, online);
         let known = cache.files.lock().unwrap().get(&path).filter(|c| c.0 == stamp).map(|c| (c.1.clone(), c.2));
-        if known.is_none() {
-            todo.push((files.len(), stamp, ext.to_string(), sidecar.is_some()));
+        let pending = known.is_none();
+        if pending && !reading.contains(&path) {
+            let (ext, sidecar) = (ext.to_string(), sidecar.is_some());
+            todo.push(Todo { i: files.len(), path: path.clone(), stamp, ext, raw, online, modified, sidecar });
         }
         let (m, preview) = known.unwrap_or_default();
         files.push(FileEntry {
@@ -308,38 +378,62 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
             raw,
             media: raw || MEDIA_EXT.contains(&ext),
             online,
+            pending,
             preview,
             meta: m,
         });
     }
-    // New files are read several at once: each takes a few small reads, which wait on the disk (or the network)
-    // far longer than they take to parse.
-    let next = AtomicUsize::new(0);
-    let read: Vec<_> = std::thread::scope(|s| {
-        let workers: Vec<_> = (0..todo.len().min(READERS))
-            .map(|_| {
-                s.spawn(|| {
-                    let mut done = Vec::new();
-                    while let Some(&(i, stamp, ref ext, sidecar)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let (f, path) = (&files[i], Path::new(&files[i].path));
-                        done.push((i, stamp, read(path, ext, f.raw, f.online, f.modified, sidecar.then(|| path.with_extension("xmp")))));
-                    }
-                    done
-                })
-            })
-            .collect();
-        workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
-    });
-    if !read.is_empty() {
-        let mut known = cache.files.lock().unwrap();
-        for (i, stamp, (m, preview)) in read {
-            known.insert(PathBuf::from(&files[i].path), (stamp, m.clone(), preview));
-            (files[i].meta, files[i].preview) = (m, preview);
-        }
-        drop(known);
-        cache.save(path, &files);
+    // In name order, as the grid starts: a NAS lists its files in an order of its own, and the top of the grid would
+    // wait for the whole folder.
+    todo.sort_by_cached_key(|t| files[t.i].name.to_lowercase());
+    Ok((files, todo))
+}
+
+/// Reads `todo` into `files` and the cache, 16 at a time while `go_on` holds, handing what was read to `done` about
+/// every quarter second; then saves the folder's reads. Several at once: each photo takes a few small reads, which
+/// wait on the disk (or the network) far longer than they take to parse.
+fn read_into(
+    folder: &Path,
+    cache: &MetaCache,
+    files: &mut [FileEntry],
+    todo: &[Todo],
+    go_on: &(dyn Fn() -> bool + Sync),
+    done: &mut dyn FnMut(Vec<FileEntry>),
+) {
+    if todo.is_empty() {
+        return;
     }
-    Ok(files)
+    let next = AtomicUsize::new(0);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        for _ in 0..todo.len().min(READERS) {
+            let (tx, next) = (tx.clone(), &next);
+            s.spawn(move || {
+                while go_on()
+                    && let Some(t) = todo.get(next.fetch_add(1, Ordering::Relaxed))
+                {
+                    let sidecar = t.sidecar.then(|| t.path.with_extension("xmp"));
+                    let _ = tx.send((t, read(&t.path, &t.ext, t.raw, t.online, t.modified, sidecar)));
+                }
+            });
+        }
+        drop(tx);
+        let (mut batch, mut sent) = (Vec::new(), Instant::now());
+        for (t, (m, preview)) in rx {
+            cache.files.lock().unwrap().insert(t.path.clone(), (t.stamp, m.clone(), preview));
+            let f = &mut files[t.i];
+            (f.meta, f.preview, f.pending) = (m, preview, false);
+            batch.push(f.clone());
+            if sent.elapsed() > Duration::from_millis(250) {
+                done(std::mem::take(&mut batch));
+                sent = Instant::now();
+            }
+        }
+        if !batch.is_empty() {
+            done(batch);
+        }
+    });
+    cache.save(folder, files);
 }
 
 /// Reads a photo's metadata and finds its preview. Never opens an online-only file: that would download it.
@@ -492,6 +586,45 @@ mod tests {
     fn network_paths() {
         assert!(on_network(Path::new(r"\\nas\home\Photos")) && on_network(Path::new(r"\\?\UNC\nas\home")));
         assert!(!on_network(&std::env::temp_dir()) && !on_network(Path::new("relative")));
+    }
+
+    /// A listing that can't wait comes back at once with its photos pending; they follow, read. Listed again meanwhile,
+    /// they aren't read a second time.
+    #[test]
+    fn photos_follow_their_listing() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::{Arc, mpsc};
+        let dir = std::env::temp_dir().join(format!("index-soon-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for n in ["a", "b"] {
+            fs::write(dir.join(format!("{n}.nef")), b"x").unwrap();
+        }
+        fs::write(dir.join("a.xmp"), r#"<x xmp:Rating="2"/>"#).unwrap();
+        let cache: &'static MetaCache = Box::leak(Box::new(MetaCache::default()));
+        let open = Arc::new(AtomicBool::new(false)); // holds the readers until both listings are back
+        let gate = open.clone();
+        let go_on = move || {
+            while !gate.load(Ordering::SeqCst) {
+                std::thread::yield_now();
+            }
+            true
+        };
+        let (tx, rx) = mpsc::channel();
+        let first = list_soon(&dir, cache, Duration::ZERO, go_on, move |batch| tx.send(batch).unwrap()).unwrap();
+        let (tx2, rx2) = mpsc::channel::<Vec<FileEntry>>();
+        let second = list_soon(&dir, cache, Duration::ZERO, || true, move |batch| tx2.send(batch).unwrap()).unwrap();
+        open.store(true, Ordering::SeqCst);
+        let mut read = Vec::new();
+        while read.len() < 2 {
+            read.extend(rx.recv_timeout(Duration::from_secs(10)).unwrap());
+        }
+        read.sort_by(|a, b| a.name.cmp(&b.name));
+        let listed = list(&dir, cache).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(first.iter().chain(&second).all(|f| f.pending), "nothing read yet");
+        assert!(rx2.recv().is_err(), "the second listing read nothing itself");
+        assert_eq!(read.iter().map(|f| (f.pending, f.meta.rating)).collect::<Vec<_>>(), [(false, 2), (false, 0)]);
+        assert!(listed.iter().all(|f| !f.pending), "known once read");
     }
 
     /// Index starts in the folder it showed last, or in the fallback (Pictures) once that folder is gone.

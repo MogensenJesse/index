@@ -30,7 +30,7 @@ struct AppState {
     /// The folder on screen; the poller reports when its files change.
     watched: Mutex<PathBuf>,
     /// Metadata already read, so the folder's reloads stay cheap.
-    meta: fs::MetaCache,
+    meta: &'static fs::MetaCache,
     /// Where grid thumbnails of raw and JPEG files are kept.
     thumbs: PathBuf,
     /// A DNG conversion runs; one at a time.
@@ -165,14 +165,30 @@ async fn subfolders(path: String) -> Result<Vec<fs::Folder>, String> {
     tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
 }
 
-/// The folder's files; a newly opened folder is also remembered for the next start.
+/// Photos of `folder` read after its listing came back (`fs::list_soon`).
+#[derive(Clone, serde::Serialize)]
+struct FilesRead {
+    folder: String,
+    files: Vec<fs::FileEntry>,
+}
+
+/// The folder's files; a newly opened folder is also remembered for the next start. Photos not read within 0.3 s
+/// follow in "files-read" events while the folder stays open.
 #[tauri::command]
 async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileEntry>, String> {
+    let name = path.clone();
     let path = PathBuf::from(path);
     // Watched from the start: a slow folder's listing can finish after the one opened next.
     let opened = std::mem::replace(&mut *app.state::<AppState>().watched.lock().unwrap(), path.clone()) != path;
     let (handle, folder) = (app.clone(), path.clone());
-    let files = tauri::async_runtime::spawn_blocking(move || fs::list(&folder, &handle.state::<AppState>().meta))
+    let files = tauri::async_runtime::spawn_blocking(move || {
+        let (meta, watcher, here) = (handle.state::<AppState>().meta, handle.clone(), folder.clone());
+        let go_on = move || *watcher.state::<AppState>().watched.lock().unwrap() == here;
+        let read = move |files| {
+            let _ = handle.emit("files-read", FilesRead { folder: name.clone(), files });
+        };
+        fs::list_soon(&folder, meta, Duration::from_millis(300), go_on, read)
+    })
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
@@ -449,7 +465,7 @@ pub fn run() {
             let config = app.path().app_config_dir().unwrap_or_else(|_| std::env::temp_dir().join("index"));
             app.manage(AppState {
                 watched: Mutex::default(),
-                meta: fs::MetaCache::saved_in(cache.join("meta")),
+                meta: Box::leak(Box::new(fs::MetaCache::saved_in(cache.join("meta")))), // read on in the background
                 thumbs,
                 converting: AtomicBool::new(false),
                 exporting: AtomicBool::new(false),

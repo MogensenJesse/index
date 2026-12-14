@@ -74,6 +74,7 @@ export function Photo({ file, sizes }: { file: FileEntry; sizes: Size[] }) {
         {typeOf(file.name)}
       </span>
     );
+  if (file.pending) return <span className="reading" title="Reading this photo" />;
   // "done" but still listed online-only: the reload that shows the downloaded file hasn't arrived yet.
   if (fetch === "downloading" || (fetch === "done" && file.online))
     return <Note glyph={GLYPH.cloudDownload} text="Downloading…" title="Downloading from your NAS" busy />;
