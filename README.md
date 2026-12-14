@@ -47,7 +47,7 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   `Originals\`. `quantize.rs`: before that, rounds the raw values to steps of one noise sigma (from the DNG's
   NoiseProfile), which halves the DNG without a visible change.
   `rename.rs`: batch rename by name stem, two-phase. `stacks.rs`: stacks per folder in a hidden `.index-stacks.json`,
-  so QSync carries them along. `download.rs`: online-only photos download three at a time in grid order.
+  so QSync carries them along; `filters.rs`: the folder's filters, the same way (`.index-filters.json`). `download.rs`: online-only photos download three at a time in grid order.
   `style.rs`: My Style, which learns your edits and edits unedited DNGs and raw files the same way: the look of the
   best-fitting edit, with each slider and named mask strength predicted per photo and corrected by the photos you
   already edited in the folder (temperature by those in the same light; a photo only brightened to judge it counts as

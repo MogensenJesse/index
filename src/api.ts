@@ -107,6 +107,9 @@ export const api = {
   renameFiles: (folder: string, pairs: [string, string][]) => invoke<void>("rename_files", { folder, pairs }),
   loadStacks: (folder: string) => invoke<string[][]>("load_stacks", { folder }),
   saveStacks: (folder: string, stacks: string[][]) => invoke<void>("save_stacks", { folder, stacks }),
+  /** The folder's filters as last left (saved in the folder), ticked values per facet. */
+  loadFilters: (folder: string) => invoke<Record<string, string[]>>("load_filters", { folder }),
+  saveFilters: (folder: string, filters: Record<string, string[]>) => invoke<void>("save_filters", { folder, filters }),
   /** Pastes the copied settings of the ticked groups; returns failures. */
   pasteDevelop: (paths: string[], groups: string[]) => invoke<string[]>("paste_develop", { paths, groups }),
   onDownload: (handler: (e: DownloadEvent) => void) => listen<DownloadEvent>("download", (e) => handler(e.payload)),

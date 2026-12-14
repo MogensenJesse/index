@@ -5,6 +5,7 @@ mod download;
 mod export;
 mod features;
 mod files;
+mod filters;
 mod fs;
 mod jpeg;
 mod predict;
@@ -113,6 +114,21 @@ async fn rename_files(folder: String, pairs: Vec<(String, String)>) -> Result<()
 #[tauri::command]
 async fn load_stacks(folder: String) -> Result<Vec<Vec<String>>, String> {
     stacks::load(Path::new(&folder))
+}
+
+/// The folder's saved filters (see filters.rs).
+#[tauri::command]
+async fn load_filters(folder: String) -> Result<filters::Filters, String> {
+    filters::load(Path::new(&folder))
+}
+
+#[tauri::command]
+async fn save_filters(folder: String, filters: filters::Filters) -> Result<(), String> {
+    let folder = PathBuf::from(folder);
+    if !folder.is_dir() {
+        return Err("folder not found".into());
+    }
+    filters::save(&folder, filters)
 }
 
 #[tauri::command]
@@ -511,7 +527,9 @@ pub fn run() {
             paste_develop,
             rename_files,
             load_stacks,
-            save_stacks
+            save_stacks,
+            load_filters,
+            save_filters
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

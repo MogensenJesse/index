@@ -69,6 +69,15 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     save_atomic(path, |tmp| fs::write(tmp, bytes))
 }
 
+/// write_atomic for one of Index's hidden files in a folder (stacks, filters). Windows refuses to replace a hidden
+/// file, so it's unhidden first and hidden again after.
+pub fn write_hidden(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    crate::win::set_hidden(path, false);
+    write_atomic(path, bytes)?;
+    crate::win::set_hidden(path, true);
+    Ok(())
+}
+
 /// As write_atomic, for a writer that saves to a path itself (libvips): `save` writes the hidden file.
 pub fn save_atomic(path: &Path, save: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     static N: AtomicU64 = AtomicU64::new(0);

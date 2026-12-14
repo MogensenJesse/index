@@ -43,7 +43,8 @@ export default function Filter() {
       {SECTIONS.map(({ facet, title, order }) => (
         <section key={facet}>
           <h3 className="t-caption">{title}</h3>
-          {[...counts[facet].keys()]
+          {/* Ticked values show even when no file has them (a remembered filter), so they can be unticked. */}
+          {[...new Set([...counts[facet].keys(), ...filters[facet]])]
             .sort((a, b) => rank(order, a) - rank(order, b) || a.localeCompare(b))
             .map((value) => {
               const on = filters[facet].includes(value);
@@ -58,7 +59,7 @@ export default function Filter() {
                   <span className="check" />
                   {facet === "label" && LABEL_COLORS[value] && <span className="dot" style={{ background: LABEL_COLORS[value] }} />}
                   <span className="value">{value}</span>
-                  <span className="count">{counts[facet].get(value)}</span>
+                  <span className="count">{counts[facet].get(value) ?? 0}</span>
                 </button>
               );
             })}

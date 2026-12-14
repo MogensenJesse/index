@@ -139,6 +139,16 @@ export const useApp = create<AppState>()(
       // The open folder's photos read in the background so far: a listing taken before they were read, or one that
       // arrives after them, still gets them.
       let read = new Map<string, FileEntry>();
+      let unsaved: string | null = null; // the folder whose filters couldn't be saved, told once
+      // The open folder's filters into the folder, so it opens filtered as you left it.
+      const saveFilters = () => {
+        const { folder, filters } = get();
+        if (!folder) return;
+        api.saveFilters(folder, filters).catch((e) => {
+          if (unsaved !== folder) get().notify(String(e), true);
+          unsaved = folder;
+        });
+      };
       async function load(path: string, history: Pick<AppState, "back" | "forward">) {
         const n = ++asked;
         const same = path === get().folder;
@@ -158,6 +168,17 @@ export const useApp = create<AppState>()(
           .loadStacks(path)
           .then((stacks) => get().folder === path && set({ stacks }))
           .catch((e) => get().folder === path && get().notify(String(e), true));
+        // The filters it was left with, unless you've ticked something meanwhile.
+        if (!same)
+          api
+            .loadFilters(path)
+            .then((saved) => {
+              if (get().folder !== path || get().filters !== NO_FILTERS) return;
+              const filters = { ...NO_FILTERS };
+              for (const facet of Object.keys(NO_FILTERS) as Facet[]) if (Array.isArray(saved[facet])) filters[facet] = saved[facet].map(String);
+              if (Object.values(filters).some((v) => v.length)) set({ filters });
+            })
+            .catch((e) => get().folder === path && get().notify(String(e), true));
         try {
           const [listed, folders] = await Promise.all([api.listFiles(path), api.subfolders(path).catch(() => [] as Folder[])]);
           if (get().folder !== path || n < shown) return; // ignore answers for a folder already left, or outdated
@@ -277,8 +298,12 @@ export const useApp = create<AppState>()(
           const current = get().filters[facet];
           const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
           set({ filters: { ...get().filters, [facet]: next } });
+          saveFilters();
         },
-        clearFilters: () => set({ filters: NO_FILTERS }),
+        clearFilters: () => {
+          set({ filters: NO_FILTERS });
+          saveFilters();
+        },
         select: (visible, index, mode) => {
           const path = visible[index]?.path;
           if (!path) return;

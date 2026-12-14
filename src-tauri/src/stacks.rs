@@ -5,8 +5,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::win;
-
 const FILE: &str = ".index-stacks.json";
 /// The name before the app was called Index: still read, and removed on the next save.
 const OLD_FILE: &str = ".photo-browser-stacks.json";
@@ -48,10 +46,7 @@ pub fn save(folder: &Path, stacks: &[Vec<String>]) -> Result<(), String> {
         };
     }
     let text = serde_json::to_string_pretty(&Saved { version: 1, stacks }).map_err(|e| e.to_string())?;
-    // Windows refuses to replace a hidden file, so it's unhidden first and hidden again after.
-    win::set_hidden(&path, false);
-    crate::fs::write_atomic(&path, text.as_bytes()).map_err(io)?;
-    win::set_hidden(&path, true);
+    crate::fs::write_hidden(&path, text.as_bytes()).map_err(io)?;
     let _ = fs::remove_file(&old);
     Ok(())
 }
