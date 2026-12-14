@@ -70,6 +70,13 @@ export function openFiles(paths: string[]) {
     .finally(() => clearTimeout(slow));
 }
 
+/** Opens Photoshop's Image Processor with the photos (Bridge's Tools > Photoshop > Image Processor). */
+export function imageProcessor(paths: string[]) {
+  const s = useApp.getState();
+  s.notify("Opening Image Processor in Photoshop…");
+  api.imageProcessor(paths).catch((e) => s.notify(String(e), true));
+}
+
 /** Copies text to the clipboard and says so. */
 export function copyText(text: string, said = `Copied ${text}`) {
   const { notify } = useApp.getState();

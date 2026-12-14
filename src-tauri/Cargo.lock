@@ -1679,6 +1679,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-window-state",
  "vips-pipeline",
+ "windows",
  "windows-sys 0.101.0",
 ]
 

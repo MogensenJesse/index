@@ -8,6 +8,7 @@ mod files;
 mod filters;
 mod fs;
 mod jpeg;
+mod photoshop;
 mod predict;
 mod preview;
 mod quantize;
@@ -280,6 +281,17 @@ async fn pick_folder(app: tauri::AppHandle, start: Option<String>) -> Option<Str
     picked.into_path().ok().map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Opens Photoshop's Image Processor with the photos among `paths`, as Bridge does (see photoshop.rs). Resolves when
+/// its dialog closes.
+#[tauri::command]
+async fn image_processor(paths: Vec<String>) -> Result<(), String> {
+    let photos: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| fs::opens_in_camera_raw(p) && p.is_file()).collect();
+    if photos.is_empty() {
+        return Err("Pick photos for Image Processor.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || photoshop::image_processor(&photos)).await.map_err(|e| e.to_string())?
+}
+
 /// Photos in Camera Raw via Photoshop, anything else in its default app (see win.rs).
 #[tauri::command]
 async fn open_files(paths: Vec<String>) -> Result<(), String> {
@@ -529,7 +541,8 @@ pub fn run() {
             load_stacks,
             save_stacks,
             load_filters,
-            save_filters
+            save_filters,
+            image_processor
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -75,6 +75,8 @@ export const api = {
   download: (paths: string[]) => invoke<void>("download", { paths }),
   /** Photos open in Camera Raw via Photoshop, other files in their default app. */
   openFiles: (paths: string[]) => invoke<void>("open_files", { paths }),
+  /** Photoshop's Image Processor with these photos, as Bridge hands them over; resolves when its dialog closes. */
+  imageProcessor: (paths: string[]) => invoke<void>("image_processor", { paths }),
   /** Photos My Style has learned from, and whether its image model is on this PC. */
   styleInfo: () => invoke<{ learned: number; model: boolean }>("style_info"),
   /** Runs My Style on photos or folders (reset: forgets everything learned); resolves to its report. */

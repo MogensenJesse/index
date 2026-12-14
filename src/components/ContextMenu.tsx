@@ -3,7 +3,7 @@
 // Elsewhere (tabs, the tree, Favorites, text fields) it shows the list of items it was given.
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { copyFiles, copySettings, copyText, deleteChosen, newFolder, openFiles, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, unstackChosen } from "../actions";
+import { copyFiles, copySettings, copyText, deleteChosen, newFolder, imageProcessor, openFiles, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, unstackChosen } from "../actions";
 import { api, type FileEntry } from "../api";
 import { LABELS, LABEL_COLORS } from "../arrange";
 import { plural } from "../format";
@@ -88,6 +88,7 @@ export function ContextMenu() {
     <div ref={ref} className="menu context" role="menu" style={{ left: at.x, top: at.y }}>
       {subs.length === 1 && !photos.length && item("Open", "Enter", () => useApp.getState().open(subs[0].path))}
       {photos.length > 0 && item("Open in Camera Raw", "Enter", () => openFiles(photos.map((f) => f.path)))}
+      {photos.length > 0 && item("Open in Image Processor…", "", () => imageProcessor(photos.map((f) => f.path)))}
       {item(at.here ? "Open in Explorer" : "Show in Explorer", "", () => api.reveal(paths[0], !!at.here).catch(fail))}
       {item(paths.length > 1 ? `Copy ${paths.length} paths` : "Copy path", "", copyPaths)}
       {pinnable && item(pinned ? "Unpin from Favorites" : "Pin to Favorites", "", () => useApp.getState().togglePin(paths[0]))}
