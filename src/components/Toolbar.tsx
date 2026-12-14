@@ -201,6 +201,9 @@ export default function Toolbar() {
       <div className="drag" data-tauri-drag-region />
       <Search />
 
+      <button className="btn ghost icon" title="Get photos from a memory card" onClick={() => useApp.getState().setDialog("import")}>
+        <Icon glyph={GLYPH.camera} />
+      </button>
       <ConvertButton />
       <DownloadToggle />
       <button className="btn ghost icon" title="Panels, layout and theme" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={GLYPH.more} /></button>

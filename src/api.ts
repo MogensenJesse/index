@@ -78,6 +78,22 @@ export const api = {
   download: (paths: string[]) => invoke<void>("download", { paths }),
   /** Photos open in Camera Raw via Photoshop, other files in their default app. */
   openFiles: (paths: string[]) => invoke<void>("open_files", { paths }),
+  /** Memory cards: removable drives with a DCIM folder. */
+  cards: () => invoke<string[]>("cards"),
+  /** The photos and videos on a card (under its DCIM) or in a folder, read like a folder's. */
+  scanCard: (source: string) => invoke<FileEntry[]>("scan_card", { source }),
+  /** The file names in each folder (none for a folder that isn't there yet). */
+  namesIn: (folders: string[]) => invoke<string[][]>("names_in", { folders }),
+  /** Copies [from, to] pairs, never over a file, then converts the raw files to DNG when `dng`; progress arrives
+   * through onImportProgress. */
+  importFiles: (pairs: [string, string][], dng: boolean) => invoke<void>("import_files", { pairs, dng }),
+  /** Stops the import after the file being copied. */
+  stopImport: () => invoke<void>("stop_import"),
+  onImportProgress: (handler: (p: ImportProgress) => void) => listen<ImportProgress>("import-progress", (e) => handler(e.payload)),
+  /** A drive came or went. */
+  onDrivesChanged: (handler: () => void) => listen("drives-changed", () => handler()),
+  /** A memory card was put in: its drive, "E:\". */
+  onCardInserted: (handler: (drive: string) => void) => listen<string>("card-inserted", (e) => handler(e.payload)),
   /** Photoshop's Image Processor with these photos, as Bridge hands them over; resolves when its dialog closes. */
   imageProcessor: (paths: string[]) => invoke<void>("image_processor", { paths }),
   /** Photos My Style has learned from, and whether its image model is on this PC. */
@@ -134,6 +150,18 @@ export interface StyleProgress {
   text: string;
   done: number;
   total: number;
+}
+
+export interface ImportProgress {
+  total: number;
+  done: number;
+  bytes: number;
+  totalBytes: number;
+  /** Converting the copied raw files to DNG: [done, total]. */
+  converting: [number, number] | null;
+  /** "file name: reason" per file not copied or converted. */
+  failed: string[];
+  finished: boolean;
 }
 
 export interface ConvertProgress {

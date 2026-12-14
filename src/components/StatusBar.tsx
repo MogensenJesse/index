@@ -42,6 +42,11 @@ export function Notice() {
         <div className={notice.error ? "toast error" : "toast"}>
           {notice.error && <Icon glyph={GLYPH.warning} />}
           {notice.text}
+          {notice.action && (
+            <button className="btn sm" onClick={() => (useApp.setState({ notice: null }), notice.action!.run())}>
+              {notice.action.label}
+            </button>
+          )}
         </div>
       )}
     </div>

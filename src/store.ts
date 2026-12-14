@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
+import { IMPORT_DEFAULTS, type ImportOptions } from "./dialogs/importPlan";
 
 export type Theme = "dark" | "neutral" | "light";
 
@@ -18,7 +19,14 @@ export type MenuEntry = { label: string; keys?: string; run: () => void; disable
  *  AVIF) and color profile (sRGB when missing, as in rows saved before there was a choice). */
 export type ExportRow = { size: string; format: ExportFormat; suffix: string; quality: number; profile?: ExportProfile };
 export type Menu = { x: number; y: number; here?: boolean; items?: MenuEntry[] };
-export type Dialog = "paste" | "rename" | "stack";
+export type Dialog = "paste" | "rename" | "stack" | "import";
+
+/** A passing message (done, or what went wrong), with a button when there's something to do about it. */
+export interface Notice {
+  text: string;
+  error: boolean;
+  action?: { label: string; run: () => void };
+}
 
 interface AppState {
   folder: string | null;
@@ -50,7 +58,7 @@ interface AppState {
   /** DNGs that got pasted settings, with when (unix seconds): their preview is outdated until Camera Raw saves them. */
   pasted: Record<string, number>;
   /** A short message in the status bar (done, or what went wrong). */
-  notice: { text: string; error: boolean } | null;
+  notice: Notice | null;
   /** Right-click menu position (here: on empty space, so it's about the open folder); the open dialog; Camera Raw
    * settings copied (source name, groups with counts). */
   menu: Menu | null;
@@ -75,7 +83,9 @@ interface AppState {
   /** Replaces the folder's stacks and saves them into the folder. */
   setStacks: (stacks: string[][]) => Promise<void>;
   toggleStack: (key: string) => void;
-  notify: (text: string, error?: boolean) => void;
+  notify: (text: string, error?: boolean, action?: Notice["action"]) => void;
+  /** Get photos' choices (see importPlan.ts), remembered. */
+  importOptions: ImportOptions;
   /** Rating and/or label on these files: shown at once, written to their XMP, put back if that fails. */
   setMeta: (paths: string[], change: { rating?: number; label?: string | null }) => Promise<void>;
   goBack: () => void;
@@ -219,6 +229,7 @@ export const useApp = create<AppState>()(
         fetching: {},
         fetchedFor: null,
         notice: null,
+        importOptions: IMPORT_DEFAULTS,
         menu: null,
         dialog: null,
         clip: null,
@@ -249,10 +260,10 @@ export const useApp = create<AppState>()(
           if (!expanded.delete(key)) expanded.add(key);
           set({ expanded });
         },
-        notify: (text, error = false) => {
-          const notice = { text, error };
+        notify: (text, error = false, action) => {
+          const notice = { text, error, action };
           set({ notice });
-          setTimeout(() => get().notice === notice && set({ notice: null }), error ? 8000 : 4000);
+          setTimeout(() => get().notice === notice && set({ notice: null }), error || action ? 8000 : 4000);
         },
         setMeta: async (paths, change) => {
           const before = get().files;
@@ -371,7 +382,7 @@ export const useApp = create<AppState>()(
     {
       name: "index",
       // The folder is remembered by the app itself (see startFolder), not here.
-      partialize: (s) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest }),
+      partialize: (s) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions }),
     },
   ),
 );

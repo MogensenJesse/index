@@ -25,6 +25,7 @@ export const GLYPH = {
   search: "\uE721",
   add: "\uE710",
   remove: "\uE738",
+  camera: "\uE722",
 };
 
 export function Icon({ glyph, spin, pulse, className = "" }: { glyph: string; spin?: boolean; pulse?: boolean; className?: string }) {

@@ -249,6 +249,7 @@ button.pill:hover { filter: brightness(1.12); }
   font-size: var(--text-small); overflow-wrap: anywhere; pointer-events: none; animation: toast-in 0.18s var(--ease);
 }
 .toast.error .icon { color: var(--danger); }
+.toast .btn { pointer-events: auto; }
 @keyframes toast-in { from { opacity: 0; translate: -50% 6px; } }
 
 /* Tooltip: what a control does, after a short hover or on keyboard focus (Tooltip.tsx shows one for every title). */

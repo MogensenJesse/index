@@ -11,6 +11,7 @@ import { Tooltip } from "./components/Tooltip";
 import Toolbar from "./components/Toolbar";
 import { PasteDialog } from "./dialogs/PasteDialog";
 import { RenameDialog } from "./dialogs/RenameDialog";
+import { ImportDialog } from "./dialogs/ImportDialog";
 import { StackDialog } from "./dialogs/StackDialog";
 import { installShortcuts } from "./keys";
 import { initLayout, tabMenu, toggleMaximize } from "./layout";
@@ -90,6 +91,10 @@ export default function App() {
     const off = api.onFolderChanged(() => useApp.getState().refresh());
     const offDownload = api.onDownload((e) => useApp.getState().onDownload(e));
     const offRead = api.onFilesRead((e) => useApp.getState().onFilesRead(e));
+    const offDrives = api.onDrivesChanged(() => api.places().then((places) => useApp.setState({ places })));
+    const offCard = api.onCardInserted((drive) =>
+      useApp.getState().notify(`Memory card in ${drive.slice(0, 2)}`, false, { label: "Get photos", run: () => useApp.getState().setDialog("import") }),
+    );
     const offKeys = installShortcuts();
     // "Download selected": the chosen online-only photos download, instead of whatever was still waiting.
     const offSelect = useApp.subscribe((s, prev) => {
@@ -104,6 +109,8 @@ export default function App() {
       off.then((unlisten) => unlisten());
       offDownload.then((unlisten) => unlisten());
       offRead.then((unlisten) => unlisten());
+      offDrives.then((unlisten) => unlisten());
+      offCard.then((unlisten) => unlisten());
     };
   }, []);
 
@@ -125,6 +132,7 @@ export default function App() {
       <PasteDialog />
       <RenameDialog />
       <StackDialog />
+      <ImportDialog />
       <Notice />
       <Tooltip />
     </div>

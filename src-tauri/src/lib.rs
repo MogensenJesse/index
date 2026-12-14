@@ -7,6 +7,7 @@ mod features;
 mod files;
 mod filters;
 mod fs;
+mod import;
 mod jpeg;
 mod photoshop;
 mod predict;
@@ -40,6 +41,9 @@ struct AppState {
     converting: AtomicBool,
     /// An export runs; one at a time.
     exporting: AtomicBool,
+    /// Photos are being copied from a card; one import at a time. `stop_import` asks it to stop after this file.
+    importing: AtomicBool,
+    stop_import: AtomicBool,
     /// Develop settings copied with Ctrl+Alt+C, waiting to be pasted.
     clip: Mutex<Vec<xmp::Prop>>,
     /// The app's settings folder (the last folder shown is remembered there).
@@ -222,6 +226,62 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileE
 #[tauri::command]
 async fn start_folder(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<PathBuf>, String> {
     Ok(fs::start_folder(&state.config, app.path().picture_dir().ok()))
+}
+
+/// Memory cards: removable drives with a DCIM folder.
+#[tauri::command]
+async fn cards() -> Vec<String> {
+    fs::drives().into_iter().filter(|d| d.kind == "removable" && Path::new(&d.path).join("DCIM").is_dir()).map(|d| d.path).collect()
+}
+
+/// The photos and videos on a card (or in a folder) to import, read like a folder's (see import.rs).
+#[tauri::command]
+async fn scan_card(source: String, state: State<'_, AppState>) -> Result<Vec<fs::FileEntry>, String> {
+    let meta = state.meta;
+    tauri::async_runtime::spawn_blocking(move || import::scan(Path::new(&source), meta)).await.map_err(|e| e.to_string())
+}
+
+/// The file names already in each folder (none for a folder that doesn't exist yet), so an import picks free names.
+#[tauri::command]
+async fn names_in(folders: Vec<String>) -> Vec<Vec<String>> {
+    folders
+        .iter()
+        .map(|f| std::fs::read_dir(f).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default())
+        .collect()
+}
+
+/// Copies (source, target) pairs in the background, then converts the raw files to DNG when `dng` is set, with
+/// `import-progress` events. Never overwrites (see import.rs).
+#[tauri::command]
+async fn import_files(pairs: Vec<(String, String)>, dng: bool, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let exe = if dng { Some(convert::converter().ok_or("Adobe DNG Converter wasn't found. Install it (free, from adobe.com), or untick Convert to DNG.")?) } else { None };
+    let pairs: Vec<(PathBuf, PathBuf)> = pairs.into_iter().map(|(s, t)| (PathBuf::from(s), PathBuf::from(t))).collect();
+    if pairs.iter().any(|(s, t)| !s.is_file() || !t.is_absolute()) {
+        return Err("Some photos are no longer on the card.".into());
+    }
+    if state.importing.swap(true, Ordering::SeqCst) {
+        return Err("An import is already running.".into());
+    }
+    state.stop_import.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        if exe.is_some() {
+            state.converting.store(true, Ordering::SeqCst);
+        }
+        import::run(&pairs, exe.as_deref(), &state.stop_import, |p| {
+            let _ = app.emit("import-progress", p);
+        });
+        folder_changed(&app); // the open folder may be one the photos went to
+        state.converting.store(false, Ordering::SeqCst);
+        state.importing.store(false, Ordering::SeqCst);
+    });
+    Ok(())
+}
+
+/// Stops the import after the file being copied.
+#[tauri::command]
+fn stop_import(state: State<'_, AppState>) {
+    state.stop_import.store(true, Ordering::SeqCst);
 }
 
 /// Converts raw files of one folder to DNG in the background, with `convert-progress` events; the originals move to
@@ -457,10 +517,23 @@ fn video(path: &str, range: Option<&str>) -> Response<Vec<u8>> {
 fn poll_changes(app: tauri::AppHandle) {
     let state = app.state::<AppState>();
     let (mut last, mut settling, mut skip) = ((PathBuf::new(), 0), false, 0);
+    let mut drives = fs::drive_mask();
     loop {
         std::thread::sleep(Duration::from_secs(1));
         if std::mem::take(&mut state.reload.lock().unwrap().1) {
             folder_changed(&app);
+        }
+        // A drive came or went (no drive is read for this): Places updates, and a memory card put in is announced.
+        let now = fs::drive_mask();
+        if now != drives {
+            let _ = app.emit("drives-changed", ());
+            for d in (0..26u8).filter(|i| now & !drives & (1 << i) != 0) {
+                let root = format!("{}:\\", (b'A' + d) as char);
+                if Path::new(&root).join("DCIM").is_dir() {
+                    let _ = app.emit("card-inserted", root);
+                }
+            }
+            drives = now;
         }
         let folder = state.watched.lock().unwrap().clone();
         if folder == last.0 && skip > 0 {
@@ -519,6 +592,8 @@ pub fn run() {
                 thumbs,
                 converting: AtomicBool::new(false),
                 exporting: AtomicBool::new(false),
+                importing: AtomicBool::new(false),
+                stop_import: AtomicBool::new(false),
                 clip: Mutex::default(),
                 config,
                 reload: Mutex::default(),
@@ -564,7 +639,12 @@ pub fn run() {
             save_stacks,
             load_filters,
             save_filters,
-            image_processor
+            image_processor,
+            cards,
+            scan_card,
+            names_in,
+            import_files,
+            stop_import
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

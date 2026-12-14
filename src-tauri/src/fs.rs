@@ -115,6 +115,11 @@ pub struct Drive {
 
 /// Drive roots like `C:\` and their kind. GetLogicalDrives and GetDriveTypeW never read the drives, so a disconnected
 /// network drive can't hang them.
+/// The drive letters in use, one bit each (A is bit 0): it changes when a card or USB drive comes or goes.
+pub fn drive_mask() -> u32 {
+    unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() }
+}
+
 pub fn drives() -> Vec<Drive> {
     use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
     let mask = unsafe { GetLogicalDrives() };
@@ -284,8 +289,8 @@ impl MetaCache {
     }
 }
 
-/// The folder's files with every photo read (new ones 16 at a time), for tests and benchmarks; the app uses `list_soon`.
-#[cfg(test)]
+/// The folder's files with every photo read (new ones 16 at a time): a card's folders to import from, tests and
+/// benchmarks. The grid uses `list_soon`.
 pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
     let (mut files, todo) = entries(path, cache)?;
     read_into(path, cache, &mut files, &todo, &|| true, &mut |_| {});
