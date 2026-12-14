@@ -75,7 +75,7 @@ export function ImportDialog() {
     return () => void off.then((unlisten) => unlisten());
   }, []);
 
-  // Done: the photos' folder opens as chosen, unless something needs reading first.
+  // Done: the photos' folder opens if you asked, unless something needs reading first.
   useEffect(() => {
     if (!progress?.finished) return;
     const s = useApp.getState();
@@ -83,9 +83,7 @@ export function ImportDialog() {
     if (progress.failed.length) return s.notify(`${plural(progress.failed.length, "problem")} getting photos${stopped}`, true);
     s.notify(`Got ${plural(progress.done, "file")}${stopped}`);
     close();
-    const where = goesTo.current;
-    if (where && s.importOptions.after === "index") s.open(where);
-    if (where && s.importOptions.after === "explorer") api.reveal(where, true).catch((e) => s.notify(String(e), true));
+    if (goesTo.current && s.importOptions.openWhenDone) s.open(goesTo.current);
   }, [progress?.finished]);
 
   const days = useMemo(() => byDay(files ?? []), [files]);
@@ -300,12 +298,9 @@ function Options({ options: o, example, change, chooseDest, disabled }: { option
         {COMPRESSIONS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
       </select>
       <span className="dim">{o.dng ? `${COMPRESSIONS.find((c) => c.id === compression)?.hint} The raw files go into an Originals subfolder.` : "Raw files are copied as they are."}</span>
-      <span className="opt">When done</span>
-      <select className="field" aria-label="When done" value={o.after} onChange={(e) => change({ after: e.target.value as ImportOptions["after"] })}>
-        <option value="index">Open the photos' folder here</option>
-        <option value="explorer">Open the photos' folder in Explorer</option>
-        <option value="stay">Stay where I am</option>
-      </select>
+      <label className="opt">
+        <input type="checkbox" className="check" checked={o.openWhenDone} onChange={(e) => change({ openWhenDone: e.target.checked })} /> Open the photos' folder when done
+      </label>
     </fieldset>
   );
 }

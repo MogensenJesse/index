@@ -20,8 +20,8 @@ export interface ImportOptions {
   digits: number;
   /** Raw files become DNGs after copying (originals into Originals\). */
   dng: boolean;
-  /** When the photos are in: open their folder in Index or in Explorer, or neither. */
-  after: "index" | "explorer" | "stay";
+  /** When the photos are in, Index opens their folder. */
+  openWhenDone: boolean;
 }
 
 export const IMPORT_DEFAULTS: ImportOptions = {
@@ -34,7 +34,7 @@ export const IMPORT_DEFAULTS: ImportOptions = {
   start: 1,
   digits: 4,
   dng: true,
-  after: "index",
+  openWhenDone: true,
 };
 
 /** A template under a name that says what it makes, as Bridge's Photo Downloader names them. */
