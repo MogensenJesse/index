@@ -33,10 +33,16 @@ export const typeOf = (name: string) => (name.includes(".") ? name.slice(name.la
 /** EXIF's "YYYY-MM-DD HH:MM:SS" (camera's local time) as a Date. */
 export const exifDate = (text: string) => new Date(text.replace(" ", "T"));
 
-/** C:\Users\me → [C:\, C:\Users, C:\Users\me] with display names. */
+/** C:\Users\me → [C:\, C:\Users, C:\Users\me] with display names; a network path starts at \\server\share. */
 export function crumbs(path: string) {
   const parts = path.split("\\").filter(Boolean);
-  return parts.map((name, i) => ({ name, path: i === 0 ? `${name}\\` : parts.slice(0, i + 1).join("\\") }));
+  const unc = path.startsWith("\\\\");
+  const root = unc ? `\\\\${parts.slice(0, 2).join("\\")}` : `${parts[0]}\\`;
+  const rest = unc ? parts.slice(2) : parts.slice(1);
+  return [
+    ...(parts.length ? [{ name: unc ? root : parts[0], path: root }] : []),
+    ...rest.map((name, i) => ({ name, path: [root.replace(/\\$/, ""), ...rest.slice(0, i + 1)].join("\\") })),
+  ];
 }
 
 /** `"C:/Photos/"` → `C:\Photos`: Explorer's "Copy as path" quotes, forward slashes, a bare drive letter. */

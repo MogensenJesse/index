@@ -72,8 +72,9 @@ pub fn size(jpeg: &[u8]) -> Option<(u32, u32)> {
 pub fn rgb(pixels: Vec<u8>, channels: usize) -> Vec<u8> {
     match channels {
         3 => pixels,
-        1 => pixels.iter().flat_map(|&v| [v, v, v]).collect(),
-        c => pixels.chunks_exact(c).flat_map(|p| [p[0], p[1], p[2]]).collect(),
+        1 | 2 => pixels.chunks_exact(channels).flat_map(|p| [p[0]; 3]).collect(),
+        c if c > 3 => pixels.chunks_exact(c).flat_map(|p| [p[0], p[1], p[2]]).collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -124,5 +125,7 @@ mod tests {
         assert_eq!(app1(&with_app1, b"Exif\0\0"), Some(12..12));
         assert_eq!(app1(&big, b"Exif\0\0"), None);
         assert_eq!(rgb(vec![1, 2], 1), [1, 1, 1, 2, 2, 2]);
+        assert_eq!(rgb(vec![1, 255, 2, 255], 2), [1, 1, 1, 2, 2, 2], "grey with alpha");
+        assert_eq!(rgb(vec![1, 2, 3, 255], 4), [1, 2, 3]);
     }
 }

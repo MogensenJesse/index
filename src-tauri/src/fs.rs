@@ -44,9 +44,35 @@ pub(crate) const RAW_EXT: &[&str] = &["nef", "nrw", "cr2", "cr3", "crw", "arw", 
 /// Photos and videos besides raw files; anything else shows as an icon and never downloads.
 const MEDIA_EXT: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "tif", "tiff", "psd", "psb", "dng", "mp4", "mov"];
 const VIDEO_EXT: &[&str] = &["mp4", "mov"];
-/// Sidecars belong to their photo and are never listed: Camera Raw's settings (.xmp), AI data (.acr), and the
-/// settings My Style replaced (.xmp.bak).
-const SIDECAR_EXT: &[&str] = &["xmp", "acr"];
+
+/// Where My Style keeps the settings it replaced: `photo.xmp.bak` beside a raw file, `photo.dng.xmp.bak` for a DNG
+/// (whose settings are inside it).
+pub fn xmp_backup(photo: &Path) -> PathBuf {
+    if is_raw(photo) {
+        return photo.with_extension("xmp.bak");
+    }
+    let mut name = photo.as_os_str().to_owned();
+    name.push(".xmp.bak");
+    name.into()
+}
+
+/// The hidden files that belong to a photo and go where it goes: a raw file's settings (.xmp), Camera Raw's AI data
+/// (.acr), and the settings My Style replaced. Whether they exist isn't checked.
+pub fn sidecars(photo: &Path) -> Vec<PathBuf> {
+    if is_raw(photo) {
+        vec![photo.with_extension("xmp"), photo.with_extension("acr"), xmp_backup(photo)]
+    } else if ext(photo) == "dng" {
+        vec![photo.with_extension("acr"), xmp_backup(photo)]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether a file name is one of those sidecars, which belong to their photo and are never listed.
+pub fn is_sidecar(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    [".xmp", ".acr", ".xmp.bak"].iter().any(|e| lower.ends_with(e))
+}
 
 /// The extension in lower case, "" when there is none.
 pub fn ext(path: &Path) -> String {
@@ -84,12 +110,17 @@ pub fn write_hidden(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// As write_atomic, for a writer that saves to a path itself (libvips): `save` writes the hidden file.
 pub fn save_atomic(path: &Path, save: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
-    static N: AtomicU64 = AtomicU64::new(0);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.{}-{}.index-tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let tmp = path.with_file_name(format!(".{name}.{}.index-tmp", unique()));
     save(&tmp).and_then(|()| fs::rename(&tmp, path)).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
+}
+
+/// A name part no other file or run of this app uses at the same time: the process and a count.
+pub fn unique() -> String {
+    static N: AtomicU64 = AtomicU64::new(0);
+    format!("{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
 }
 
 /// Where Index remembers the folder on screen between runs (a file, so the installed app and the dev build agree).
@@ -375,7 +406,7 @@ fn entries(path: &Path, cache: &MetaCache) -> std::io::Result<(Vec<FileEntry>, V
         let lower = name.to_lowercase();
         let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
         // Dot-files are tools' data (stacks, temp files).
-        if SIDECAR_EXT.contains(&ext) || lower.ends_with(".xmp.bak") || name.starts_with('.') {
+        if is_sidecar(&name) || name.starts_with('.') {
             continue;
         }
         let path = entry.path();
@@ -515,8 +546,9 @@ pub fn signature(folder: &Path) -> u64 {
     static SEED: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
     let seed = SEED.get_or_init(RandomState::new);
     let Ok(entries) = fs::read_dir(folder) else { return 0 };
-    // Summed, so the order the file system lists them in doesn't matter.
-    entries.flatten().fold(0u64, |sum, e| {
+    // Summed, so the order the file system lists them in doesn't matter. Index's own files (filters, stacks, renames
+    // under way) don't count: ticking a filter mustn't reload the folder.
+    entries.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with(".index-")).fold(0u64, |sum, e| {
         let m = e.metadata().ok();
         sum.wrapping_add(seed.hash_one((e.file_name(), m.as_ref().map(|m| m.len()), m.and_then(|m| m.modified().ok()))))
     })
@@ -539,9 +571,12 @@ mod tests {
         f.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)).unwrap();
         drop(f);
         let rewritten = signature(&dir);
+        fs::write(dir.join(".index-filters.json"), "{}").unwrap();
+        let own = signature(&dir);
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(first, again);
         assert_ne!(first, rewritten);
+        assert_eq!(rewritten, own, "Index's own files don't count");
         assert_eq!(signature(&dir), 0, "a folder that's gone");
     }
 

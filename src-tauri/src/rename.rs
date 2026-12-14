@@ -23,8 +23,13 @@ pub(crate) fn invalid(stem: &str) -> Option<String> {
     }
 }
 
-fn stem_of(name: &str) -> &str {
-    name.rsplit_once('.').map_or(name, |(s, _)| s)
+/// The rest of `name` after the photo name `stem`, kept as written (".NEF"), when the file is that photo's: stem.ext,
+/// or the settings My Style replaced (see fs::xmp_backup: stem.xmp.bak, stem.dng.xmp.bak).
+fn ext_of<'a>(name: &'a str, stem: &str) -> Option<&'a str> {
+    let (head, rest) = (name.get(..stem.len())?, name.get(stem.len()..)?);
+    let lower = rest.to_ascii_lowercase();
+    let ours = rest.is_empty() || rest.rfind('.') == Some(0) || lower == ".xmp.bak" || lower == ".dng.xmp.bak";
+    (head.eq_ignore_ascii_case(stem) && ours).then_some(rest)
 }
 
 /// Renames each `(old stem, new stem)` in `folder`, with every file of that stem, then updates the stacks file.
@@ -40,8 +45,7 @@ pub fn run(folder: &Path, pairs: &[(String, String)]) -> Result<(), String> {
         .collect();
     let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
     for (old, new) in pairs.iter().filter(|(o, n)| o != n) {
-        for name in names.iter().filter(|n| stem_of(n).eq_ignore_ascii_case(old)) {
-            let ext = name.strip_prefix(stem_of(name)).unwrap_or(""); // ".NEF", keeping its case
+        for (name, ext) in names.iter().filter_map(|n| Some((n, ext_of(n, old)?))) {
             moves.push((folder.join(name), folder.join(format!("{new}{ext}"))));
         }
     }
@@ -108,6 +112,16 @@ mod tests {
         assert_eq!(swapped, ("A.NEF".into(), "A.xmp".into(), "B.NEF".into(), "B.JPG".into()));
         assert!(clash.is_err() && bad.is_err(), "{clash:?} {bad:?}");
         assert_eq!(untouched, "B.NEF", "a refused rename changes nothing");
+    }
+
+    /// A photo's backup of replaced settings goes with it, raw or DNG; a longer name that starts the same stays.
+    #[test]
+    fn backups_go_with_their_photo() {
+        let dir = folder(&["A.NEF", "A.xmp", "A.xmp.bak", "D.dng", "D.dng.xmp.bak", "A.b.jpg"]);
+        run(&dir, &[("A".into(), "X".into()), ("D".into(), "E".into())]).unwrap();
+        let after = ["X.NEF", "X.xmp", "X.xmp.bak", "E.dng", "E.dng.xmp.bak", "A.b.jpg"].map(|n| content(&dir, n));
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(after, ["A.NEF", "A.xmp", "A.xmp.bak", "D.dng", "D.dng.xmp.bak", "A.b.jpg"]);
     }
 
     #[test]

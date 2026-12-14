@@ -70,7 +70,10 @@ pub fn video_range(url_path: &str, range: Option<&str>) -> Option<(Vec<u8>, u64,
     let total = meta.len();
     let (start, end) = range.and_then(|r| r.trim().strip_prefix("bytes=")?.split_once('-')).unwrap_or(("0", ""));
     let start: u64 = start.parse().ok().filter(|&s| s < total)?;
-    let end = end.parse::<u64>().map_or(total, |e| e + 1).min(total).min(start + CHUNK);
+    let end = end.parse::<u64>().map_or(total, |e| e.saturating_add(1)).min(total).min(start + CHUNK);
+    if end <= start {
+        return None; // an end before the start
+    }
     let mut f = std::fs::File::open(&file).ok()?;
     f.seek(SeekFrom::Start(start)).ok()?;
     let mut bytes = Vec::with_capacity((end - start) as usize);
@@ -117,6 +120,25 @@ fn shrink(source: &[u8], edge: u32) -> Result<Vec<u8>, vips_pipeline::libvips::e
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ranges of a video: as asked, capped at the file, and a backwards or overflowing one refused or capped, not a
+    /// crash.
+    #[test]
+    fn video_ranges() {
+        let dir = std::env::temp_dir().join(format!("index-range-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("clip.mp4");
+        std::fs::write(&file, b"0123456789").unwrap();
+        let url = format!("/video/{}", percent_encoding::utf8_percent_encode(&file.to_string_lossy(), percent_encoding::NON_ALPHANUMERIC));
+        let got = |range: &str| video_range(&url, Some(range)).map(|(b, start, total)| (String::from_utf8(b).unwrap(), start, total));
+        let results = [got("bytes=2-4"), got("bytes=8-"), got("bytes=6-3"), got("bytes=0-18446744073709551615"), got("bytes=10-")];
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(results[0], Some(("234".into(), 2, 10)));
+        assert_eq!(results[1], Some(("89".into(), 8, 10)));
+        assert_eq!(results[2], None);
+        assert_eq!(results[3], Some(("0123456789".into(), 0, 10)));
+        assert_eq!(results[4], None, "past the end");
+    }
 
     /// A camera JPEG from a NEF becomes a small thumbnail once, then comes from the cache; skipped where absent.
     #[test]

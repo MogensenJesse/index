@@ -19,6 +19,7 @@ export default function Loupe() {
     // Capture phase, so the grid and the app's shortcuts don't also act on these keys.
     const keys = (e: KeyboardEvent) => {
       const s = useApp.getState();
+      if (s.dialog || s.menu) return; // a dialog or menu over the loupe keeps its own keys
       if (e.key === "Escape" && s.zoom) s.setZoom(false); // Esc first goes back to fit
       else if (e.key === "Escape" || e.key === " " || e.key === "Enter") s.setLoupe(false);
       else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {

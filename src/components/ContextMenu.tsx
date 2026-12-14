@@ -7,7 +7,7 @@ import { copyFiles, copySettings, copyText, deleteChosen, newFolder, imageProces
 import { api, type FileEntry } from "../api";
 import { LABELS, LABEL_COLORS } from "../arrange";
 import { plural } from "../format";
-import { chosenNow, useApp } from "../store";
+import { chosenNow, fail, useApp } from "../store";
 import { TIP, loadLearned, style, styleable, useStyle } from "../style";
 
 export function ContextMenu() {
@@ -17,11 +17,13 @@ export function ContextMenu() {
   const folders = useApp((s) => s.folders);
   const selected = useApp((s) => s.selected);
   const ref = useRef<HTMLDivElement>(null);
-  const { setMenu, setDialog, notify } = useApp.getState();
+  const returnTo = useRef<HTMLElement | null>(null); // what had the focus before the menu opened
+  const { setMenu, setDialog } = useApp.getState();
   const close = () => setMenu(null);
 
   useEffect(() => {
     if (!at) return;
+    if (!ref.current?.contains(document.activeElement)) returnTo.current = document.activeElement as HTMLElement | null;
     if (!at.items) ref.current?.querySelector("button")?.focus(); // a list of items leaves the focus: Paste needs the field
     const away = (e: Event) => !ref.current?.contains(e.target as Node) && close();
     const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -32,6 +34,8 @@ export function ContextMenu() {
       window.removeEventListener("mousedown", away);
       window.removeEventListener("keydown", esc);
       window.removeEventListener("blur", close);
+      // Gone with its button: back to where it was (the grid's arrows work again), unless an action put it elsewhere.
+      if (document.activeElement === document.body) returnTo.current?.focus();
     };
   }, [at]);
 
@@ -74,7 +78,6 @@ export function ContextMenu() {
   const subs = at.here ? [] : folders.filter((f) => selected.has(f.path));
   const paths = at.here ? [folder] : [...subs.map((f) => f.path), ...photos.map((f) => f.path)];
   if (!paths.length) return null;
-  const fail = (e: unknown) => notify(String(e), true);
   const item = (label: ReactNode, keys: string, run: () => void, disabled = false) => (
     <button className="menu-item" role="menuitem" disabled={disabled} onClick={() => (close(), run())}>
       <span className="grow">{label}</span>

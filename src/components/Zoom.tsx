@@ -2,6 +2,7 @@
 // dragging (or Esc) goes back to fit. Used by the loupe and by the Preview panel.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isVideo, previewUrl, type FileEntry, type Size } from "../api";
+import { useApp } from "../store";
 import { Photo } from "./Photo";
 
 const TURN: Record<number, number> = { 3: 180, 6: 90, 8: -90 }; // EXIF orientation → degrees
@@ -86,7 +87,13 @@ function Actual({ file, src, spot, onExit }: { file: FileEntry; src: string; spo
   }, [natural]); // only once the image's size is known; spot and box are fixed by then
 
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), onExit());
+    const esc = (e: KeyboardEvent) => {
+      // Not the Esc of a dialog, a menu or a text field.
+      const s = useApp.getState();
+      if (e.key !== "Escape" || s.dialog || s.menu || (e.target instanceof Element && e.target.closest("input, textarea, select"))) return;
+      e.preventDefault();
+      onExit();
+    };
     window.addEventListener("keydown", esc, true);
     return () => window.removeEventListener("keydown", esc, true);
   }, [onExit]);

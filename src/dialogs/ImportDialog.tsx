@@ -9,7 +9,7 @@ import { COMPRESSIONS } from "../components/ConvertButton";
 import { Photo } from "../components/Photo";
 import { formatBytes, plural } from "../format";
 import { GLYPH, Icon } from "../icons";
-import { useApp } from "../store";
+import { fail, useApp } from "../store";
 import { FOLDER_CHOICES, NAME_CHOICES, commonFolder, foldersOf, importProblem, planImport, type Choice, type ImportOptions } from "./importPlan";
 import { useDialog } from "./useDialog";
 
@@ -51,7 +51,7 @@ export function ImportDialog() {
     api.cards().then((c) => {
       setCards(c);
       setSource((s) => c[0] ?? s); // a card that's in, else the folder chosen last time
-    });
+    }, fail);
   }, [open]); // only on opening: a run in progress keeps its progress
 
   // The source's photos, all ticked.
@@ -65,7 +65,7 @@ export function ImportDialog() {
         setFiles(found);
         setPicked(new Set(found.map((f) => f.path)));
       },
-      (e) => live && (setFiles([]), useApp.getState().notify(String(e), true)),
+      (e) => live && (setFiles([]), fail(e)),
     );
     return () => void (live = false);
   }, [open, source]);
@@ -99,6 +99,8 @@ export function ImportDialog() {
 
   async function start() {
     const s = useApp.getState();
+    // Running from the click on: a second click can't start it again while the names are read.
+    setProgress({ total: plan.length, done: 0, bytes: 0, totalBytes: 0, converting: null, failed: [], finished: false });
     try {
       // Names already in the folders, so numbers carry on past them instead of clashing.
       const folders = foldersOf(plan);
@@ -106,21 +108,20 @@ export function ImportDialog() {
       const existing = new Map(folders.map((f, i) => [f.toLowerCase(), new Set(names[i].map((n) => n.toLowerCase()))]));
       const final = planImport(chosen, options, existing);
       goesTo.current = commonFolder(foldersOf(final));
-      setProgress({ total: final.length, done: 0, bytes: 0, totalBytes: 0, converting: null, failed: [], finished: false });
       await api.importFiles(final.map((c) => [c.from.path, c.to]), options.dng ? s.dngCompression : null);
     } catch (e) {
       setProgress(null);
-      s.notify(String(e), true);
+      fail(e);
     }
   }
 
   async function chooseFolder() {
-    const folder = await api.pickFolder(source ?? undefined);
+    const folder = await api.pickFolder(source ?? undefined).catch(fail);
     if (folder) setSource(folder);
   }
 
   async function chooseDest() {
-    const folder = await api.pickFolder(options.dest || undefined);
+    const folder = await api.pickFolder(options.dest || undefined).catch(fail);
     if (folder) change({ dest: folder });
   }
 
@@ -154,7 +155,7 @@ export function ImportDialog() {
       <div className="dialog-actions">
         <span className="grow" />
         {running ? (
-          <button className="btn" onClick={() => api.stopImport()}>Stop</button>
+          <button className="btn" onClick={() => api.stopImport().catch(fail)}>Stop</button>
         ) : (
           <>
             <button className="btn" onClick={close}>Close</button>

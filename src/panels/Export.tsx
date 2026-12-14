@@ -1,12 +1,13 @@
 // Export, after Figma's: one row per output (size, format, and under ⋯ a name suffix, quality and color profile); one
 // click writes every selected photo once per row into the Export folder next to them, or a folder you pick. Raw files
 // go through DNG Converter first so the export has your Camera Raw edits; files are never overwritten (export.rs).
-import { useEffect, useState, type CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
+import { create } from "zustand";
 import { api, type ExportFormat, type ExportProfile, type ExportProgress } from "../api";
 import { SIZE_PRESETS, parseSize } from "../exportSize";
 import { basename, plural } from "../format";
 import { GLYPH, Icon } from "../icons";
-import { useApp, useChosen, type ExportRow } from "../store";
+import { fail, useApp, useChosen, type ExportRow } from "../store";
 
 const NEW_ROW: ExportRow = { size: "2048px", format: "jpg", suffix: "", quality: 90 };
 const FORMATS: Record<ExportFormat, string> = { jpg: "JPG", png: "PNG", webp: "WebP", avif: "AVIF" };
@@ -16,6 +17,10 @@ const PROFILES: Record<ExportProfile, [string, string]> = {
   p3: ["Display P3", "Converted to Display P3, the wider gamut of phone and Mac screens"],
   keep: ["Same as file", "The photo's own colors and profile, unconverted"],
 };
+
+/** The running or last export, outside the panel: closing the panel mid-run doesn't lose it. */
+const useExport = create(() => ({ progress: null as ExportProgress | null }));
+api.onExportProgress((progress) => useExport.setState({ progress }));
 
 /** A menu under the clicked button. */
 function menuAt(e: React.MouseEvent, items: { label: string; run: () => void }[]) {
@@ -86,13 +91,8 @@ export default function Export() {
   const folder = useApp((s) => s.folder);
   const pasted = useApp((s) => s.pasted);
   const chosen = useChosen();
-  const [progress, setProgress] = useState<ExportProgress | null>(null);
+  const progress = useExport((s) => s.progress);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const off = api.onExportProgress(setProgress);
-    return () => void off.then((f) => f());
-  }, []);
 
   const to = dest ?? (folder ? `${folder}\\Export` : null);
   const sizes = rows.map((r) => parseSize(r.size));
@@ -102,7 +102,7 @@ export default function Export() {
   async function start() {
     if (!to || sizes.some((s) => !s)) return;
     setError(null);
-    setProgress(null);
+    useExport.setState({ progress: null });
     try {
       await api.exportPhotos(chosen.map((f) => f.path), rows.map((r, i) => ({ ...r, size: sizes[i]! })), to);
     } catch (e) {
@@ -128,7 +128,7 @@ export default function Export() {
       <div className="export-dest">
         <span className="value" title={to ?? undefined}>{dest ? basename(dest) || dest : "Export, next to the photos"}</span>
         <button className="btn sm" onClick={async () => {
-          const picked = await api.pickFolder(to ?? undefined);
+          const picked = await api.pickFolder(to ?? undefined).catch(fail);
           if (picked) useApp.setState({ exportDest: picked });
         }}>Change…</button>
         {dest && (
@@ -153,7 +153,7 @@ export default function Export() {
           {progress.total - progress.failed.length > 0 && (
             <span>
               Exported {progress.total - progress.failed.length} ·{" "}
-              <button className="btn link" onClick={() => api.reveal(progress.dest, true)}>Show in Explorer</button>
+              <button className="btn link" onClick={() => api.reveal(progress.dest, true).catch(fail)}>Show in Explorer</button>
             </span>
           )}
           {progress.failed.length > 0 && (

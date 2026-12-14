@@ -49,3 +49,11 @@ describe("format", () => {
     expect([clock(0.85), clock(17.92), clock(750), clock(3723.9)]).toEqual(["0:00", "0:17", "12:30", "1:02:03"]);
   });
 });
+
+test("a network path's crumbs start at its share", () => {
+  expect(crumbs("\\\\nas\\photos\\2026")).toEqual([
+    { name: "\\\\nas\\photos", path: "\\\\nas\\photos" },
+    { name: "2026", path: "\\\\nas\\photos\\2026" },
+  ]);
+  expect(crumbs("C:\\Users\\me").map((c) => c.path)).toEqual(["C:\\", "C:\\Users", "C:\\Users\\me"]);
+});

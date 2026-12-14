@@ -11,7 +11,7 @@ use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows_sys::Win32::Foundation::GlobalFree;
-use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
 use windows_sys::Win32::UI::Shell::{
     DragQueryFileW, FO_COPY, FO_DELETE, FO_MOVE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR,
     FOF_RENAMEONCOLLISION, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
@@ -25,21 +25,13 @@ const DROPEFFECT_COPY: u32 = 1;
 const DROPEFFECT_MOVE: u32 = 2;
 const DROPEFFECT_LINK: u32 = 4;
 
-/// The hidden files that belong to each photo and go where it goes: a raw file's .xmp sidecar, Camera Raw's .acr AI
-/// data, and the settings My Style replaced (.xmp.bak).
+/// The paths with each photo's sidecars that exist (see fs::sidecars), which go where it goes.
 pub fn with_sidecars(paths: &[PathBuf]) -> Vec<PathBuf> {
     let key = |p: &Path| p.to_string_lossy().to_lowercase();
     let mut seen: HashSet<String> = paths.iter().map(|p| key(p)).collect();
     let mut out = paths.to_vec();
     for p in paths {
-        let extra = if fs::is_raw(p) {
-            vec![p.with_extension("xmp"), p.with_extension("acr"), p.with_extension("xmp.bak")]
-        } else if fs::ext(p) == "dng" {
-            vec![p.with_extension("acr"), PathBuf::from(format!("{}.xmp.bak", p.display()))]
-        } else {
-            continue;
-        };
-        out.extend(extra.into_iter().filter(|s| s.is_file() && seen.insert(key(s))));
+        out.extend(fs::sidecars(p).into_iter().filter(|s| s.is_file() && seen.insert(key(s))));
     }
     out
 }
@@ -123,7 +115,8 @@ pub fn from_clipboard() -> Option<(Vec<PathBuf>, bool)> {
                 .collect()
         };
         let effect = GetClipboardData(effect_format());
-        let p = if effect.is_null() { std::ptr::null() } else { GlobalLock(effect) as *const u32 };
+        // A drop effect is 4 bytes; a smaller block (another program's mistake) is ignored, not read past.
+        let p = if effect.is_null() || GlobalSize(effect) < 4 { std::ptr::null() } else { GlobalLock(effect) as *const u32 };
         let cut = !p.is_null() && p.read_unaligned() & DROPEFFECT_MOVE != 0;
         if !p.is_null() {
             GlobalUnlock(effect);
@@ -170,7 +163,7 @@ fn shell(hwnd: isize, func: u32, paths: &[PathBuf], dest: Option<&Path>, flags: 
 
 /// "3 items", counting what the grid shows: a sidecar that came along (from the clipboard) isn't one.
 fn items(paths: &[PathBuf]) -> String {
-    let hidden = |p: &&PathBuf| matches!(fs::ext(p).as_str(), "xmp" | "acr") || p.to_string_lossy().to_lowercase().ends_with(".xmp.bak");
+    let hidden = |p: &&PathBuf| fs::is_sidecar(&p.to_string_lossy());
     let n = match paths.iter().filter(|p| !hidden(p)).count() {
         0 => paths.len(), // only sidecars: count them after all
         n => n,

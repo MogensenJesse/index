@@ -12,6 +12,9 @@ function onKey(e: KeyboardEvent) {
   const s = useApp.getState();
   const target = e.target instanceof Element ? e.target : null;
   const typing = target?.closest("input, textarea, select, dialog");
+  // Letters by the letter, not the key's place (on AZERTY the A is where QWERTY has its Q); digits by place, since
+  // AZERTY's need Shift.
+  const letter = e.key.length === 1 ? e.key.toLowerCase() : "";
   const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1];
   // Navigation works everywhere; editing shortcuts not while typing or in a dialog. F5 and Ctrl+R do nothing (the
   // folder watcher keeps the grid current) but must never reload the page.
@@ -19,36 +22,35 @@ function onKey(e: KeyboardEvent) {
   else if (e.altKey && e.key === "ArrowRight") s.goForward();
   else if (e.key === "F5" || (e.ctrlKey && e.key === "r")) {
     // swallowed
-  } else if (e.ctrlKey && e.code === "KeyF") {
+  } else if (e.ctrlKey && letter === "f") {
     const box = document.querySelector<HTMLInputElement>(".search input");
     box?.focus();
     box?.select();
   }
   // Ctrl+A selects everything in the grid wherever the focus is (a slider, a checkbox, a panel), never the page's
-  // text; a text field keeps its own, and an open dialog gets neither. By the letter, not the key's place: on AZERTY
-  // the A is where QWERTY has its Q.
-  else if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a" && !target?.closest(TEXT_FIELD)) {
+  // text; a text field keeps its own, and an open dialog gets neither.
+  else if (e.ctrlKey && !e.altKey && letter === "a" && !target?.closest(TEXT_FIELD)) {
     if (!target?.closest("dialog")) {
       s.selectAll(gridNow());
       document.querySelector<HTMLElement>(".content .grid")?.focus();
     }
   }
   else if (typing) return;
-  else if (e.ctrlKey && e.altKey && e.code === "KeyC") copySettings();
-  else if (e.ctrlKey && e.altKey && e.code === "KeyV") pasteSettings();
-  else if (e.ctrlKey && e.shiftKey && e.code === "KeyR") s.setDialog("rename");
-  else if (e.ctrlKey && e.shiftKey && e.code === "KeyG") unstackChosen();
-  else if (e.ctrlKey && e.code === "KeyG") stackChosen();
+  else if (e.ctrlKey && e.altKey && letter === "c") copySettings();
+  else if (e.ctrlKey && e.altKey && letter === "v") pasteSettings();
+  else if (e.ctrlKey && e.shiftKey && letter === "r") s.setDialog("rename");
+  else if (e.ctrlKey && e.shiftKey && letter === "g") unstackChosen();
+  else if (e.ctrlKey && letter === "g") stackChosen();
   else if (e.ctrlKey && !e.altKey && digit !== undefined && Number(digit) <= 5) rate(Number(digit));
   else if (e.ctrlKey && !e.altKey && digit !== undefined) toggleLabel(LABELS[Number(digit) - 6]);
   else if (e.altKey && (e.key === "Delete" || e.key === "Backspace")) rate(-1);
   // Explorer's file keys. Ctrl+C with text selected on the page copies that text instead.
-  else if (e.ctrlKey && !e.altKey && e.code === "KeyC" && !getSelection()?.toString()) copyFiles(false);
-  else if (e.ctrlKey && !e.altKey && e.code === "KeyX") copyFiles(true);
-  else if (e.ctrlKey && !e.altKey && e.code === "KeyV") pasteFiles();
+  else if (e.ctrlKey && !e.altKey && letter === "c" && !getSelection()?.toString()) copyFiles(false);
+  else if (e.ctrlKey && !e.altKey && letter === "x") copyFiles(true);
+  else if (e.ctrlKey && !e.altKey && letter === "v") pasteFiles();
   else if (e.key === "Delete" && !e.ctrlKey) deleteChosen(e.shiftKey);
   else if (e.key === "F2") startRename();
-  else if (e.ctrlKey && e.shiftKey && e.code === "KeyN") newFolder();
+  else if (e.ctrlKey && e.shiftKey && letter === "n") newFolder();
   else return;
   e.preventDefault();
 }

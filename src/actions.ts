@@ -5,7 +5,7 @@ import type React from "react";
 import { api } from "./api";
 import { stems } from "./arrange";
 import { basename } from "./format";
-import { chosenNow, useApp, type MenuEntry } from "./store";
+import { chosenNow, fail, useApp, type MenuEntry } from "./store";
 
 /** Bridge's toggle: a label every chosen photo already has comes off, otherwise it goes on. */
 export function toggleLabel(label: string) {
@@ -29,7 +29,7 @@ export async function copySettings() {
     s.setClip({ from: basename(lead), groups: await api.copyDevelop(lead) });
     s.notify(`Copied Camera Raw settings from ${basename(lead)}`);
   } catch (e) {
-    s.notify(String(e), true);
+    fail(e);
   }
 }
 
@@ -65,7 +65,7 @@ export function openFiles(paths: string[]) {
     .openFiles(paths)
     .then(
       () => true,
-      (e) => (s.notify(String(e), true), false),
+      (e) => (fail(e), false),
     )
     .finally(() => clearTimeout(slow));
 }
@@ -74,13 +74,13 @@ export function openFiles(paths: string[]) {
 export function imageProcessor(paths: string[]) {
   const s = useApp.getState();
   s.notify("Opening Image Processor in Photoshop…");
-  api.imageProcessor(paths).catch((e) => s.notify(String(e), true));
+  api.imageProcessor(paths).catch(fail);
 }
 
 /** Copies text to the clipboard and says so. */
 export function copyText(text: string, said = `Copied ${text}`) {
   const { notify } = useApp.getState();
-  navigator.clipboard.writeText(text).then(() => notify(said), (e) => notify(String(e), true));
+  navigator.clipboard.writeText(text).then(() => notify(said), fail);
 }
 
 /** The right-click menu of a folder in the tree or Favorites. */
@@ -88,7 +88,7 @@ export function folderMenu(path: string): MenuEntry[] {
   const s = useApp.getState();
   return [
     { label: "Open", run: () => s.open(path) },
-    { label: "Open in Explorer", run: () => api.reveal(path, true).catch((e) => s.notify(String(e), true)) },
+    { label: "Open in Explorer", run: () => api.reveal(path, true).catch(fail) },
     { label: "Copy path", run: () => copyText(path) },
     { label: "Paste into folder", run: () => pasteFiles(path) },
     null,
@@ -107,7 +107,7 @@ export function chosenPaths() {
 /** Reports what a file job did, then shows the folder as it is now (the watcher would, a moment later). */
 function report(job: Promise<string>) {
   const s = useApp.getState();
-  return job.then((text) => s.notify(text), (e) => s.notify(String(e), true)).finally(() => s.refresh());
+  return job.then((text) => s.notify(text), fail).finally(() => s.refresh());
 }
 
 /** Ctrl+C / Ctrl+X: the chosen items onto the Windows clipboard, to paste here or in Explorer. */
@@ -118,7 +118,7 @@ export function copyFiles(cut: boolean) {
   const what = paths.length === 1 ? basename(paths[0]) : `${paths.length} items`;
   api.copyFiles(paths, cut).then(
     () => s.notify(`${cut ? "Cut" : "Copied"} ${what}: paste with Ctrl+V, here or in Explorer`),
-    (e) => s.notify(String(e), true),
+    fail,
   );
 }
 
@@ -143,7 +143,7 @@ export async function newFolder() {
     s.selectPaths([path], path);
     s.setRenaming(path);
   } catch (e) {
-    s.notify(String(e), true);
+    fail(e);
   }
 }
 
@@ -164,7 +164,7 @@ export async function renameTo(path: string, name: string) {
     await s.refresh();
     if (useApp.getState().selected.has(path)) s.selectPaths([to], to);
   } catch (e) {
-    s.notify(String(e), true);
+    fail(e);
   }
 }
 

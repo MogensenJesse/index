@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { openFiles } from "./actions";
 import { api, type FileEntry, type StyleProgress } from "./api";
 import { plural } from "./format";
-import { useApp } from "./store";
+import { fail, useApp } from "./store";
 
 export const useStyle = create(() => ({
   /** Photos learned from; undefined: not asked yet. */
@@ -49,7 +49,7 @@ async function run(cmd: "learn" | "apply" | "clean" | "reset", paths: string[], 
     s.notify(ai ? `${summary} ${ai}: use Open AI-mask updates in Camera Raw.` : summary);
   } catch (e) {
     useStyle.setState({ report: String(e) });
-    s.notify(String(e), true);
+    fail(e);
   }
   useStyle.setState({ busy: false, progress: null });
   loadLearned();
@@ -66,7 +66,7 @@ async function openAiMasks(raws: string[]) {
       : `None of these ${plural(raws.length, "photo")} have AI masks to update.`;
     if (!found.length || (await openFiles(found))) (s.notify(text), useStyle.setState({ report: text }));
   } catch (e) {
-    s.notify(String(e), true);
+    fail(e);
   }
 }
 

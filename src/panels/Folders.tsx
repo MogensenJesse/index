@@ -16,6 +16,14 @@ export default function Folders() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const requested = useRef(new Set<string>());
   const current = useRef<HTMLDivElement>(null);
+  const scrolledTo = useRef<string | null>(null);
+  const listed = useApp((s) => s.folders);
+  const loading = useApp((s) => s.loading);
+
+  // The open folder's subfolders as the grid has them, so one made, renamed or deleted shows here too.
+  useEffect(() => {
+    if (folder && !loading) setChildren((c) => ({ ...c, [folder]: listed }));
+  }, [listed, loading]);
 
   const load = (path: string) => {
     if (requested.current.has(path)) return;
@@ -40,8 +48,12 @@ export default function Folders() {
     setExpanded((e) => new Set([...e, ...parents]));
   }, [folder]);
 
+  // Once per folder opened, as soon as its row is there (its parents may still be loading); opening another branch of
+  // the tree doesn't scroll back.
   useEffect(() => {
-    current.current?.scrollIntoView({ block: "nearest" }); // returns a Promise in new Chromium: not a cleanup
+    if (!current.current || scrolledTo.current === folder) return;
+    current.current.scrollIntoView({ block: "nearest" }); // returns a Promise in new Chromium: not a cleanup
+    scrolledTo.current = folder;
   }, [folder, children]);
 
   const node = (f: Folder, depth: number): React.ReactNode => {

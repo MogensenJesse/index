@@ -789,7 +789,7 @@ fn unreviewed(mem: &Memory, photo: &Path, xmp: &str) -> bool {
 
 /// Saves the XMP a write replaces: `photo.xmp.bak` for a raw file's sidecar, `photo.dng.xmp.bak` for a DNG.
 fn backup(photo: &Path) {
-    let to = if fs::is_raw(photo) { photo.with_extension("xmp.bak") } else { PathBuf::from(format!("{}.xmp.bak", photo.display())) };
+    let to = fs::xmp_backup(photo);
     if let Ok(Some(x)) = xmp::read(photo) {
         let _ = std::fs::write(to, x);
     }

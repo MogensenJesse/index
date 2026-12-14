@@ -90,7 +90,7 @@ fn shrunk(exe: &Path, temp: &Path, dir: &Path, files: &[&PathBuf]) -> io::Result
 pub fn run(exe: &Path, files: &[PathBuf], compression: Compression, report: impl Fn(&Progress)) {
     let mut p = Progress { total: files.len(), ..Progress::default() };
     report(&p);
-    let temp = std::env::temp_dir().join(format!("index-dng-{}", std::process::id())); // one conversion at a time
+    let temp = std::env::temp_dir().join(format!("index-dng-{}", crate::fs::unique())); // its own, emptied per batch
     for batch in files.chunks(BATCH) {
         // DNG Converter would write a renamed copy next to an existing DNG; leave those files alone.
         let (todo, taken): (Vec<&PathBuf>, Vec<&PathBuf>) = batch.iter().partition(|f| !f.with_extension("dng").exists());
@@ -124,8 +124,8 @@ pub fn run(exe: &Path, files: &[PathBuf], compression: Compression, report: impl
     report(&p);
 }
 
-/// Checks the raw file's new DNG and moves the raw file, its .xmp and its .acr into `Originals`. Returns whether it
-/// had AI edits (an .acr).
+/// Checks the raw file's new DNG and moves the raw file and its sidecars (.xmp, .acr, .xmp.bak) into `Originals`.
+/// Returns whether it had AI edits (an .acr).
 fn finish(raw: &Path) -> Result<bool, String> {
     // DNG Converter exits 0 even when it fails, so the DNG itself is the only proof.
     let dng = raw.with_extension("dng");
@@ -135,8 +135,8 @@ fn finish(raw: &Path) -> Result<bool, String> {
     let dir = raw.parent().ok_or("no folder")?.join(ORIGINALS);
     let acr = raw.with_extension("acr");
     let ai = acr.is_file();
-    let moves: Vec<(PathBuf, PathBuf)> = [raw.to_path_buf(), raw.with_extension("xmp"), acr]
-        .into_iter()
+    let moves: Vec<(PathBuf, PathBuf)> = std::iter::once(raw.to_path_buf())
+        .chain(crate::fs::sidecars(raw))
         .filter(|f| f.is_file())
         .map(|from| {
             let to = dir.join(from.file_name().unwrap_or_default());

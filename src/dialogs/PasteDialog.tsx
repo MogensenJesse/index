@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { plural } from "../format";
-import { chosenNow, useApp } from "../store";
+import { chosenNow, fail, useApp } from "../store";
 import { useDialog } from "./useDialog";
 
 const PASTE_KEY = "paste-groups-off"; // groups unticked last time
@@ -24,13 +24,14 @@ export function PasteDialog() {
     try {
       const failed = await api.pasteDevelop(targets.map((f) => f.path), on);
       // DNGs show their rendered preview, which Camera Raw only redoes when it saves the photo: mark them outdated.
-      s.markPasted(targets.filter((f) => /\.dng$/i.test(f.name) && !failed.some((m) => m.includes(f.name))).map((f) => f.path));
+      // A failure reads "name: why".
+      s.markPasted(targets.filter((f) => /\.dng$/i.test(f.name) && !failed.some((m) => m.startsWith(`${f.name}:`))).map((f) => f.path));
       if (failed.length) s.notify(`${failed.length} not changed. ${failed[0]}`, true);
       else s.notify(`Pasted settings onto ${plural(targets.length, "photo")}. Previews update once Camera Raw saves them (open, change anything, Done)`);
       s.refresh();
       close();
     } catch (e) {
-      s.notify(String(e), true);
+      fail(e);
     } finally {
       setBusy(false);
     }

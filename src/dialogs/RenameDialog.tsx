@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { plural } from "../format";
-import { chosenOrAll, useApp } from "../store";
+import { chosenOrAll, fail, useApp } from "../store";
 import { planRenames, problem, renamed } from "./rename";
 import { useDialog } from "./useDialog";
 
@@ -34,7 +34,7 @@ export function RenameDialog() {
       s.refresh();
       close();
     } catch (e) {
-      s.notify(String(e), true);
+      fail(e);
     } finally {
       setBusy(false);
     }

@@ -265,17 +265,20 @@ async fn import_files(pairs: Vec<(String, String)>, dng: Option<convert::Compres
     if state.importing.swap(true, Ordering::SeqCst) {
         return Err("An import is already running.".into());
     }
+    if exe.is_some() && state.converting.swap(true, Ordering::SeqCst) {
+        state.importing.store(false, Ordering::SeqCst);
+        return Err("A conversion to DNG is already running. Wait for it, or choose Don't convert.".into());
+    }
     state.stop_import.store(false, Ordering::SeqCst);
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
-        if exe.is_some() {
-            state.converting.store(true, Ordering::SeqCst);
-        }
         import::run(&pairs, exe.as_ref().map(|(e, c)| (e.as_path(), *c)), &state.stop_import, |p| {
             let _ = app.emit("import-progress", p);
         });
         folder_changed(&app); // the open folder may be one the photos went to
-        state.converting.store(false, Ordering::SeqCst);
+        if exe.is_some() {
+            state.converting.store(false, Ordering::SeqCst); // set by this import above
+        }
         state.importing.store(false, Ordering::SeqCst);
     });
     Ok(())
@@ -398,9 +401,10 @@ fn paths_of(paths: Vec<String>) -> Vec<PathBuf> {
     paths.into_iter().map(PathBuf::from).collect()
 }
 
-/// Puts files and folders on the Windows clipboard, to paste here or in Explorer: copied, or cut to move.
+/// Puts files and folders on the Windows clipboard, to paste here or in Explorer: copied, or cut to move. Async, so
+/// looking for sidecars on a slow share doesn't hold up the window.
 #[tauri::command]
-fn copy_files(paths: Vec<String>, cut: bool, app: tauri::AppHandle) -> Result<(), String> {
+async fn copy_files(paths: Vec<String>, cut: bool, app: tauri::AppHandle) -> Result<(), String> {
     files::to_clipboard(hwnd(&app), &paths_of(paths), cut)
 }
 

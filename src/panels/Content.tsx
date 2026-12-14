@@ -117,6 +117,7 @@ export default function Content() {
     }
     s.select(items, i, e.shiftKey ? "range" : e.ctrlKey ? "toggle" : "single");
     // A collapsed stack is selected whole, so convert, rating and paste act on every photo in it.
+    if (e.shiftKey) return s.selectPaths([...useApp.getState().selected].flatMap(membersOf));
     const members = isFolder(i) ? [] : membersOf(items[i].path);
     if (members.length > 1) {
       const next = new Set(useApp.getState().selected);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { FileEntry } from "./api";
 import { file as photo } from "./testing";
-import { filledIn, unchanged, useApp } from "./store";
+import { filledIn, gridNow, unchanged, useApp } from "./store";
 
 const items = ["a", "b", "c", "d", "e"].map((p) => ({ path: p }));
 const state = () => {
@@ -66,4 +66,9 @@ test("a pending photo takes its read version, unless the file changed since", ()
     ["C:\\test\\c.nef", photo("c.nef", { rating: 4 })], // c is already read: its listing stands
   ]);
   expect(filledIn(pending, read).map((f) => [f.pending, f.rating])).toEqual([[false, 2], [true, 0], [false, 1]]);
+});
+
+test("Ctrl+A takes in the photos of a collapsed stack, as a click on it does", () => {
+  useApp.setState({ files: [photo("a.nef"), photo("b.nef"), photo("c.nef")], folders: [], stacks: [["a", "b"]], expanded: new Set() });
+  expect(gridNow().map((f) => f.path)).toEqual(["C:\\test\\a.nef", "C:\\test\\b.nef", "C:\\test\\c.nef"]);
 });

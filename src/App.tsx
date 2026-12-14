@@ -23,7 +23,7 @@ import Folders from "./panels/Folders";
 import Metadata from "./panels/Metadata";
 import Preview from "./panels/Preview";
 import Style from "./panels/Style";
-import { chosenNow, useApp } from "./store";
+import { chosenNow, fail, useApp } from "./store";
 
 /** A crash in one panel shows in that panel, instead of blanking the whole window. */
 class PanelBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -83,15 +83,15 @@ function Tab(props: IDockviewPanelHeaderProps) {
 export default function App() {
   const loupe = useApp((s) => s.loupe);
   useEffect(() => {
-    api.places().then((places) => useApp.setState({ places }));
+    api.places().then((places) => useApp.setState({ places }), fail);
     // The folder from last time, else Pictures.
     api.startFolder().then((f) => {
       if (f) useApp.getState().open(f);
-    });
+    }, fail);
     const off = api.onFolderChanged(() => useApp.getState().refresh());
     const offDownload = api.onDownload((e) => useApp.getState().onDownload(e));
     const offRead = api.onFilesRead((e) => useApp.getState().onFilesRead(e));
-    const offDrives = api.onDrivesChanged(() => api.places().then((places) => useApp.setState({ places })));
+    const offDrives = api.onDrivesChanged(() => api.places().then((places) => useApp.setState({ places }), fail));
     const offCard = api.onCardInserted((drive) =>
       useApp.getState().notify(`Memory card in ${drive.slice(0, 2)}`, false, { label: "Get photos", run: () => useApp.getState().setDialog("import") }),
     );

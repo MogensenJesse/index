@@ -160,7 +160,7 @@ export const useApp = create<AppState>()(
         const { folder, filters } = get();
         if (!folder) return;
         api.saveFilters(folder, filters).catch((e) => {
-          if (unsaved !== folder) get().notify(String(e), true);
+          if (unsaved !== folder) fail(e);
           unsaved = folder;
         });
       };
@@ -182,7 +182,7 @@ export const useApp = create<AppState>()(
         api
           .loadStacks(path)
           .then((stacks) => get().folder === path && set({ stacks }))
-          .catch((e) => get().folder === path && get().notify(String(e), true));
+          .catch((e) => get().folder === path && fail(e));
         // The filters it was left with, unless you've ticked something meanwhile.
         if (!same)
           api
@@ -193,7 +193,7 @@ export const useApp = create<AppState>()(
               for (const facet of Object.keys(NO_FILTERS) as Facet[]) if (Array.isArray(saved[facet])) filters[facet] = saved[facet].map(String);
               if (Object.values(filters).some((v) => v.length)) set({ filters });
             })
-            .catch((e) => get().folder === path && get().notify(String(e), true));
+            .catch((e) => get().folder === path && fail(e));
         try {
           const [listed, folders] = await Promise.all([api.listFiles(path), api.subfolders(path).catch(() => [] as Folder[])]);
           if (get().folder !== path || n < shown) return; // ignore answers for a folder already left, or outdated
@@ -257,8 +257,8 @@ export const useApp = create<AppState>()(
           try {
             await api.saveStacks(folder, stacks);
           } catch (e) {
-            set({ stacks: before });
-            get().notify(String(e), true);
+            if (get().folder === folder) set({ stacks: before }); // not another folder's, opened meanwhile
+            fail(e);
           }
         },
         toggleStack: (key) => {
@@ -282,8 +282,10 @@ export const useApp = create<AppState>()(
               get().refresh(); // shows what the files really hold
             }
           } catch (e) {
-            set({ files: before });
-            get().notify(String(e), true);
+            // Back to what these files held; the rest may have changed (a refresh, another folder) since.
+            const old = new Map(before.filter((f) => set_.has(f.path)).map((f) => [f.path, f]));
+            set({ files: get().files.map((f) => old.get(f.path) ?? f) });
+            fail(e);
           }
         },
         open: (path) => {
@@ -414,11 +416,14 @@ export function chosenNow() {
 /** Every file in grid order, for actions on "all" when nothing is selected. */
 export const orderedNow = () => arranged(useApp.getState()).ordered;
 
-/** Everything the grid shows, in order: subfolders, then photos (what Ctrl+A selects). */
+/** What Ctrl+A selects: the subfolders, then every photo, those inside collapsed stacks too (a stack is chosen whole). */
 export function gridNow(): { path: string }[] {
   const s = useApp.getState();
-  return [...s.folders, ...arranged(s).visible];
+  return [...s.folders, ...arranged(s).ordered];
 }
+
+/** Shows what went wrong in the status bar: where a failed call to Windows or the backend ends up. */
+export const fail = (e: unknown) => useApp.getState().notify(String(e), true);
 
 /** The selected files, or every file when nothing is selected. */
 export function chosenOrAll() {

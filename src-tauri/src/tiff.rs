@@ -183,11 +183,14 @@ fn exif(t: &mut Tiff, ifd0: &Ifd) -> Exif {
         compensation: t.rational(&e, 37380),
         iso: e.one(34855),
         focal_length: t.rational(&e, 37386),
-        created: t
-            .text(&e, 36867, 32)
-            .filter(|s| s.len() >= 19)
-            .map(|s| format!("{}-{}-{} {}", &s[0..4], &s[5..7], &s[8..10], &s[11..19])),
+        created: t.text(&e, 36867, 32).and_then(|s| exif_date(&s)),
     }
+}
+
+/// EXIF's "YYYY:MM:DD HH:MM:SS" as "YYYY-MM-DD HH:MM:SS"; None for anything else. Read by character boundaries: a
+/// broken byte from the camera arrives as a several-byte character.
+fn exif_date(s: &str) -> Option<String> {
+    Some(format!("{}-{}-{} {}", s.get(0..4)?, s.get(5..7)?, s.get(8..10)?, s.get(11..19)?))
 }
 
 /// What the camera measured besides the picture, for My Style: whether the flash fired, and the white balance it shot
@@ -379,6 +382,13 @@ fn decode_jxl(bytes: &[u8]) -> io::Result<(usize, usize, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exif_dates() {
+        assert_eq!(exif_date("2026:08:18 20:57:31").as_deref(), Some("2026-08-18 20:57:31"));
+        assert_eq!(exif_date("20\u{FFFD}6:08:18 20:57:31"), None, "a broken byte, no crash");
+        assert_eq!(exif_date("2026:08"), None);
+    }
 
     /// A NEF's two camera JPEGs (no size tags: read from the JPEG) and its EXIF; skipped where it isn't on this PC.
     #[test]
