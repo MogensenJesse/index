@@ -1,23 +1,8 @@
-// Which drive or known folder a path is, for the coloured icons in the folder tree and Favorites. A plain folder is none.
+// Which drive or known folder a path is, for the coloured icons (PlaceIcon) in the folder tree, Favorites and the grid.
+// A plain folder is none.
 import type { DriveKind, KnownKind, Places } from "./api";
 
 export type PlaceKind = DriveKind | KnownKind | "cloud";
-
-/** Each kind's Segoe Fluent glyph and colour token (tokens.css, Places). */
-export const PLACE: Record<PlaceKind, { glyph: string; color: string }> = {
-  fixed: { glyph: "", color: "var(--place-drive)" },
-  removable: { glyph: "", color: "var(--place-removable)" },
-  cd: { glyph: "", color: "var(--place-removable)" },
-  network: { glyph: "", color: "var(--place-network)" },
-  home: { glyph: "", color: "var(--place-home)" },
-  desktop: { glyph: "", color: "var(--place-desktop)" },
-  documents: { glyph: "", color: "var(--place-documents)" },
-  downloads: { glyph: "", color: "var(--place-downloads)" },
-  pictures: { glyph: "", color: "var(--place-pictures)" },
-  music: { glyph: "", color: "var(--place-music)" },
-  videos: { glyph: "", color: "var(--place-videos)" },
-  cloud: { glyph: "", color: "var(--place-cloud)" },
-};
 
 /** Sync clients' folders in the home folder. */
 const CLOUD = /^(QSync|OneDrive( - .+)?|Dropbox|Google Drive|iCloud ?Drive|Box)$/i;

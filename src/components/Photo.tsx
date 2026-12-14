@@ -7,7 +7,7 @@ import { GLYPH, Icon } from "../icons";
 import { useApp } from "../store";
 
 export const LabelDot = ({ label }: { label: string | null }) =>
-  label ? <span className="dot" style={{ background: LABEL_COLORS[label] ?? "#888" }} title={label} /> : null;
+  label ? <span className="dot" style={{ background: LABEL_COLORS[label] ?? "var(--text-3)" }} title={label} /> : null;
 
 export const Stars = ({ rating }: { rating: number }) =>
   rating === -1 ? <span className="pill danger">Rejected</span> : rating ? <span className="stars">{"★".repeat(rating)}</span> : null;

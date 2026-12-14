@@ -1,7 +1,14 @@
-<!-- @dsCard group="Inputs" height=120 -->
+<!-- @dsCard group="Inputs" height=190 -->
 <div style="display: grid; gap: 10px; max-width: 420px">
   <input class="field" placeholder="Type or paste a folder path" />
   <input class="field" value="C:\Photos\2026 Huisje\_RAW" />
   <input class="field invalid" value="C:\Photos\nowhere" />
-  <div style="display: flex; gap: 8px; align-items: center"><span class="dim">{n} from</span><input class="field" type="number" value="1" /></div>
+  <div style="display: flex; gap: 8px; align-items: center"><span class="dim">{n} from</span><input class="field" type="number" value="1" /><input class="field" value="Disabled" disabled /></div>
+  <span class="label">Rename files</span>
+  <select class="field select" aria-label="Rename files">
+    <option>Do not rename</option>
+    <option selected>Date + number (20260414_001)</option>
+    <option>Custom name + number</option>
+    <option>Advanced…</option>
+  </select>
 </div>

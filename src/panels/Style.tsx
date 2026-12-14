@@ -38,7 +38,7 @@ export default function Style() {
         Apply to {raws.length ? plural(raws.length, "photo") : "selected photos"}
       </button>
       {progress && (
-        <div className="style-progress">
+        <div className="progress-group">
           {/* Without a count (loading the model, starting), the bar keeps moving. */}
           <div className={progress.total ? "progress" : "progress busy"} role="progressbar" aria-label={progress.text}
             aria-valuemax={progress.total || undefined} aria-valuenow={progress.total ? progress.done : undefined}

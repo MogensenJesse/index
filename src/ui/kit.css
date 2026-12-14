@@ -20,17 +20,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 6px; background: var(--scroll-thumb) padding-box; }
 ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 1px; background-color: var(--scroll-thumb-hover); }
 [data-scrollbar-on]::-webkit-scrollbar-thumb, [data-scrollbar-on]::-webkit-scrollbar-thumb:hover { background-color: transparent; }
-.sbar { position: absolute; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 0.3s var(--ease); }
+.sbar { position: absolute; z-index: 1; pointer-events: none; opacity: 0; transition: opacity var(--dur-slow) var(--ease); }
 .sbar[data-show] { opacity: 1; }
 .sbar[hidden] { display: none; }
 .sbar__thumb { position: absolute; top: 0; left: 0; width: 100%; pointer-events: auto; user-select: none; touch-action: none; }
 .sbar__thumb::before {
   content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; border-radius: 3px; translate: -50% 0;
-  background: var(--scroll-thumb); transition: width 0.18s var(--ease), background-color 0.18s var(--ease);
+  background: var(--scroll-thumb); transition: width var(--dur) var(--ease), background-color var(--dur) var(--ease);
 }
 .sbar__thumb:hover::before, .sbar__thumb[data-active]::before { width: 6px; background: var(--scroll-thumb-hover); }
 
-.icon { font-family: var(--font-icon); font-size: 14px; font-weight: normal; line-height: 1; font-variation-settings: normal; }
+.icon { font-family: var(--font-icon); font-size: var(--icon-md); font-weight: normal; line-height: 1; font-variation-settings: normal; }
 
 /* Text */
 .t-caption { font-size: var(--text-caption); line-height: 14px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
@@ -43,14 +43,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .dim { color: var(--text-2); }
 .num { font-variant-numeric: tabular-nums; }
 .grow { flex: 1; }
+/* A field's or option's name; a line of help or outcome (.warn, .error); a list of what failed. */
+.label { color: var(--text-2); font-size: var(--text-small); }
+.note { margin: 0; color: var(--text-2); font-size: var(--text-small); line-height: 1.5; overflow-wrap: anywhere; }
+.note.warn { color: var(--warn); }
+.note.error { color: var(--danger); }
+.failed { max-height: 240px; margin: 0; padding-left: var(--space-16); overflow: auto; font-size: var(--text-small); line-height: 1.5; overflow-wrap: anywhere; }
+/* Section head: a caption with its actions or count at the right. */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); min-height: var(--control-sm); }
+.section-head > h3 { margin: 0; }
+/* Button row: buttons sharing a line in equal widths, wrapping when narrow. */
+.btn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-6); }
 
-/* Button: default, primary, ghost, icon, link, danger; .sm for the small size. */
+/* Button: default, primary, ghost, icon, link, danger; .sm for the small size. aria-pressed marks a toggle that is on. */
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
-  height: var(--control); min-width: var(--control); padding: 0 12px;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-6); flex: none;
+  height: var(--control); min-width: var(--control); padding: 0 var(--space-12);
   border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-2); color: var(--text-1);
   white-space: nowrap; cursor: default;
-  transition: background-color 0.12s var(--ease), border-color 0.12s var(--ease), color 0.12s var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .btn:hover:not(:disabled) { background: var(--btn-hover); }
 .btn:active:not(:disabled) { background: var(--btn-press); }
@@ -58,35 +69,52 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 500; }
 .btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, white); }
 .btn.primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, black); }
-.btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
-.btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--text-1); }
+/* A ghost's text keeps its tone under the pointer: --ink, and --ink-hover (text-1 unless toned). */
+.btn.ghost { --ink: var(--text-2); border-color: transparent; background: transparent; color: var(--ink); }
+.btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--ink-hover, var(--text-1)); }
 .btn.ghost:active:not(:disabled) { background: var(--press); }
-.btn.ghost.accent { color: var(--accent); }
-.btn.ghost.warn { color: var(--warn); }
+.btn.ghost.accent { --ink: var(--accent); --ink-hover: var(--accent); }
+.btn.ghost.warn { --ink: var(--warn); --ink-hover: var(--warn); }
+.btn[aria-pressed="true"], .btn.ghost[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .btn.icon { width: var(--control); padding: 0; }
 .btn.danger { border-color: transparent; background: var(--danger-soft); color: var(--danger); }
-.btn.danger:hover:not(:disabled) { background: rgba(242, 107, 107, 0.22); }
+.btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 22%, transparent); }
 .btn.link { height: auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--accent); }
 .btn.link:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 3px; }
-.btn.sm { height: 24px; min-width: 24px; padding: 0 8px; font-size: var(--text-small); }
-.btn.sm.icon { width: 24px; padding: 0; }
+.btn.sm { height: var(--control-sm); min-width: var(--control-sm); padding: 0 var(--space-8); font-size: var(--text-small); }
+.btn.sm.icon { width: var(--control-sm); padding: 0; }
+/* Status: what a running job is doing, where its button was; shaped like a button but not one. */
+.status { display: inline-flex; align-items: center; gap: var(--space-6); flex: none; height: var(--control); padding: 0 var(--space-12); color: var(--accent); white-space: nowrap; }
 
 /* Field: a text or number input. .invalid when the value can't be used. */
 .field {
-  height: var(--control); min-width: 0; padding: 0 10px;
+  height: var(--control); min-width: 0; padding: 0 var(--space-10);
   border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-1); color: var(--text-1); outline: none;
-  transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .field::placeholder { color: var(--text-3); }
 .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .field.invalid { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
-.field[type="number"] { width: 72px; padding-right: 4px; font-variant-numeric: tabular-nums; }
+.field[type="number"] { width: 72px; padding-right: var(--space-4); font-variant-numeric: tabular-nums; }
+.field:disabled, .check:disabled, .slider:disabled { opacity: 0.4; }
+
+/* Select: a <select class="field select">, its list drawn like a menu (Chromium's customizable select). */
+.select, .select::picker(select) { appearance: base-select; }
+.select { display: flex; align-items: center; gap: var(--space-8); padding-right: var(--space-8); }
+.select::picker-icon { content: "\E70D"; font-family: var(--font-icon); font-size: var(--icon-sm); color: var(--text-2); }
+.select::picker(select) {
+  margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--bg-3);
+  box-shadow: var(--shadow-lg); color: var(--text-1);
+}
+.select option { display: flex; align-items: center; gap: var(--space-10); min-height: 28px; padding: 0 var(--space-10); border-radius: var(--radius-sm); white-space: nowrap; }
+.select option:hover, .select option:focus-visible { background: var(--hover); outline: none; }
+.select option::checkmark { content: "\E73E"; width: 14px; font-family: var(--font-icon); color: var(--accent); }
 
 /* Search: a field with a magnifier and the match count. */
 .search {
-  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 240px; min-width: 140px; height: var(--control); padding: 0 8px;
+  display: inline-flex; align-items: center; gap: var(--space-6); flex: 0 1 240px; min-width: 140px; height: var(--control); padding: 0 var(--space-8);
   border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-1); color: var(--text-3); cursor: text;
-  transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .search .icon { font-size: 12px; }
@@ -108,11 +136,12 @@ mark { border-radius: 2px; background: var(--accent-soft); color: var(--accent);
 .slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--bg-0), 0 0 0 5px var(--accent); }
 
 /* Checkbox: an <input type="checkbox" class="check">, or a <span class="check"> inside an element with
-   aria-checked/aria-pressed (filter rows). The mark is drawn with borders: the CSP allows no data: images. */
+   aria-checked/aria-pressed (filter rows); indeterminate (some of a group ticked) shows a dash. The mark is drawn with
+   borders: the CSP allows no data: images. */
 .check {
   appearance: none; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; margin: 0;
   border: 1.5px solid var(--check-border); border-radius: var(--radius-xs); background: transparent;
-  transition: background-color 0.12s var(--ease), border-color 0.12s var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .check::after {
   content: ""; width: 4px; height: 8px; margin-top: -2px; border: solid var(--accent-ink); border-width: 0 2px 2px 0;
@@ -120,11 +149,13 @@ mark { border-radius: 2px; background: var(--accent-soft); color: var(--accent);
 }
 .check:checked, [aria-pressed="true"] > .check, [aria-checked="true"] > .check { border-color: var(--accent); background: var(--accent); }
 .check:checked::after, [aria-pressed="true"] > .check::after, [aria-checked="true"] > .check::after { opacity: 1; }
+.check:indeterminate { border-color: var(--accent); background: var(--accent); }
+.check:indeterminate::after { width: 8px; height: 0; margin: 0; border-width: 0 0 2px; transform: none; opacity: 1; }
 
 /* Pill: a count or status. Tones: (neutral), accent, success, warn, danger, stack; .solid over photos. */
 .pill {
   --tone: var(--text-2); --tone-bg: var(--press);
-  display: inline-flex; align-items: center; gap: 4px; flex: none; height: 18px; padding: 0 7px;
+  display: inline-flex; align-items: center; gap: var(--space-4); flex: none; height: 18px; padding: 0 var(--space-6);
   border: 0; border-radius: var(--radius-pill); background: var(--tone-bg); color: var(--tone);
   font-size: var(--text-caption); font-weight: 500; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
@@ -132,9 +163,9 @@ mark { border-radius: 2px; background: var(--accent-soft); color: var(--accent);
 .pill.success { --tone: var(--success); --tone-bg: var(--success-soft); }
 .pill.warn { --tone: var(--warn); --tone-bg: var(--warn-soft); }
 .pill.danger { --tone: var(--danger); --tone-bg: var(--danger-soft); }
-.pill.stack { --tone: var(--stack); --tone-bg: rgba(232, 184, 90, 0.14); }
+.pill.stack { --tone: var(--stack); --tone-bg: var(--stack-soft); }
 .pill.solid { background: var(--tone); color: var(--bg-0); box-shadow: var(--shadow-sm); }
-.pill .icon { font-size: 10px; }
+.pill .icon { font-size: var(--icon-sm); }
 button.pill { cursor: default; }
 button.pill:hover { filter: brightness(1.12); }
 
@@ -144,83 +175,118 @@ button.pill:hover { filter: brightness(1.12); }
 /* Toolbar: the window's title bar, laid out like Explorer's. The app icon, back/forward, the path, then on the right
    the search box, actions and the window buttons. .drag (and the bar's own gaps) move the window:
    data-tauri-drag-region. */
-.toolbar { display: flex; align-items: center; gap: 4px; height: 44px; padding-left: 10px; }
-.toolbar .logo { width: 20px; height: 20px; margin-right: 6px; pointer-events: none; }
-.toolbar .crumbs, .toolbar .path { flex: 1 1 auto; max-width: 720px; height: var(--control); margin: 0 4px; }
+.toolbar { display: flex; align-items: center; gap: var(--space-4); height: 44px; padding-left: var(--space-10); }
+.toolbar .logo { width: 20px; height: 20px; margin-right: var(--space-6); pointer-events: none; }
+.toolbar .crumbs, .toolbar .path { flex: 1 1 auto; max-width: 720px; height: var(--control); margin: 0 var(--space-4); }
 .toolbar .crumbs { min-width: 120px; cursor: text; } /* its empty part turns into a path field; never so narrow the open folder vanishes */
 .toolbar .drag { flex: 1; align-self: stretch; min-width: 24px; }
-.window-buttons { display: flex; align-self: stretch; margin-left: 6px; }
+.window-buttons { display: flex; align-self: stretch; margin-left: var(--space-6); }
 .window-buttons > button { width: 46px; border: 0; background: none; color: var(--text-2); cursor: default; }
 .window-buttons > button:hover { background: var(--hover); color: var(--text-1); }
 .window-buttons > button:active { background: var(--press); }
 .window-buttons > .close:hover { background: #c42b1c; color: #fff; } /* Windows' own close red */
-.window-buttons .icon { font-size: 10px; }
+.window-buttons .icon { font-size: var(--icon-sm); }
 
 /* Breadcrumbs: the folder path; the last crumb is where you are. */
 .crumbs { display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
 /* A path too long to fit folds its first folders into a … crumb (a menu); fully folded (.tight), the open folder's
    name ends in an ellipsis. The chevrons, like the empty part, turn the crumbs into a typeable path. */
 .crumb { display: inline-flex; flex: none; align-items: center; color: var(--text-2); }
-.crumb > .icon { padding: 4px 1px; font-size: 9px; color: var(--text-3); }
+.crumb > .icon { padding: var(--space-4) var(--space-2); font-size: var(--icon-sm); color: var(--text-3); }
 .crumbs.tight .crumb:last-child { flex: 0 1 auto; min-width: 0; }
 .crumbs.tight .crumb:last-child > button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.crumb > button { padding: 3px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; cursor: default; }
+.crumb > button { padding: var(--space-4) var(--space-6); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; cursor: default; }
 .crumb > button:hover { background: var(--hover); color: var(--text-1); }
 .crumb > button[aria-current] { color: var(--text-1); font-weight: 500; }
 
-/* Menu: a popover or right-click menu. */
+/* Menu: a popover, or .context, the right-click menu at the pointer. A menuitemradio/checkbox's .tick shows a check
+   while aria-checked. */
 .menu {
-  min-width: 200px; padding: 4px; color: var(--text-1);
+  min-width: 200px; padding: var(--space-4); color: var(--text-1);
   border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--bg-3); box-shadow: var(--shadow-lg);
 }
-.menu[popover] { margin: 6px 0 0; inset: auto; position-area: bottom span-left; }
+.menu[popover] { margin: var(--space-6) 0 0; inset: auto; position-area: bottom span-left; }
+.menu.context { position: fixed; z-index: var(--z-menu); min-width: 240px; max-height: calc(100vh - 8px); overflow-y: auto; }
 .menu-item {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 28px; padding: 0 10px;
+  display: flex; align-items: center; gap: var(--space-10); width: 100%; min-height: 28px; padding: 0 var(--space-10);
   border: 0; border-radius: var(--radius-sm); background: none; color: inherit; text-align: left; white-space: nowrap; cursor: default;
 }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: none; }
 .menu-item:disabled { opacity: 0.4; }
-.menu-item .tick { width: 14px; color: var(--accent); }
+.menu-item .tick { width: 14px; color: var(--accent); font-family: var(--font-icon); font-size: 12px; }
+.menu-item[aria-checked="true"] > .tick::before { content: "\E73E"; }
 /* Split button: an action and a ▾ for its options, side by side. */
 .split { display: inline-flex; align-items: center; }
 .split > .btn.icon { margin-left: -6px; }
-.menu-label { padding: 8px 10px 4px; font-size: var(--text-caption); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
-.menu-sep { height: 1px; margin: 4px 6px; border: 0; background: var(--line-2); }
-.menu-note { max-width: 300px; margin: 6px 10px; color: var(--text-2); font-size: var(--text-small); line-height: 1.5; }
-.menu-actions { display: flex; gap: 6px; padding: 6px; }
+.menu-label { padding: var(--space-8) var(--space-10) var(--space-4); font-size: var(--text-caption); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.menu-sep { height: 1px; margin: var(--space-4) var(--space-6); border: 0; background: var(--line-2); }
+.menu > .note, .menu > .failed { max-width: 300px; margin: var(--space-6) var(--space-10); }
+.menu-actions { display: flex; gap: var(--space-6); padding: var(--space-6); }
 .menu-actions > .btn { flex: 1; }
 
 /* Dialog: a modal <dialog>. Title, a line of text, fields, then the actions, primary last. */
 .dialog {
-  min-width: 380px; max-width: 560px; padding: 20px 22px; color: var(--text-1);
+  min-width: 380px; max-width: 560px; padding: var(--space-20) var(--space-24); color: var(--text-1);
   border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--bg-2); box-shadow: var(--shadow-lg);
 }
 .dialog.wide { min-width: 580px; max-width: 780px; }
 .dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
-.dialog h2 { margin: 0 0 6px; font-size: var(--text-title-sm); line-height: 18px; font-weight: 600; font-variation-settings: "GEOM" 100; }
-.dialog p { margin: 0 0 14px; color: var(--text-2); font-size: var(--text-small); line-height: 16px; }
-.dialog label { display: flex; align-items: center; gap: 8px; }
-.dialog .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-.dialog .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 0 0 6px; }
-.dialog-actions { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
-.dialog .error { margin: 10px 0 0; color: var(--danger); }
+.dialog h2 { margin: 0 0 var(--space-6); font-size: var(--text-title-sm); line-height: 18px; font-weight: 600; font-variation-settings: "GEOM" 100; }
+.dialog p { margin: 0 0 var(--space-12); color: var(--text-2); font-size: var(--text-small); line-height: 16px; }
+.dialog label { display: flex; align-items: center; gap: var(--space-8); }
+.dialog label + p { margin-top: var(--space-12); }
+.dialog .row { display: flex; align-items: center; gap: var(--space-10); margin-top: var(--space-12); }
+.dialog .checks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8) var(--space-16); margin: 0 0 var(--space-6); }
+.dialog-actions { display: flex; align-items: center; gap: var(--space-8); margin-top: var(--space-20); }
+.dialog .note.error { margin-top: var(--space-10); }
 
-/* Card: a panel's surface. Tabs sit in its head; the focused card's active tab is lime. */
-.card { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-1); overflow: hidden; }
-.tabs { display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 6px; }
-.tab { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-small); }
+/* Card: a panel's surface, its tabs quiet pills in the head; the focused card's active tab is lime. The app's panels
+   are dockview's (.dv-*), drawn by the same rules: the theme below hands it the kit's colours. */
+.card, :root .dv-groupview { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-1); overflow: hidden; }
+.tabs, :root .dv-tabs-container { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-6); }
+.tab, :root .dv-tab { display: inline-flex; align-items: center; height: 26px; padding: 0 var(--space-12); border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-small); }
+.tab:hover, :root .dv-tab:hover { background: var(--hover); }
 .tab.active { color: var(--text-1); }
-.card.focused .tab.active { background: var(--accent-soft); }
+.card.focused .tab.active,
+:root .dv-groupview.dv-active-group > .dv-tabs-and-actions-container .dv-tabs-container > .dv-tab.dv-active-tab { background: var(--accent-soft); }
+:root .dockview-theme-dark {
+  --dv-group-view-background-color: var(--bg-1);
+  --dv-tabs-and-actions-container-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-tab-divider-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--text-1);
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-2);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text-1);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-2);
+  --dv-separator-border: transparent;
+  --dv-paneview-header-border-color: var(--line);
+  --dv-tabs-and-actions-container-height: 36px;
+  --dv-tabs-and-actions-container-font-size: var(--text-small);
+  --dv-active-sash-color: var(--accent);
+  --dv-drag-over-background-color: var(--accent-soft);
+  --dv-drag-over-border-color: var(--accent);
+  --dv-icon-hover-background-color: var(--hover);
+  background: transparent;
+}
+:root .dv-dockview { background: none; } /* else its panel colour shows in the gaps and round the corners */
+/* Dockview keeps 4px for a close button we don't show. Cal Sans Flex draws a small label a device pixel lower than its
+   metrics say: measured at 125 %, -0.07em centres the letters in the tab exactly. */
+:root .dv-tab .dv-default-tab-content { margin: 0; translate: 0 -0.07em; }
+:root .dv-tab .dv-default-tab-action { opacity: 0; } /* close buttons only on hover */
+:root .dv-tab:hover .dv-default-tab-action { opacity: 1; }
 
 /* Table: rows of values, like the rename preview. */
 .table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
-.table th { padding: 6px 8px; border-bottom: 1px solid var(--line-2); color: var(--text-2); font-weight: 500; text-align: left; }
-.table td { padding: 7px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.table th { padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--line-2); color: var(--text-2); font-weight: 500; text-align: left; }
+.table td { padding: var(--space-6) var(--space-8); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .table tr:last-child td { border-bottom: 0; }
 
 /* List item: a row in a list (folder tree, filter values). .current marks where you are. */
 .list-item {
-  display: flex; align-items: center; gap: 8px; width: 100%; height: 26px; padding: 0 8px;
+  display: flex; align-items: center; gap: var(--space-8); width: 100%; height: 26px; padding: 0 var(--space-8);
   border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-1); text-align: left; cursor: default;
 }
 .list-item:hover { background: var(--hover); }
@@ -229,27 +295,31 @@ button.pill:hover { filter: brightness(1.12); }
 .list-item .count { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2);
   font-size: var(--text-small); font-variant-numeric: tabular-nums; }
 /* A drive's or known folder's icon in its colour; empty for a plain folder, keeping names in line. */
-.place { display: inline-block; flex: none; width: 16px; margin-right: 6px; font-size: 13px; text-align: center; vertical-align: -2px; }
+.place { display: inline-block; flex: none; width: 16px; margin-right: var(--space-6); color: var(--text-3); font-size: 13px; text-align: center; vertical-align: -2px; }
 .list-item > .place { margin-right: 0; } /* a row with its own gap (Favorites); the tree keeps the margin */
+/* Twisty: a tree row's expand arrow; .leaf keeps its room on a row with nothing to expand. */
+.twisty { display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0; border: 0; background: none; color: var(--text-2); }
+.twisty .icon { font-size: var(--icon-sm); }
+.twisty.leaf { visibility: hidden; }
 
 /* Empty state: why a panel shows nothing, and what to do. */
-.empty-state { display: grid; place-content: center; justify-items: center; gap: 4px; height: 100%; padding: var(--space-6); text-align: center; color: var(--text-2); }
-.empty-state > .icon { margin-bottom: 8px; font-size: 28px; color: var(--text-3); }
+.empty-state { display: grid; place-content: center; justify-items: center; gap: var(--space-4); height: 100%; padding: var(--space-24); text-align: center; color: var(--text-2); }
+.empty-state > .icon { margin-bottom: var(--space-8); font-size: var(--icon-lg); color: var(--text-3); }
 .empty-state > strong { color: var(--text-1); font-size: var(--text-title-sm); font-weight: 600; font-variation-settings: "GEOM" 100; }
 
 /* Status bar: a panel's footer, counts on the left and its controls (the tile size slider) on the right. */
 .statusbar {
-  display: flex; align-items: center; gap: 12px; flex: none; height: 32px; padding: 0 12px 0 14px; border-top: 1px solid var(--line);
+  display: flex; align-items: center; gap: var(--space-12); flex: none; height: 32px; padding: 0 var(--space-12); border-top: 1px solid var(--line);
   color: var(--text-2); font-size: var(--text-small); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden;
 }
 .statusbar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* Toast: a passing notice (done, or what went wrong) at the bottom centre, over everything. It leaves by itself. */
 .toast {
-  position: fixed; left: 50%; bottom: 56px; z-index: 300; translate: -50% 0; /* clear of the panel footers */
-  display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 48px)); padding: 8px 14px;
+  position: fixed; left: 50%; bottom: 56px; z-index: var(--z-toast); translate: -50% 0; /* clear of the panel footers */
+  display: flex; align-items: center; gap: var(--space-8); max-width: min(560px, calc(100vw - 48px)); padding: var(--space-8) var(--space-12);
   border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--bg-3); box-shadow: var(--shadow-lg);
-  font-size: var(--text-small); overflow-wrap: anywhere; pointer-events: none; animation: toast-in 0.18s var(--ease);
+  font-size: var(--text-small); overflow-wrap: anywhere; pointer-events: none; animation: toast-in var(--dur) var(--ease);
 }
 .toast.error .icon { color: var(--danger); }
 .toast .btn { pointer-events: auto; }
@@ -257,9 +327,9 @@ button.pill:hover { filter: brightness(1.12); }
 
 /* Tooltip: what a control does, after a short hover or on keyboard focus (Tooltip.tsx shows one for every title). */
 .tooltip {
-  position: fixed; left: 0; top: 0; z-index: 400; max-width: 280px; padding: 5px 8px; pointer-events: none;
+  position: fixed; left: 0; top: 0; z-index: var(--z-tip); max-width: 280px; padding: var(--space-4) var(--space-8); pointer-events: none;
   border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-3); box-shadow: var(--shadow-sm);
-  color: var(--text-1); font-size: var(--text-small); line-height: 1.4; animation: tooltip-in 0.12s var(--ease);
+  color: var(--text-1); font-size: var(--text-small); line-height: 1.4; animation: tooltip-in var(--dur-fast) var(--ease);
 }
 @keyframes tooltip-in { from { opacity: 0; } }
 
@@ -267,8 +337,10 @@ button.pill:hover { filter: brightness(1.12); }
 .progress { position: relative; height: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--line-2); corner-shape: round; }
 .progress::after {
   content: ""; position: absolute; inset: 0 auto 0 0; width: var(--done, 0%);
-  border-radius: inherit; background: var(--accent); transition: width 0.4s var(--ease);
+  border-radius: inherit; background: var(--accent); transition: width var(--dur-slow) var(--ease);
 }
+/* A bar with what it counts under it, and any failures. */
+.progress-group { display: grid; gap: var(--space-6); font-size: var(--text-small); }
 .progress.busy::after { width: 30%; animation: progress-busy 1.4s var(--ease) infinite; }
 @keyframes progress-busy { from { translate: -100% 0; } to { translate: 340% 0; } }
 
@@ -277,7 +349,7 @@ button.pill:hover { filter: brightness(1.12); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .pulse { display: inline-block; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
-@media (prefers-reduced-motion: reduce) { .pulse, .spin, .toast { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pulse, .spin, .toast, .tooltip, .progress.busy::after { animation: none; } }
 
 /* Photos: a preview fitted to its box (a size container, so a quarter-turned photo swaps the limits). Previews are
    stored unrotated; .o3/.o6/.o8 apply the EXIF orientation. */
@@ -294,24 +366,24 @@ img { image-orientation: none; }
 .o8 { transform: rotate(-90deg); }
 .frame { position: relative; width: 100%; aspect-ratio: 1; }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.stars { color: var(--star); font-size: 10px; letter-spacing: 1px; white-space: nowrap; }
-.none { padding: 8px; color: var(--text-2); font-size: var(--text-small); text-align: center; }
+.stars { color: var(--star); font-size: var(--text-caption); letter-spacing: 1px; white-space: nowrap; }
+.none { padding: var(--space-8); color: var(--text-2); font-size: var(--text-small); text-align: center; }
 .none.busy { color: var(--accent); }
-.type { display: grid; justify-items: center; gap: 6px; color: var(--text-2); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; }
-.type .icon { font-size: 36px; }
+.type { display: grid; justify-items: center; gap: var(--space-6); color: var(--text-2); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; }
+.type .icon { font-size: calc(var(--icon-lg) + 8px); }
 
 /* Tile: a photo or folder in the grid. Selection is neutral (photos keep their colours); the lead is lime; an
    open stack's photos are outlined amber. */
-.tile { min-width: 0; padding: 6px 6px 0; border-radius: var(--radius-md); transition: background-color 0.12s var(--ease); }
+.tile { min-width: 0; padding: var(--space-6) var(--space-6) 0; border-radius: var(--radius-md); transition: background-color var(--dur-fast) var(--ease); }
 .tile:hover { background: var(--hover); }
 .tile.selected { background: var(--press); box-shadow: inset 0 0 0 1px var(--line-2); }
 .tile.miss { opacity: 0.28; } /* its name doesn't hold the search */
 .tile.lead { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.caption { display: flex; align-items: center; gap: 6px; height: 24px; color: var(--text-2); font-size: var(--text-small); }
+.caption { display: flex; align-items: center; gap: var(--space-6); height: 24px; color: var(--text-2); font-size: var(--text-small); }
 .caption .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.caption .pill { height: 18px; padding: 0 6px; }
+.caption .pill { height: 18px; padding: 0 var(--space-6); }
 .tile.selected .caption { color: var(--text-1); }
-.folder-icon { font-size: 52px; color: var(--text-2); }
+.folder-icon { font-size: var(--icon-xl); color: var(--text-2); }
 .frame > .badge, .frame > .chip { position: absolute; top: 6px; left: 6px; }
 .frame > .outdated { position: absolute; top: 6px; right: 6px; }
 .frame > .length { position: absolute; bottom: 6px; right: 6px; font-variant-numeric: tabular-nums; }
@@ -323,11 +395,11 @@ img { image-orientation: none; }
 .tile.stack .fit img.o6 { max-width: calc(100cqh - 14px); max-height: calc(100cqw - 14px); --cx: -5px; --cy: -5px; }
 .tile.stack .fit img.o8 { max-width: calc(100cqh - 14px); max-height: calc(100cqw - 14px); --cx: 5px; --cy: 5px; }
 .tile.stack .fit img.o3 { --cx: -5px; --cy: 5px; }
-.tile.stacked { background: rgba(232, 184, 90, 0.07); outline: 1.5px solid rgba(232, 184, 90, 0.55); outline-offset: -1.5px; }
+.tile.stacked { background: color-mix(in srgb, var(--stack) 7%, transparent); outline: 1.5px solid color-mix(in srgb, var(--stack) 55%, transparent); outline-offset: -1.5px; }
 
 /* File tools: a name being edited in a tile (the extension stays outside the field), and the folder a drag will drop
    into. */
-.caption .rename { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; }
-.caption .rename .field { flex: 1; height: 22px; padding: 0 4px; font-size: var(--text-small); }
+.caption .rename { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
+.caption .rename .field { flex: 1; height: 22px; padding: 0 var(--space-4); font-size: var(--text-small); }
 .caption .rename .ext { flex: none; color: var(--text-2); }
 .drop-target, .tile.drop-target { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }

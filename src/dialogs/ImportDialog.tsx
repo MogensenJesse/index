@@ -133,7 +133,7 @@ export function ImportDialog() {
         <span className="grow" />
         <label>
           From
-          <select className="field" value={source ?? ""} onChange={(e) => setSource(e.target.value || null)} disabled={running}>
+          <select className="field select" value={source ?? ""} onChange={(e) => setSource(e.target.value || null)} disabled={running}>
             {!source && <option value="">No memory card found</option>}
             {cards.map((c) => (
               <option key={c} value={c}>{c} memory card</option>
@@ -151,7 +151,7 @@ export function ImportDialog() {
         <Options options={options} example={plan[0]?.to.slice(options.dest.replace(/[\\/]+$/, "").length + 1)} change={change} chooseDest={chooseDest} disabled={running} />
       </div>
       {progress && <Progress p={progress} />}
-      {why && <p className="error">{why}</p>}
+      {why && <p className="note error">{why}</p>}
       <div className="dialog-actions">
         <span className="grow" />
         {running ? (
@@ -259,20 +259,20 @@ function Options({ options: o, example, change, chooseDest, disabled }: { option
   return (
     <fieldset className="import-options" disabled={disabled}>
       <h3>Save options</h3>
-      <span className="opt">Location</span>
+      <span className="label">Location</span>
       <div className="row">
         <span className="grow path" title={o.dest}>{o.dest.replace(/\\/g, "\\\u200b") || "Not chosen"}</span>
         <button className="btn" onClick={chooseDest}>Choose…</button>
       </div>
-      <span className="opt">Create subfolders</span>
+      <span className="label">Create subfolders</span>
       <Templates label="Create subfolders" none="None" choices={FOLDER_CHOICES} on={o.subfolders} template={o.folderTemplate} tokens="{yyyy} {mm} {dd} {shoot}" set={(on, t) => change({ subfolders: on, folderTemplate: t ?? o.folderTemplate })} />
       {o.subfolders && o.folderTemplate.includes("{shoot}") && custom}
-      <span className="opt">Rename files</span>
+      <span className="label">Rename files</span>
       <Templates label="Rename files" none="Do not rename" choices={NAME_CHOICES} on={o.rename} template={o.template} tokens="{name} {date} {time} {n} {shoot}" set={(on, t) => change({ rename: on, template: t ?? o.template })} />
       {(named || numbered) && (
         <div className="row">
           {named && !(o.subfolders && o.folderTemplate.includes("{shoot}")) && custom}
-          {named && o.subfolders && o.folderTemplate.includes("{shoot}") && <span className="grow dim">The subfolder's custom name</span>}
+          {named && o.subfolders && o.folderTemplate.includes("{shoot}") && <span className="grow note">The subfolder's custom name</span>}
           {named && numbered && <span>+</span>}
           {numbered && (
             <input
@@ -287,10 +287,10 @@ function Options({ options: o, example, change, chooseDest, disabled }: { option
           )}
         </div>
       )}
-      {example && <span className="dim">Example: {example}</span>}
-      <span className="opt">Convert raw files to DNG</span>
+      {example && <span className="note">Example: {example}</span>}
+      <span className="label">Convert raw files to DNG</span>
       <select
-        className="field"
+        className="field select"
         aria-label="Convert raw files to DNG"
         value={o.dng ? compression : "none"}
         onChange={(e) => (e.target.value === "none" ? change({ dng: false }) : (change({ dng: true }), useApp.setState({ dngCompression: e.target.value as Compression })))}
@@ -298,8 +298,8 @@ function Options({ options: o, example, change, chooseDest, disabled }: { option
         <option value="none">Don't convert</option>
         {COMPRESSIONS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
       </select>
-      <span className="dim">{o.dng ? `${COMPRESSIONS.find((c) => c.id === compression)?.hint} The raw files go into an Originals subfolder.` : "Raw files are copied as they are."}</span>
-      <label className="opt">
+      <span className="note">{o.dng ? `${COMPRESSIONS.find((c) => c.id === compression)?.hint} The raw files go into an Originals subfolder.` : "Raw files are copied as they are."}</span>
+      <label className="label">
         <input type="checkbox" className="check" checked={o.openWhenDone} onChange={(e) => change({ openWhenDone: e.target.checked })} /> Open the photos' folder when done
       </label>
     </fieldset>
@@ -313,7 +313,7 @@ function Templates({ label, none, choices, on, template, tokens, set }: { label:
   return (
     <>
       <select
-        className="field"
+        className="field select"
         aria-label={label}
         value={value}
         onChange={(e) => {
@@ -335,14 +335,14 @@ function Progress({ p }: { p: ImportProgress }) {
   const [done, total] = p.converting ?? [p.totalBytes ? p.bytes : p.done, p.totalBytes || p.total];
   const pct = total ? `${Math.round((100 * done) / total)}%` : "0%";
   return (
-    <div className="import-progress">
+    <div className="progress-group">
       <div className="progress" style={{ "--done": pct } as React.CSSProperties} />
       <span className="dim">
         {p.converting
           ? `Converting to DNG: ${p.converting[0]} of ${p.converting[1]}`
           : `${p.finished ? "Copied" : "Copying"} ${p.done} of ${plural(p.total, "file")}, ${formatBytes(p.bytes)} of ${formatBytes(p.totalBytes)}`}
       </span>
-      {p.failed.slice(0, SHOWN_FAILED).map((f) => <span key={f} className="error">{f}</span>)}
+      {p.failed.slice(0, SHOWN_FAILED).map((f) => <span key={f} className="note error">{f}</span>)}
       {p.failed.length > SHOWN_FAILED && <span className="dim">… and {p.failed.length - SHOWN_FAILED} more</span>}
     </div>
   );

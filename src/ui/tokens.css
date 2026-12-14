@@ -61,6 +61,7 @@
   --label-todo: #b48bf0;
   --star: #f2c94c;
   --stack: #e8b85a;
+  --stack-soft: rgba(232, 184, 90, 0.14);
 
   /* Places: the folder tree's and Favorites' icons, a colour per kind of drive or known folder. */
   --place-drive: #7aa7ff;
@@ -90,14 +91,22 @@
   --text-title: 18px;
   --text-display: 24px;
 
-  /* Spacing in 4 px steps. */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
+  /* Spacing, named by size in px: every gap, padding and margin is one of these. */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+
+  /* Icon glyph sizes: in pills and chevrons, in controls (the default), empty states, folder tiles. */
+  --icon-sm: 10px;
+  --icon-md: 14px;
+  --icon-lg: 28px;
+  --icon-xl: 52px;
 
   /* Corners are squircles (corner-shape in kit.css): they read tighter than round ones at the same radius. */
   --radius-xs: 5px;
@@ -107,10 +116,22 @@
   --radius-xl: 24px;
   --radius-pill: 999px;
 
+  /* Control heights: buttons and fields, and their .sm size. */
   --control: 28px;
+  --control-sm: 24px;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* Motion: hover and state changes, things arriving, slow fades. */
+  --dur-fast: 0.12s;
+  --dur: 0.18s;
+  --dur-slow: 0.3s;
+
+  /* Layers over the panels: the loupe, menus, the toast, tooltips. */
+  --z-loupe: 100;
+  --z-menu: 200;
+  --z-toast: 300;
+  --z-tip: 400;
 }
 
 /* Neutral: mid grey, to judge photos against as in Camera Raw's and Lightroom's grey. */
@@ -165,8 +186,25 @@
   --warn-soft: rgba(183, 121, 31, 0.12);
   --danger: #d64545;
   --danger-soft: rgba(214, 69, 69, 0.12);
+  --label-select: #d64545;
+  --label-second: #c99a06;
+  --label-approved: #2f9e55;
+  --label-review: #2f7fd6;
+  --label-todo: #8a5cd6;
   --star: #d4a017;
   --stack: #c98a1c;
+  --stack-soft: rgba(201, 138, 28, 0.14);
+  --place-drive: #3b6fd8;
+  --place-removable: #b7791f;
+  --place-network: #1a9e94;
+  --place-home: #c9548f;
+  --place-desktop: #1f95c4;
+  --place-documents: #7b61d1;
+  --place-downloads: #1f9d55;
+  --place-pictures: #b98a00;
+  --place-music: #d0663f;
+  --place-videos: #cf3f68;
+  --place-cloud: #3d8fd6;
   --scroll-thumb: rgba(0, 0, 0, 0.2);
   --scroll-thumb-hover: rgba(0, 0, 0, 0.45);
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);

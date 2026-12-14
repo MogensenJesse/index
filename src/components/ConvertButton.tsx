@@ -31,11 +31,11 @@ export function CompressionItems({ done }: { done?: () => void }) {
       <div className="menu-label">DNG compression</div>
       {COMPRESSIONS.map((c) => (
         <button key={c.id} className="menu-item" role="menuitemradio" aria-checked={chosen === c.id} title={c.hint} onClick={() => (useApp.setState({ dngCompression: c.id }), done?.())}>
-          <span className="tick">{chosen === c.id ? "\u2713" : ""}</span>
+          <span className="tick" />
           {c.label}
         </button>
       ))}
-      <p className="menu-note">{COMPRESSIONS.find((c) => c.id === chosen)?.hint} Originals and their .xmp and .acr move to an Originals subfolder.</p>
+      <p className="note">{COMPRESSIONS.find((c) => c.id === chosen)?.hint} Originals and their .xmp and .acr move to an Originals subfolder.</p>
     </>
   );
 }
@@ -73,7 +73,7 @@ export function ConvertButton() {
   if (!folder) return null;
   if (progress && !progress.finished)
     return (
-      <span className="btn ghost accent" role="status" title="Adobe DNG Converter runs in the background; new DNGs appear as each batch finishes.">
+      <span className="status" role="status" title="Adobe DNG Converter runs in the background; new DNGs appear as each batch finishes.">
         <Icon glyph={GLYPH.sync} spin /> Converting to DNG · {progress.done} of {progress.total}
       </span>
     );
@@ -97,7 +97,7 @@ export function ConvertButton() {
           )}
           {ai.length > 0 && (
             <>
-              <p className="menu-note">
+              <p className="note">
                 {plural(ai.length, "photo")} had AI edits (masks, Remove, Denoise), which DNG Converter doesn't
                 carry over. In Camera Raw, click Update AI edits on each, then Done.
               </p>
@@ -124,7 +124,7 @@ export function ConvertButton() {
     );
   if (clean)
     return (
-      <span className="btn ghost accent" role="status">
+      <span className="status" role="status">
         <Icon glyph={GLYPH.check} /> Converted {progress.total} to DNG
       </span>
     );
@@ -141,7 +141,7 @@ export function ConvertButton() {
       <button className="btn ghost accent icon" popoverTarget="convert-options" title="DNG compression" aria-label="DNG compression">
         <Icon glyph={GLYPH.chevronDown} />
       </button>
-      <div id="convert-options" popover="auto" className="menu">
+      <div id="convert-options" popover="auto" className="menu" role="menu">
         <CompressionItems done={() => hide("convert-options")} />
       </div>
     </span>

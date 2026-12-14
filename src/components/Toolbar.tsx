@@ -72,7 +72,7 @@ function Crumbs({ folder, onType }: { folder: string; onType: () => void }) {
   return (
     <nav ref={nav} className={`crumbs${hidden && hidden === all.length - 1 ? " tight" : ""}`} aria-label="Folder path"
       onClick={(e) => !(e.target as Element).closest("button") && onType()}>
-      {hidden > 0 && <span className="crumb"><button title="More folders" onClick={more}>…</button></span>}
+      {hidden > 0 && <span className="crumb"><button title="More folders" aria-label="More folders" onClick={more}><Icon glyph={GLYPH.more} /></button></span>}
       {all.slice(hidden).map((c, i) => (
         <span key={c.path} className="crumb">
           {(i > 0 || hidden > 0) && <Icon glyph={GLYPH.chevronRight} />}
@@ -143,11 +143,11 @@ function ThemeItems() {
       <div className="menu-label">Theme</div>
       {THEMES.map(([id, label]) => (
         <button key={id} className="menu-item" role="menuitemradio" aria-checked={theme === id} onClick={() => setTheme(id)}>
-          <span className="tick">{theme === id ? "\u2713" : ""}</span>{label}
+          <span className="tick" />{label}
         </button>
       ))}
       <button className="menu-item" role="menuitemcheckbox" aria-checked={grey} onClick={() => setGreyAccent(!grey)}>
-        <span className="tick">{grey ? "\u2713" : ""}</span>Grey accent
+        <span className="tick" />Grey accent
       </button>
     </>
   );
@@ -207,10 +207,10 @@ export default function Toolbar() {
       <ConvertButton />
       <DownloadToggle />
       <button className="btn ghost icon" title="Panels, layout and theme" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={GLYPH.more} /></button>
-      <div id="layout-menu" popover="auto" className="menu">
+      <div id="layout-menu" popover="auto" className="menu" role="menu">
         {PANEL_LIST.map((p) => (
           <button key={p.id} className="menu-item" role="menuitemcheckbox" aria-checked={isOpen(p.id)} onClick={() => { togglePanel(p.id); rerender(); }}>
-            <span className="tick">{isOpen(p.id) ? "\u2713" : ""}</span>{p.title}
+            <span className="tick" />{p.title}
           </button>
         ))}
         <hr className="menu-sep" />

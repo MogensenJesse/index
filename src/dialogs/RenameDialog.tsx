@@ -70,7 +70,7 @@ export function RenameDialog() {
         </tbody>
       </table>
       {plan.length > SHOWN && <p className="dim">… and {plan.length - SHOWN} more</p>}
-      {why && <p className="error">{why}</p>}
+      {why && <p className="note error">{why}</p>}
       <div className="dialog-actions">
         <span className="grow" />
         <button className="btn" onClick={close}>Cancel</button>

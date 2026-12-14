@@ -24,7 +24,7 @@ export function StackDialog() {
         <input type="number" min={0} max={600} step={1} value={gap} onChange={(e) => setGap(Math.max(0, Number(e.target.value)))} className="field" />
         seconds apart
       </label>
-      <p className="dim" style={{ marginTop: 12 }}>
+      <p className="dim">
         {found.length
           ? `${plural(found.length, "stack")} from ${found.flat().length} of ${plural(files.length, "photo")}.`
           : `No photos among these ${files.length} are that close together.`}

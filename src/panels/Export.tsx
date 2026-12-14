@@ -57,12 +57,12 @@ function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
         <Icon glyph={GLYPH.remove} />
       </button>
       <div id={options} popover="auto" className="menu export-options">
-        <label>
+        <label className="label">
           <span>Suffix</span>
           <input className="field" placeholder="None" value={row.suffix} spellCheck={false} onChange={(e) => change({ suffix: e.target.value })} />
         </label>
         {row.format !== "png" && (
-          <label>
+          <label className="label">
             <span>Quality</span>
             <input className="slider" type="range" min={1} max={100} value={row.quality} aria-label="Quality"
               style={{ "--fill": `${((row.quality - 1) / 99) * 100}%` } as CSSProperties}
@@ -76,7 +76,7 @@ function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
           {(Object.keys(PROFILES) as ExportProfile[]).map((p) => (
             <button key={p} className="menu-item" role="radio" aria-checked={profile === p} title={PROFILES[p][1]}
               onClick={() => change({ profile: p })}>
-              <span className="tick">{profile === p ? "\u2713" : ""}</span>{PROFILES[p][0]}
+              <span className="tick" />{PROFILES[p][0]}
             </button>
           ))}
         </div>
@@ -112,7 +112,7 @@ export default function Export() {
 
   return (
     <div className="panel export" data-scrollbar>
-      <div className="export-head">
+      <div className="section-head">
         <span className="t-caption">Settings</span>
         <button className="btn ghost icon sm" title="Add a row" onClick={() => useApp.setState({ exportRows: [...rows, NEW_ROW] })}>
           <Icon glyph={GLYPH.add} />
@@ -122,7 +122,7 @@ export default function Export() {
         <Row key={i} row={row} i={i} only={rows.length === 1} />
       ))}
 
-      <div className="export-head">
+      <div className="section-head">
         <span className="t-caption">To</span>
       </div>
       <div className="export-dest">
@@ -139,7 +139,7 @@ export default function Export() {
       </div>
 
       {outdated > 0 && (
-        <p className="export-note warn">
+        <p className="note warn">
           <Icon glyph={GLYPH.warning} /> {plural(outdated, "preview")} out of date: open {outdated === 1 ? "it" : "them"} in Camera Raw and click Done first, or the export misses the pasted settings.
         </p>
       )}
@@ -147,9 +147,9 @@ export default function Export() {
         {running ? <><Icon glyph={GLYPH.sync} spin /> Exporting · {progress.done} of {progress.total}</>
           : chosen.length ? `Export ${plural(chosen.length, "photo")}` : "Select photos to export"}
       </button>
-      {error && <p className="export-note warn">{error}</p>}
+      {error && <p className="note warn">{error}</p>}
       {progress?.finished && (
-        <div className="export-note">
+        <div className="note">
           {progress.total - progress.failed.length > 0 && (
             <span>
               Exported {progress.total - progress.failed.length} ·{" "}

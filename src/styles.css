@@ -2,63 +2,22 @@
 /* clip, not hidden: hidden still lets scrollIntoView scroll the whole app, as a hidden Folders tab did at startup. */
 html, body, #root { margin: 0; height: 100%; overflow: clip; }
 .app { height: 100%; display: flex; flex-direction: column; background: var(--bg-0); } /* the webview never paints the page root's background */
-.dock { flex: 1; min-height: 0; padding: 0 8px 8px; }
+.dock { flex: 1; min-height: 0; padding: 0 var(--space-8) var(--space-8); }
 
-.menu .failed { max-width: 360px; max-height: 240px; margin: 6px 10px; padding-left: 16px; overflow: auto; font-size: var(--text-small); line-height: 1.5; }
-
-/* Right-click menu, at the pointer; its rating row of stars. */
-.menu.context { position: fixed; z-index: 200; min-width: 240px; max-height: calc(100vh - 8px); overflow-y: auto; }
-.stars-row { display: flex; padding: 2px; }
+/* The right-click menu's rating row of stars. */
+.stars-row { display: flex; padding: var(--space-2); }
 .stars-row button { flex: 1; height: 28px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--star);
-  font-size: 10px; letter-spacing: -1px; cursor: default; }
+  font-size: var(--text-caption); letter-spacing: -1px; cursor: default; }
 .stars-row button:hover { background: var(--hover); }
-.renames { margin: 14px 0 4px; }
-
-/* Dockview: the panels are kit cards on the window background, their tabs quiet pills; the focused panel's active
-   tab is lime. */
-:root .dockview-theme-dark {
-  --dv-group-view-background-color: var(--bg-1);
-  --dv-tabs-and-actions-container-background-color: transparent;
-  --dv-activegroup-visiblepanel-tab-background-color: transparent;
-  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
-  --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
-  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
-  --dv-tab-divider-color: transparent;
-  --dv-activegroup-visiblepanel-tab-color: var(--text-1);
-  --dv-activegroup-hiddenpanel-tab-color: var(--text-2);
-  --dv-inactivegroup-visiblepanel-tab-color: var(--text-1);
-  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-2);
-  --dv-separator-border: transparent;
-  --dv-paneview-header-border-color: var(--line);
-  --dv-tabs-and-actions-container-height: 36px;
-  --dv-tabs-and-actions-container-font-size: var(--text-small);
-  --dv-active-sash-color: var(--accent);
-  --dv-drag-over-background-color: var(--accent-soft);
-  --dv-drag-over-border-color: var(--accent);
-  --dv-icon-hover-background-color: var(--hover);
-  background: transparent;
-}
-:root .dv-dockview { background: none; } /* else its panel colour shows in the gaps and round the corners */
-:root .dv-groupview { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
-:root .dv-tabs-container { align-items: center; gap: 2px; padding: 0 6px; }
-:root .dv-tab { height: 26px; padding: 0 12px; border-radius: var(--radius-sm); }
-/* Dockview keeps 4px for a close button we don't show. Cal Sans Flex draws a small label a device pixel lower than its
-   metrics say: measured at 125 %, -0.07em centres the letters in the tab exactly. */
-:root .dv-tab .dv-default-tab-content { margin: 0; translate: 0 -0.07em; }
-:root .dv-tab:hover { background: var(--hover); }
-:root .dv-tab .dv-default-tab-action { opacity: 0; } /* close buttons only on hover */
-:root .dv-tab:hover .dv-default-tab-action { opacity: 1; }
-:root .dv-groupview.dv-active-group > .dv-tabs-and-actions-container .dv-tabs-container > .dv-tab.dv-active-tab { background: var(--accent-soft); }
+.renames { margin: var(--space-16) 0 var(--space-4); }
 
 /* Panels */
 .panel { height: 100%; overflow: auto; }
 
 /* Folders */
-.tree { padding: 6px 6px 8px; }
-.tree-row { gap: 0; padding-right: 4px; }
-.twisty { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; background: none; color: var(--text-2); }
-.twisty .icon { font-size: 9px; }
-.tree-name { flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; background: none; text-align: left; cursor: default;
+.tree { padding: var(--space-6) var(--space-6) var(--space-8); }
+.tree-row { gap: 0; padding-right: var(--space-4); padding-left: calc(var(--space-6) + var(--depth, 0) * 14px); } /* indented by depth */
+.tree-name { flex: 1; min-width: 0; height: 100%; padding: 0 var(--space-4); border: 0; background: none; text-align: left; cursor: default;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Content: the grid of virtualized rows of tiles */
@@ -68,93 +27,87 @@ html, body, #root { margin: 0; height: 100%; overflow: clip; }
 .marquee { position: absolute; z-index: 5; pointer-events: none; border: 1px solid var(--accent); border-radius: var(--radius-xs); background: var(--accent-soft); }
 
 /* Preview, and zoom to 100 % (Preview and loupe) */
-.preview { padding: 12px; }
+.preview { padding: var(--space-12); }
 .preview .fit, .preview .actual { height: 100%; }
 .fit.zoomable { cursor: zoom-in; }
 .actual { flex: 1; min-height: 0; overflow: auto; display: grid; cursor: grab; } /* drag pans; a click goes back to fit */
 .actual.panning { cursor: grabbing; }
 .actual .canvas { position: relative; margin: auto; }
 .actual img { position: absolute; left: 50%; top: 50%; max-width: none; }
-.sheet { display: grid; gap: 6px; padding: 12px; align-content: safe center; justify-content: safe center; overflow: auto; }
-.sheet .more { grid-column: 1 / -1; padding: 8px; color: var(--text-2); text-align: center; }
+.sheet { display: grid; gap: var(--space-6); padding: var(--space-12); align-content: safe center; justify-content: safe center; overflow: auto; }
+.sheet .more { grid-column: 1 / -1; padding: var(--space-8); color: var(--text-2); text-align: center; }
 
 /* Loupe */
-.loupe { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--bg-0); }
-.loupe-bar { display: flex; flex: none; align-items: center; gap: 12px; height: 44px; padding: 0 8px 0 16px; }
-.loupe > .fit { flex: 1; min-height: 0; padding: 0 16px 16px; }
+.loupe { position: fixed; inset: 0; z-index: var(--z-loupe); display: flex; flex-direction: column; background: var(--bg-0); }
+.loupe-bar { display: flex; flex: none; align-items: center; gap: var(--space-12); height: 44px; padding: 0 var(--space-8) 0 var(--space-16); }
+.loupe > .fit { flex: 1; min-height: 0; padding: 0 var(--space-16) var(--space-16); }
 
 /* Favorites */
-.favorites { padding: 6px; }
-.favorites .pin, .empty-state .pin { margin: 6px 2px 2px; }
+.favorites { padding: var(--space-6); }
+.favorites .pin, .empty-state .pin { margin: var(--space-6) var(--space-2) var(--space-2); }
 
 /* Export: rows of size, format, options; the folder; the button and what happened. */
-.export { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
-.export-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin-top: 4px; }
-.export-row { display: flex; align-items: center; gap: 4px; }
+.export { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-10) var(--space-12); }
+.export > .section-head { margin-top: var(--space-4); }
+.export-row { display: flex; align-items: center; gap: var(--space-4); }
 .export-size { position: relative; flex: 1; min-width: 0; display: flex; }
-.export-size > .field { flex: 1; height: 28px; padding-right: 28px; font-variant-numeric: tabular-nums; }
+.export-size > .field { flex: 1; padding-right: calc(var(--control-sm) + var(--space-4)); font-variant-numeric: tabular-nums; } /* room for the presets button */
 .export-size > .btn { position: absolute; top: 2px; right: 2px; }
 .export-format { width: 64px; justify-content: space-between; }
-.export-options { padding: 10px; }
-.export-options > label { display: flex; align-items: center; gap: 10px; padding: 4px 0; color: var(--text-2); font-size: var(--text-small); }
+.export-options { padding: var(--space-10); }
+.export-options > label { display: flex; align-items: center; gap: var(--space-10); padding: var(--space-4) 0; }
 .export-options > label > span:first-child { width: 48px; }
-.export-options .field { width: 160px; height: 28px; }
+.export-options .field { width: 160px; }
 /* The color profile list: its label and ticks line up with Suffix and Quality; hovered rows reach 4px from the edge. */
 .export-options .menu-label { padding-inline: 0; }
 .export-options [role="radiogroup"] { margin-inline: -6px; }
-.export-options .menu-item { padding-inline: 6px; }
-.export-dest { display: flex; align-items: center; gap: 6px; }
+.export-options .menu-item { padding-inline: var(--space-6); }
+.export-dest { display: flex; align-items: center; gap: var(--space-6); }
 .export-dest > .value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.export-go { margin-top: 8px; }
-.export-note { margin: 0; color: var(--text-2); font-size: var(--text-small); line-height: 1.5; }
-.export-note.warn { color: var(--warn); }
-.export-note .failed { margin: 4px 0 0; padding-left: 16px; }
+.export-go { margin-top: var(--space-8); }
+.export .failed { margin-top: var(--space-4); }
 
 /* Filter */
-.filters { padding: 8px 6px 12px; }
-.filter-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 8px; color: var(--text-2); font-size: var(--text-small); }
-.filters h3 { margin: 14px 8px 4px; }
+.filters { padding: var(--space-8) var(--space-6) var(--space-12); }
+.filters > .section-head { padding: 0 var(--space-8); }
+.filters h3 { margin: var(--space-16) var(--space-8) var(--space-4); }
 
 /* Metadata */
-.meta { display: grid; grid-template-columns: max-content 1fr; gap: 7px 16px; margin: 0; padding: 12px 14px; user-select: text; font-variant-numeric: tabular-nums; }
+.meta { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-6) var(--space-16); margin: 0; padding: var(--space-12); user-select: text; font-variant-numeric: tabular-nums; }
 .meta-row { display: contents; }
 .meta dt { color: var(--text-2); }
-.meta dd { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.meta dd { display: flex; align-items: center; gap: var(--space-6); min-width: 0; margin: 0; overflow-wrap: anywhere; }
 
 /* My Style: what it learned, Apply, the Learn and Camera Raw actions in pairs, then the tool's report */
-.style-panel { display: flex; flex-direction: column; gap: 16px; padding: 14px; }
-.style-stat { display: flex; align-items: baseline; gap: 8px; }
+.style-panel { display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-12); }
+.style-stat { display: flex; align-items: baseline; gap: var(--space-8); }
 .style-stat p { margin: 0; }
-.style-panel section { display: grid; gap: 8px; }
-.style-progress { display: grid; gap: 6px; margin-top: -8px; font-size: var(--text-small); }
-.section-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
-.section-head h3 { margin: 0; }
-.btn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
-.style-panel .log { flex: 1 0 96px; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-0);
-  color: var(--text-2); font: 11px / 1.5 var(--font-mono); white-space: pre-wrap; overflow: auto; user-select: text; }
+.style-panel section { display: grid; gap: var(--space-8); }
+.style-panel > .progress-group { margin-top: -8px; }
+.style-panel .log { flex: 1 0 96px; margin: 0; padding: var(--space-10); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-0);
+  color: var(--text-2); font: var(--text-small) / 1.5 var(--font-mono); white-space: pre-wrap; overflow: auto; user-select: text; }
 
 /* Get photos: the card's photos by day over the options; the grid takes the room left. */
 .dialog.import { width: min(1100px, 94vw); max-width: none; height: min(820px, 92vh); }
 .dialog.import[open] { display: flex; flex-direction: column; }
-.import-head { margin: 0 0 6px; }
+.import-head { margin: 0 0 var(--space-6); }
 .import-head h2 { margin: 0; }
-.import-body { flex: 1; min-height: 0; display: flex; gap: 20px; }
-.import-grid { flex: 1; min-width: 0; overflow: auto; margin: 0 -6px; padding: 0 6px; }
-.import-row { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 8px; }
-.import-row .day { display: flex; align-items: center; gap: 6px; align-self: end; padding-bottom: 6px; margin-left: -4px; font-weight: 600; font-size: var(--text-small); }
-.import-row .day label { gap: 10px; }
-.dialog label.pick { width: 128px; height: 128px; display: grid; grid-template-rows: 1fr auto; gap: 4px; align-items: stretch; }
+.import-body { flex: 1; min-height: 0; display: flex; gap: var(--space-20); }
+.import-grid { flex: 1; min-width: 0; overflow: auto; margin: 0 -6px; padding: 0 var(--space-6); }
+.import-row { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: var(--space-8); }
+.import-row .day { display: flex; align-items: center; gap: var(--space-6); align-self: end; padding-bottom: var(--space-6); margin-left: -4px; font-weight: 600; font-size: var(--text-small); }
+.import-row .day label { gap: var(--space-10); }
+.dialog label.pick { width: 128px; height: 128px; display: grid; grid-template-rows: 1fr auto; gap: var(--space-4); align-items: stretch; }
 .pick .fit { min-height: 0; }
 .pick:has(.check:not(:checked)) .fit { opacity: 0.35; }
-.pick-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-small); }
+.pick-name { display: flex; align-items: center; gap: var(--space-6); min-width: 0; font-size: var(--text-small); }
 .pick-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Save options: a column beside the photos, a label over each choice. */
-.import-options { width: 340px; flex: none; display: flex; flex-direction: column; gap: 6px; overflow: auto; margin: 0; padding: 0 0 0 20px; border: 0; border-left: 1px solid var(--line); min-width: 0; }
+.import-options { width: 340px; flex: none; display: flex; flex-direction: column; gap: var(--space-6); overflow: auto; margin: 0; padding: 0 0 0 var(--space-20); border: 0; border-left: 1px solid var(--line); min-width: 0; }
 .import-options h3 { margin: 0; font-size: var(--text-small); font-weight: 600; color: var(--text-1); }
-.import-options .opt { margin-top: 10px; font-size: var(--text-small); color: var(--text-2); }
-.import-options .row { margin-top: 0; gap: 8px; }
+.import-options > .label { margin-top: var(--space-10); }
+.import-options .row { margin-top: 0; gap: var(--space-8); }
 .import-options .number { width: 72px; flex: none; }
 .import-options .row .name { flex: 1; min-width: 0; }
 .import-options .path { overflow-wrap: anywhere; font-size: var(--text-small); color: var(--text-1); }
-.import-options .dim { font-size: var(--text-small); color: var(--text-2); overflow-wrap: anywhere; }
-.import-progress { display: grid; gap: 6px; margin-top: 12px; font-size: var(--text-small); }
+.dialog.import > .progress-group { margin-top: var(--space-12); }

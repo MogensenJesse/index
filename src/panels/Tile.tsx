@@ -6,8 +6,7 @@ import { matches } from "../arrange";
 import type { FileEntry, Folder } from "../api";
 import { LabelDot, Photo, Stars } from "../components/Photo";
 import { clock } from "../format";
-import { GLYPH } from "../icons";
-import { PLACE, placeKind } from "../places";
+import { GLYPH, Icon, PlaceIcon } from "../icons";
 import { useApp } from "../store";
 
 /** Grid geometry in px: padding around the grid, the gap between tiles, and tile height minus tile width (6 px top
@@ -15,8 +14,6 @@ import { useApp } from "../store";
 export const PAD = 12;
 export const GAP = 8;
 export const EXTRA = 18;
-
-const STACK_ICON = "⧉"; // two joined squares
 
 /** The tile's name with the searched text marked. */
 function Name({ name, query }: { name: string; query: string }) {
@@ -59,13 +56,10 @@ function RenameField({ path, name, folder }: { path: string; name: string; folde
 const missed = (name: string, query: string) => (query && !matches(name, query) ? " miss" : "");
 
 export const FolderTile = memo(function FolderTile({ folder, index, selected, lead, query, renaming }: { folder: Folder; index: number; selected: boolean; lead: boolean; query: string; renaming: boolean }) {
-  const kind = placeKind(folder.path, useApp((s) => s.places)); // Desktop, Pictures, QSync, ... get the tree's coloured icon
   return (
     <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${missed(folder.name, query)}`} data-index={index} title={`${folder.name} (double-click to open)`} draggable={!renaming}>
       <div className="fit frame">
-        <span className="icon folder-icon" aria-hidden style={kind ? { color: PLACE[kind].color } : undefined}>
-          {kind ? PLACE[kind].glyph : GLYPH.folder}
-        </span>
+        <PlaceIcon path={folder.path} className="folder-icon" /> {/* Desktop, Pictures, QSync, ... get the tree's coloured icon */}
       </div>
       <div className="caption">
         {renaming ? <RenameField path={folder.path} name={folder.name} folder /> : <Name name={folder.name} query={query} />}
@@ -108,7 +102,7 @@ export const Tile = memo(function Tile({ file, index, selected, lead, big, stack
             onClick={(e) => (e.stopPropagation(), useApp.getState().toggleStack(stackKey))}
             onDoubleClick={(e) => e.stopPropagation()}
           >
-            {STACK_ICON} {stackOpen ? `1/${stackSize}` : stackSize}
+            <Icon glyph={GLYPH.stack} /> {stackOpen ? `1/${stackSize}` : stackSize}
           </button>
         ) : (
           stackOpen && <span className="pill solid stack chip" title={`Photo ${stackPos} of a stack of ${stackSize}`}>{stackPos}/{stackSize}</span>
@@ -116,7 +110,7 @@ export const Tile = memo(function Tile({ file, index, selected, lead, big, stack
         {file.duration !== undefined && <span className="pill solid length" title="Video">{clock(file.duration)}</span>}
         {outdated && (
           <span className="pill solid warn outdated" title="Pasted settings don't show yet: open it in Camera Raw, change anything and click Done to update the preview">
-            {"↻"}
+            <Icon glyph={GLYPH.refresh} />
           </span>
         )}
       </div>

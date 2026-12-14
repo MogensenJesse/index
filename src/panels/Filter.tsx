@@ -32,7 +32,7 @@ export default function Filter() {
   const active = Object.values(filters).some((v) => v.length);
   return (
     <div className="panel filters" data-scrollbar>
-      <div className="filter-head">
+      <div className="section-head note">
         <span>{active ? `${shown} of ${files.length} shown` : plural(files.length, "file")}</span>
         {active && (
           <button className="btn link" onClick={clearFilters}>
