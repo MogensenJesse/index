@@ -92,7 +92,10 @@ export default function App() {
     const offKeys = installShortcuts();
     // "Download selected": the chosen online-only photos download, instead of whatever was still waiting.
     const offSelect = useApp.subscribe((s, prev) => {
-      if (s.downloadMode === "selected" && s.selected !== prev.selected) s.queueDownloads(chosenNow().filter(awaitsDownload).map((f) => f.path));
+      if (s.downloadMode !== "selected" || s.selected === prev.selected) return;
+      const paths = chosenNow().filter(awaitsDownload).map((f) => f.path);
+      // Selecting among photos on this PC, with nothing waiting to download, has nothing to ask the backend.
+      if (paths.length || Object.values(s.fetching).includes("queued")) s.queueDownloads(paths);
     });
     return () => {
       offKeys();

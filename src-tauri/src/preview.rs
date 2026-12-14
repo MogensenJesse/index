@@ -1,7 +1,7 @@
 //! The `preview` image protocol: `http://preview.localhost/<thumb|medium|full>/<encoded path>?v=<date>`. Every
 //! preview comes from the photo itself: a DNG's rendered previews, a raw file's camera JPEG, a JPEG or PNG as it is.
-//! "thumb" for raw and JPEG files is a small JPEG made once and kept in the app's cache folder, so a grid never
-//! decodes 24 MP images.
+//! "thumb" (grid tiles) and "large" (Preview and the loupe) are made once from the photo's own JPEG and kept in the
+//! app's cache folder, so neither ever decodes a 24 MP image; "full" is the full-size preview, for zooming to 100 %.
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::Path;
@@ -10,6 +10,8 @@ use crate::{fs, jpeg, tiff};
 
 /// Long edge a grid thumbnail is decoded to at least (tiles are up to 320 px, on high-DPI screens).
 const EDGE: u32 = 512;
+/// Long edge of "large": sharp in a full-screen loupe, an eighth of the pixels of a full-size preview.
+const LARGE: u32 = 2048;
 
 /// The image bytes and their content type, or None for anything that isn't a local photo Index previews.
 pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
@@ -28,34 +30,59 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
         ("gif", _) => Some((std::fs::read(&file).ok()?, "image/gif")),
         ("webp", _) => Some((std::fs::read(&file).ok()?, "image/webp")),
         ("avif", _) => Some((std::fs::read(&file).ok()?, "image/avif")),
-        ("dng", "thumb") => jpeg(tiff::jpeg(&file, EDGE).ok()?),
+        // A JPEG preview is sent as it is (faster than shrinking it); a JPEG XL one is decoded once and kept.
+        ("dng", "thumb") if !tiff::jxl(&file, EDGE) => jpeg(tiff::jpeg(&file, EDGE).ok()?),
+        ("dng", "thumb") => jpeg(cached(thumbs, &file, &meta, EDGE, || tiff::jpeg(&file, EDGE))?),
         ("dng", "medium") => jpeg(tiff::jpeg(&file, 1024).ok()?),
+        ("dng", "large") => jpeg(cached(thumbs, &file, &meta, LARGE, || tiff::jpeg(&file, LARGE))?),
         ("dng", "full") => jpeg(tiff::jpeg(&file, u32::MAX).ok()?),
-        ("jpg" | "jpeg", "medium" | "full") => jpeg(std::fs::read(&file).ok()?),
+        ("jpg" | "jpeg", "medium") => jpeg(cached(thumbs, &file, &meta, 1024, || std::fs::read(&file))?),
+        ("jpg" | "jpeg", "full") => jpeg(std::fs::read(&file).ok()?),
         // NEF: the camera's medium JPEG (1620 px) for "medium", its full-size one for "full".
         (_, "medium") if raw => jpeg(tiff::jpeg(&file, 1024).ok()?),
         (_, "full") if raw => jpeg(tiff::jpeg(&file, u32::MAX).ok()?),
-        ("jpg" | "jpeg", "thumb") => jpeg(thumb(thumbs, &file, &meta, || std::fs::read(&file))?),
-        (_, "thumb") if raw => jpeg(thumb(thumbs, &file, &meta, || tiff::jpeg(&file, EDGE))?),
+        ("jpg" | "jpeg", "thumb") => jpeg(cached(thumbs, &file, &meta, EDGE, || std::fs::read(&file))?),
+        ("jpg" | "jpeg", "large") => jpeg(cached(thumbs, &file, &meta, LARGE, || std::fs::read(&file))?),
+        (_, "thumb") if raw => jpeg(cached(thumbs, &file, &meta, EDGE, || tiff::jpeg(&file, EDGE))?),
+        (_, "large") if raw => jpeg(cached(thumbs, &file, &meta, LARGE, || tiff::jpeg(&file, LARGE))?),
         _ => None,
     }
 }
 
-/// The cached thumbnail of `file`, made from `source` (a JPEG) the first time. Keyed by path, size and modified
-/// time, so an edited file gets a new one.
-// ponytail: the cache is never pruned (about 80 KB a photo); clear old files on start if it grows too large.
-fn thumb(dir: &Path, file: &Path, meta: &std::fs::Metadata, source: impl FnOnce() -> io::Result<Vec<u8>>) -> Option<Vec<u8>> {
+/// `file`'s preview at least `edge` px long, made from `source` (a JPEG) the first time and kept in `dir`. Keyed by
+/// path, size and modified time, so an edited file gets a new one.
+// ponytail: the cache is never pruned (about 80 KB a thumbnail, 500 KB a large one); clear old files on start if it
+// grows too large.
+fn cached(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32, source: impl FnOnce() -> io::Result<Vec<u8>>) -> Option<Vec<u8>> {
     let mut h = std::hash::DefaultHasher::new(); // fixed keys: the same file maps to the same name every run
     (file.to_string_lossy().to_lowercase(), meta.len(), meta.modified().ok()).hash(&mut h);
-    let cached = dir.join(format!("{:016x}.jpg", h.finish()));
+    // Thumbnails keep the names they had before other sizes were cached.
+    let name = if edge == EDGE { format!("{:016x}.jpg", h.finish()) } else { format!("{:016x}-{edge}.jpg", h.finish()) };
+    let cached = dir.join(name);
     if let Ok(b) = std::fs::read(&cached) {
         return Some(b);
     }
     let source = source().ok()?;
+    let small = match jpeg::size(&source) {
+        // Small already (a small JPEG, a DNG's only preview): kept as it is, which spares a JPEG XL decode next time.
+        Some((w, h)) if w.max(h) <= edge => Some(source.clone()),
+        _ if edge == EDGE => jpeg::scale(&source, edge).ok(),
+        _ => shrink(&source, edge).ok(),
+    };
     // A JPEG the decoder can't handle (CMYK, damaged) is shown as it is.
-    let Ok(small) = jpeg::scale(&source, EDGE) else { return Some(source) };
+    let Some(small) = small else { return Some(source) };
     let _ = std::fs::create_dir_all(dir).and_then(|_| fs::write_atomic(&cached, &small));
     Some(small)
+}
+
+/// The JPEG `edge` px on its long edge, by libvips (which decodes it smaller as it loads): its colour profile kept,
+/// its EXIF dropped, so the page turns it upright by the photo's orientation alone.
+fn shrink(source: &[u8], edge: u32) -> Result<Vec<u8>, vips_pipeline::libvips::error::Error> {
+    use vips_pipeline::libvips::ops;
+    crate::export::start_vips();
+    let opts = ops::ThumbnailBufferOptions { height: edge as i32, size: ops::Size::Down, no_rotate: true, ..Default::default() };
+    let img = ops::thumbnail_buffer_with_opts(source, edge as i32, &opts)?;
+    ops::jpegsave_buffer_with_opts(&img, &ops::JpegsaveBufferOptions { q: 85, keep: ops::ForeignKeep::Icc, ..Default::default() })
 }
 
 #[cfg(test)]
@@ -83,5 +110,37 @@ mod tests {
         assert_eq!((files, first), (1, again), "one cached file, served again");
         assert_eq!(jpeg::size(&full), Some((6016, 4016)), "full is the camera's own JPEG");
         assert!(serve(&dir, "/thumb/C%3A%5CWindows%5Cwin.ini").is_none(), "only photos");
+    }
+
+    /// Times listing and serving the folder in INDEX_BENCH (read only; thumbnails go to a temporary folder):
+    /// `cargo test --release --lib bench_folder -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bench_folder() {
+        use std::time::Instant;
+        let folder = std::path::PathBuf::from(std::env::var("INDEX_BENCH").expect("INDEX_BENCH: a folder of photos"));
+        let cache = fs::MetaCache::default();
+        let t = Instant::now();
+        let files = fs::list(&folder, &cache).unwrap();
+        let cold = t.elapsed();
+        let t = Instant::now();
+        fs::list(&folder, &cache).unwrap();
+        eprintln!("list: {} files, {cold:.2?} first, {:.2?} again", files.len(), t.elapsed());
+        let dir = std::env::temp_dir().join(format!("index-bench-{}", std::process::id()));
+        let url = |size: &str, path: &str| format!("/{size}/{}", percent_encoding::utf8_percent_encode(path, percent_encoding::NON_ALPHANUMERIC));
+        for ext in ["nef", "dng", "jpg"] {
+            let some: Vec<_> = files.iter().filter(|f| fs::ext(Path::new(&f.path)) == ext).take(60).collect();
+            if some.is_empty() {
+                continue;
+            }
+            for size in ["thumb", "thumb", "medium", "large", "large", "full"] {
+                let t = Instant::now();
+                let bytes: usize = some.iter().map(|f| serve(&dir, &url(size, &f.path)).map_or(0, |(b, _)| b.len())).sum();
+                let each = t.elapsed() / some.len() as u32;
+                eprintln!("{ext} {size}: {each:.2?} and {} KB each ({} files)", bytes / some.len() / 1024, some.len());
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

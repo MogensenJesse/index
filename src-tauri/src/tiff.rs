@@ -310,7 +310,7 @@ pub fn info(path: &Path, with_xmp: bool) -> io::Result<Info> {
 /// The smallest preview whose long edge is at least `edge` (the largest if none is), as JPEG bytes.
 pub fn jpeg(path: &Path, edge: u32) -> io::Result<Vec<u8>> {
     let list = info(path, false)?.previews;
-    let p = list.iter().find(|p| p.width.max(p.height) >= edge).or(list.last()).ok_or_else(|| bad("no preview"))?;
+    let p = pick(&list, edge).ok_or_else(|| bad("no preview"))?;
     let (mut t, _) = Tiff::open(path)?;
     if !p.jxl {
         // ponytail: one-strip JPEG only, which is what Camera Raw and DNG Converter write; multi-strip isn't stitched.
@@ -331,6 +331,16 @@ pub fn jpeg(path: &Path, edge: u32) -> io::Result<Vec<u8>> {
         }
     }
     jpeg::encode(&rgb, p.width as u16, p.height as u16, 90)
+}
+
+/// The smallest preview at least `edge` px long, else the largest.
+fn pick(list: &[Preview], edge: u32) -> Option<&Preview> {
+    list.iter().find(|p| p.width.max(p.height) >= edge).or(list.last())
+}
+
+/// Whether the preview `jpeg` would give for `edge` is JPEG XL, so it must be decoded and encoded again.
+pub fn jxl(path: &Path, edge: u32) -> bool {
+    info(path, false).is_ok_and(|i| pick(&i.previews, edge).is_some_and(|p| p.jxl))
 }
 
 /// One JPEG XL codestream to 8-bit RGB in its own colour space (sRGB for Camera Raw previews).

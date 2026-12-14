@@ -77,7 +77,10 @@ export function useDragSelect(scroller: RefObject<HTMLDivElement | null>, g: Gri
     const { x, y } = contentPoint(d.px, d.py);
     const [x0, x1, y0, y1] = [Math.min(d.x, x), Math.max(d.x, x), Math.min(d.y, y), Math.max(d.y, y)];
     setMarquee({ left: x0, top: y0, width: x1 - x0, height: y1 - y0 });
-    useApp.getState().selectPaths([...d.base, ...hits(x0, y0, x1, y1)]);
+    // Only when the rectangle took in or let go of a tile: every new selection re-renders the panels.
+    const next = new Set([...d.base, ...hits(x0, y0, x1, y1)]);
+    const now = useApp.getState().selected;
+    if (next.size !== now.size || [...next].some((p) => !now.has(p))) useApp.getState().selectPaths(next);
     d.frame = speed ? requestAnimationFrame(update) : 0;
   }
 

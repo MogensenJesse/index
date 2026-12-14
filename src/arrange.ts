@@ -23,7 +23,9 @@ export const awaitsDownload = (f: FileEntry) => f.online && f.media;
 
 /** Capture time from EXIF when the photo records it, else the file's modified time (unix seconds). */
 export const taken = (f: FileEntry) => (f.created ? exifDate(f.created).getTime() / 1000 : f.modified);
-const byName = (a: FileEntry, b: FileEntry) => a.name.localeCompare(b.name, undefined, { numeric: true });
+// One collator for every comparison: localeCompare with options builds one per call.
+const names = new Intl.Collator(undefined, { numeric: true });
+const byName = (a: FileEntry, b: FileEntry) => names.compare(a.name, b.name);
 const byTaken = (a: FileEntry, b: FileEntry) => taken(a) - taken(b) || byName(a, b);
 
 /** Width/height as displayed: orientations 5–8 turn the photo a quarter. */

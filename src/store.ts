@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type Folder, type Places } from "./api";
-import { NO_FILTERS, arrange, awaitsDownload, type Facet, type Filters } from "./arrange";
+import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
 
 export type Theme = "dark" | "neutral" | "light";
 
@@ -319,16 +319,16 @@ export const useApp = create<AppState>()(
 /** The selected files in grid order (collapsed stacks' hidden photos included), for shortcuts and menus. */
 export function chosenNow() {
   const s = useApp.getState();
-  return arrange(s).ordered.filter((f) => s.selected.has(f.path));
+  return arranged(s).ordered.filter((f) => s.selected.has(f.path));
 }
 
 /** Every file in grid order, for actions on "all" when nothing is selected. */
-export const orderedNow = () => arrange(useApp.getState()).ordered;
+export const orderedNow = () => arranged(useApp.getState()).ordered;
 
 /** Everything the grid shows, in order: subfolders, then photos (what Ctrl+A selects). */
 export function gridNow(): { path: string }[] {
   const s = useApp.getState();
-  return [...s.folders, ...arrange(s).visible];
+  return [...s.folders, ...arranged(s).visible];
 }
 
 /** The selected files, or every file when nothing is selected. */
@@ -337,13 +337,17 @@ export function chosenOrAll() {
   return chosen.length ? chosen : orderedNow();
 }
 
-export function useArranged() {
-  const files = useApp((s) => s.files);
-  const filters = useApp((s) => s.filters);
-  const stacks = useApp((s) => s.stacks);
-  const expanded = useApp((s) => s.expanded);
-  return useMemo(() => arrange({ files, filters, stacks, expanded }), [files, filters, stacks, expanded]);
+let last: { of: Arrangement; is: ReturnType<typeof arrange> } | undefined;
+/** arrange() of the store's files, filters, stacks and open stacks: worked out once per change, shared by every
+ * panel, shortcut and menu. */
+function arranged(s: Arrangement) {
+  const o = last?.of;
+  if (!last || o!.files !== s.files || o!.filters !== s.filters || o!.stacks !== s.stacks || o!.expanded !== s.expanded)
+    last = { of: { files: s.files, filters: s.filters, stacks: s.stacks, expanded: s.expanded }, is: arrange(s) };
+  return last.is;
 }
+
+export const useArranged = () => useApp(arranged);
 
 /** The folder's photos after filters, name order and stacks: what the grid shows and the loupe browses. */
 export const useVisible = () => useArranged().visible;

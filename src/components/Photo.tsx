@@ -1,5 +1,5 @@
 // A photo's preview as the grid, Preview panel and loupe show it, with its label dot and stars.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { previewUrl, type FileEntry, type Size } from "../api";
 import { LABEL_COLORS } from "../arrange";
 import { typeOf } from "../format";
@@ -18,16 +18,29 @@ const Note = ({ glyph, text, title, busy }: { glyph: string; text: string; title
   </span>
 );
 
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A first picture that isn't loaded yet fades in once it is, instead of popping in. Loaded ones just show. */
+function appear(img: HTMLImageElement | null) {
+  if (!img || img.complete || still()) return;
+  img.style.opacity = "0";
+  const show = () => (img.style.opacity = "");
+  img.addEventListener("load", () => img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" }), { once: true });
+  img.addEventListener("load", show, { once: true });
+  img.addEventListener("error", show, { once: true });
+}
+
 /**
  * An image that, when its src changes (an edit re-rendered, a sharper size), keeps the old picture until the new one
- * is decoded, then fades the new one in over it.
+ * is decoded, then fades the new one in over it. With a `placeholder` (a thumbnail already loaded), that shows first.
  */
-function Fade({ src, className, alt }: { src: string; className: string; alt: string }) {
-  const [shown, setShown] = useState(src);
+function Fade({ src, placeholder, className, alt }: { src: string; placeholder?: string; className: string; alt: string }) {
+  const [shown, setShown] = useState(placeholder ?? src);
   // Keyed by URL, so the arriving image stays the same element once it becomes the shown one.
   return (shown === src ? [src] : [shown, src]).map((s) => (
     <img
       key={s}
+      ref={s === shown ? appear : undefined}
       src={s}
       className={s === shown ? className : `${className} arriving`}
       alt={s === src ? alt : ""}
@@ -37,7 +50,7 @@ function Fade({ src, className, alt }: { src: string; className: string; alt: st
         const img = e.currentTarget;
         // An animation rather than a CSS transition: a cached image can load within one frame, and a transition
         // then never starts, so its end (the swap) never comes.
-        const ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400;
+        const ms = still() ? 0 : 150;
         img.decode().catch(() => {}).then(() =>
           img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-out", fill: "forwards" })
             .finished.then(() => setShown(s), () => {}), // rejected: the image was replaced or removed first
@@ -47,11 +60,13 @@ function Fade({ src, className, alt }: { src: string; className: string; alt: st
   ));
 }
 
-/** A preview turned upright, or a note when there is none (yet). `sizes` in order of preference. */
+/** A preview turned upright, or a note when there is none (yet). `sizes` in order of preference; a bigger size shows
+ * the thumbnail (likely loaded for the grid already) until it arrives. */
 export function Photo({ file, sizes }: { file: FileEntry; sizes: Size[] }) {
   const fetch = useApp((s) => s.fetching[file.path]);
   const src = sizes.map((s) => previewUrl(file, s)).find(Boolean);
-  if (src) return <Fade src={src} className={`o${file.rotation}`} alt={file.name} />;
+  const thumb = sizes.includes("thumb") ? previewUrl(file, "thumb") : undefined;
+  if (src) return <Fade src={src} placeholder={thumb} className={`o${file.rotation}`} alt={file.name} />;
   if (!file.media)
     return (
       <span className="type" title={file.name}>
@@ -67,4 +82,13 @@ export function Photo({ file, sizes }: { file: FileEntry; sizes: Size[] }) {
     return <Note glyph={GLYPH.warning} text="Download failed" title="QSync couldn't fetch it. Is the NAS reachable? Click the folder again to retry." />;
   if (file.online) return <Note glyph={GLYPH.cloud} text="On NAS" title="Only on your NAS. It downloads when you select it, or open the folder with Download all on." />;
   return <span className="none">No preview</span>;
+}
+
+/** Loads these photos' `size` pictures ahead (the backend makes and caches them), so the arrow keys find them ready. */
+export function usePrefetch(files: (FileEntry | undefined)[], size: Size) {
+  const ahead = useRef<HTMLImageElement[]>([]); // held until the next ones, so the loads aren't dropped
+  const urls = files.map((f) => f && previewUrl(f, size)).filter(Boolean).join("\n");
+  useEffect(() => {
+    ahead.current = urls ? urls.split("\n").map((u) => Object.assign(new Image(), { decoding: "async", src: u })) : [];
+  }, [urls]);
 }

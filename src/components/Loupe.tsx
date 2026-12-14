@@ -4,6 +4,7 @@ import { previewUrl } from "../api";
 import { nextIndex } from "../arrange";
 import { GLYPH, Icon } from "../icons";
 import { useApp, useLead, useVisible } from "../store";
+import { usePrefetch } from "./Photo";
 import { Zoomable } from "./Zoom";
 
 export default function Loupe() {
@@ -12,6 +13,7 @@ export default function Loupe() {
   const zoom = useApp((s) => s.zoom);
   const index = visible.findIndex((f) => f.path === lead?.path);
   const full = lead ? previewUrl(lead, "full") : undefined;
+  usePrefetch(index < 0 ? [] : [visible[index + 1], visible[index - 1]], "large");
 
   useEffect(() => {
     // Capture phase, so the grid and the app's shortcuts don't also act on these keys.
@@ -50,10 +52,9 @@ export default function Loupe() {
           <Icon glyph={GLYPH.close} />
         </button>
       </header>
-      {/* A DNG's middle preview is only 1024 px, too soft full-screen: use its full-size one. */}
       <Zoomable
         file={lead}
-        sizes={lead.preview?.full ? ["full", "medium", "thumb"] : ["medium", "thumb"]}
+        sizes={["large", "thumb"]}
         zoom={zoom}
         onZoom={(z) => useApp.getState().setZoom(z)}
       />

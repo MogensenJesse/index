@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ExportSize } from "./exportSize";
 
-export type Size = "thumb" | "medium" | "full";
+/** thumb: grid tiles (512 px); medium: big tiles (about 1,000 px); large: Preview and the loupe (2,048 px); full: zoom. */
+export type Size = "thumb" | "medium" | "large" | "full";
 
 export interface Folder {
   name: string;

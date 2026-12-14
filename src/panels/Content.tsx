@@ -83,6 +83,10 @@ export default function Content() {
     if (i >= 0) virtualizer.scrollToIndex(Math.floor(i / cols), { align: "auto" });
   }, [lead]); // only when the lead moves, not on every layout change
 
+  const rows = virtualizer.getVirtualItems();
+  const first = (rows[0]?.index ?? 0) * cols;
+  const end = Math.min(count, ((rows[rows.length - 1]?.index ?? -1) + 1) * cols);
+
   /** A photo in a collapsed stack stands for the whole stack. */
   const membersOf = (path: string) => {
     const stack = stackOf.get(path);
@@ -232,38 +236,43 @@ export default function Content() {
         ) : (
           width > 0 && (
             <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-              {virtualizer.getVirtualItems().map((row) => (
-                <div
-                  key={row.key}
-                  className="grid-row"
-                  style={{ transform: `translateY(${row.start}px)`, left: PAD, right: PAD, gridTemplateColumns: `repeat(${cols}, 1fr)`, columnGap: GAP }}
-                >
-                  {Array.from({ length: Math.min(cols, count - row.index * cols) }, (_, j) => {
-                    const k = row.index * cols + j;
-                    const path = items[k].path;
-                    if (isFolder(k)) return <FolderTile key={path} folder={folders[k]} index={k} selected={selected.has(path)} lead={path === lead} query={query} renaming={path === renaming} />;
-                    const f = visible[k - folders.length];
-                    const stack = stackOf.get(f.path);
-                    return (
-                      <Tile
-                        key={f.path}
-                        file={f}
-                        index={k}
-                        selected={selected.has(f.path)}
-                        lead={f.path === lead}
-                        big={big}
-                        stackKey={stack?.files[0] === f ? stack.key : undefined}
-                        stackSize={stack?.files.length ?? 0}
-                        stackPos={stack ? stack.files.indexOf(f) + 1 : 0}
-                        stackOpen={!!stack && expanded.has(stack.key)}
-                        outdated={(f.preview?.date ?? 0) < (pasted[f.path] ?? 0)}
-                        query={query}
-                        renaming={f.path === renaming}
-                      />
-                    );
-                  })}
-                </div>
-              ))}
+              {/* The rows in view as one grid, each tile keyed by its path: a new column count moves tiles instead of
+                  building them (and decoding their pictures) again. */}
+              <div
+                className="grid-row"
+                style={{
+                  transform: `translateY(${rows[0]?.start ?? 0}px)`,
+                  left: PAD,
+                  right: PAD,
+                  gridTemplateColumns: `repeat(${cols}, 1fr)`,
+                  gridAutoRows: rowHeight - GAP,
+                  gap: GAP,
+                }}
+              >
+                {items.slice(first, end).map(({ path }, j) => {
+                  const k = first + j;
+                  if (isFolder(k)) return <FolderTile key={path} folder={folders[k]} index={k} selected={selected.has(path)} lead={path === lead} query={query} renaming={path === renaming} />;
+                  const f = visible[k - folders.length];
+                  const stack = stackOf.get(f.path);
+                  return (
+                    <Tile
+                      key={f.path}
+                      file={f}
+                      index={k}
+                      selected={selected.has(f.path)}
+                      lead={f.path === lead}
+                      big={big}
+                      stackKey={stack?.files[0] === f ? stack.key : undefined}
+                      stackSize={stack?.files.length ?? 0}
+                      stackPos={stack ? stack.files.indexOf(f) + 1 : 0}
+                      stackOpen={!!stack && expanded.has(stack.key)}
+                      outdated={(f.preview?.date ?? 0) < (pasted[f.path] ?? 0)}
+                      query={query}
+                      renaming={f.path === renaming}
+                    />
+                  );
+                })}
+              </div>
               {drag.marquee && <div className="marquee" style={drag.marquee} />}
             </div>
           )

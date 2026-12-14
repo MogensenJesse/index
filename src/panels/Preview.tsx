@@ -1,8 +1,8 @@
 // The selected photo fitted to the panel (click zooms to 100 %), or a contact sheet of several.
 import { useEffect, useRef, useState } from "react";
-import { Photo } from "../components/Photo";
+import { Photo, usePrefetch } from "../components/Photo";
 import { Zoomable } from "../components/Zoom";
-import { useApp, useChosen } from "../store";
+import { useApp, useChosen, useVisible } from "../store";
 
 const SHEET_MAX = 60; // contact sheet size; more selected photos show as "+N more"
 const SHEET_GAP = 6;
@@ -14,15 +14,17 @@ export default function Preview() {
   const chosen = useChosen();
   const [zoom, setZoom] = useState(false);
   const one = chosen.length === 1 ? chosen[0] : null;
+  const visible = useVisible();
+  const at = one ? visible.findIndex((f) => f.path === one.path) : -1;
+  usePrefetch(at < 0 ? [] : [visible[at + 1], visible[at - 1]], "large");
   useEffect(() => setZoom(false), [one?.path]); // another photo starts fitted
   if (!chosen.length) return <div className="panel empty-state">Select a photo</div>;
   if (one)
     return (
       <div className="panel preview">
-        {/* A DNG's "medium" is 1024 px: its full-size preview keeps converted photos sharp. */}
         <Zoomable
           file={one}
-          sizes={one.preview?.full ? ["full", "medium", "thumb"] : ["medium", "thumb"]}
+          sizes={["large", "thumb"]}
           zoom={zoom}
           onZoom={setZoom}
           onDoubleClick={() => useApp.getState().setLoupe(true)}

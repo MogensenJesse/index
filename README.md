@@ -34,8 +34,8 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   (QSync/OneDrive placeholder): one read would download it first. Sidecars (`.xmp`, `.acr`) are never listed.
 - `tiff.rs`: the TIFF reader for DNG and raw files: previews (JPEG, JPEG XL tiles, Nikon's camera JPEGs) and EXIF,
   also EXIF inside JPEG files. `jpeg.rs`: JPEG segments, size, scaling and encoding. `dates.rs`: EXIF/XMP dates.
-- `preview.rs`: the `preview` image protocol (`thumb`, `medium`, `full`). Grid thumbnails of raw and JPEG files are
-  made once and kept in the app's cache folder.
+- `preview.rs`: the `preview` image protocol (`thumb`, `medium`, `large`, `full`). Grid thumbnails and the 2,048 px
+  pictures Preview and the loupe show are made once and kept in the app's cache folder; `full` is only for zooming.
 - `xmp.rs`: ratings, labels and Camera Raw settings written straight into XMP: the `.xmp` sidecar for raw files,
   inside DNG/TIFF (new packet appended, tag repointed) and JPEG. Previews only show new settings once Camera Raw saves
   the photo.
