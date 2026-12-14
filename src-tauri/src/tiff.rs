@@ -294,14 +294,13 @@ pub fn xmp_location(path: &Path) -> io::Result<Option<XmpAt>> {
     Ok(None)
 }
 
-pub fn info(path: &Path, with_xmp: bool) -> io::Result<Info> {
-    let (mut t, first) = Tiff::open(path)?;
-    let ifd0 = t.ifd(first)?;
+/// The reduced-size previews, smallest first: a DNG's rendered ones, a raw file's camera JPEGs.
+fn previews(t: &mut Tiff, ifd0: &Ifd) -> io::Result<Vec<Preview>> {
     let mut ifds = Vec::new();
     for &sub in ifd0.nums.get(&330).into_iter().flatten() {
         ifds.push(t.ifd(sub as u64)?);
     }
-    let mut previews: Vec<Preview> = std::iter::once(&ifd0)
+    let mut previews: Vec<Preview> = std::iter::once(ifd0)
         .chain(&ifds)
         // RGB or YCbCr only: Camera Raw's "fast load data" proxies are reduced-size too, but LinearRaw (34892).
         // Raw files' camera JPEGs carry no photometric tag.
@@ -326,17 +325,44 @@ pub fn info(path: &Path, with_xmp: bool) -> io::Result<Info> {
         })
         .collect();
     previews.sort_by_key(|p| p.width.max(p.height));
+    Ok(previews)
+}
+
+pub fn info(path: &Path, with_xmp: bool) -> io::Result<Info> {
+    let (mut t, first) = Tiff::open(path)?;
+    let ifd0 = t.ifd(first)?;
+    let previews = previews(&mut t, &ifd0)?;
     let rendered = t.text(&ifd0, PREVIEW_DATE, 64).and_then(|s| dates::parse_iso(&s));
     let xmp = if with_xmp { t.text(&ifd0, XMP, 16 << 20).unwrap_or_default() } else { String::new() };
     let (rating, label) = xmp::rating_label(&xmp);
     Ok(Info { previews, orientation: ifd0.one(274).unwrap_or(1), rendered, rating, label, exif: exif(&mut t, &ifd0) })
 }
 
-/// The smallest preview whose long edge is at least `edge` (the largest if none is), as JPEG bytes.
-pub fn jpeg(path: &Path, edge: u32) -> io::Result<Vec<u8>> {
-    let list = info(path, false)?.previews;
+/// A photo's preview to show: the smallest whose long edge is at least `edge` (the largest if none is).
+pub struct Shown {
+    pub jpeg: Vec<u8>,
+    /// It was JPEG XL, so decoded and encoded again: worth keeping.
+    pub jxl: bool,
+    /// EXIF orientation, which the preview itself doesn't carry.
+    pub orientation: u32,
+}
+
+/// The preview for `edge`, from one read of the file's structure (no EXIF, no XMP).
+pub fn preview(path: &Path, edge: u32) -> io::Result<Shown> {
+    let (mut t, first) = Tiff::open(path)?;
+    let ifd0 = t.ifd(first)?;
+    let list = previews(&mut t, &ifd0)?;
     let p = pick(&list, edge).ok_or_else(|| bad("no preview"))?;
-    let (mut t, _) = Tiff::open(path)?;
+    Ok(Shown { jpeg: as_jpeg(&mut t, p)?, jxl: p.jxl, orientation: ifd0.one(274).unwrap_or(1) })
+}
+
+/// The preview for `edge` as JPEG bytes (see `preview`).
+pub fn jpeg(path: &Path, edge: u32) -> io::Result<Vec<u8>> {
+    preview(path, edge).map(|s| s.jpeg)
+}
+
+/// A preview's bytes: a JPEG as it is, JPEG XL tiles decoded and encoded as one JPEG.
+fn as_jpeg(t: &mut Tiff, p: &Preview) -> io::Result<Vec<u8>> {
     if !p.jxl {
         // ponytail: one-strip JPEG only, which is what Camera Raw and DNG Converter write; multi-strip isn't stitched.
         let &[(off, len)] = p.parts.as_slice() else { return Err(bad("multi-part JPEG preview")) };
@@ -361,11 +387,6 @@ pub fn jpeg(path: &Path, edge: u32) -> io::Result<Vec<u8>> {
 /// The smallest preview at least `edge` px long, else the largest.
 fn pick(list: &[Preview], edge: u32) -> Option<&Preview> {
     list.iter().find(|p| p.width.max(p.height) >= edge).or(list.last())
-}
-
-/// Whether the preview `jpeg` would give for `edge` is JPEG XL, so it must be decoded and encoded again.
-pub fn jxl(path: &Path, edge: u32) -> bool {
-    info(path, false).is_ok_and(|i| pick(&i.previews, edge).is_some_and(|p| p.jxl))
 }
 
 /// One JPEG XL codestream to 8-bit RGB in its own colour space (sRGB for Camera Raw previews).

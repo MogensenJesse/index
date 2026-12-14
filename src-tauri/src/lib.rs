@@ -95,14 +95,17 @@ async fn set_meta(paths: Vec<String>, rating: Option<i64>, label: Option<String>
     if let Some(l) = label {
         values.push(("xmp:Label", Some(l).filter(|l| !l.is_empty())));
     }
-    Ok(each(&paths, |p| xmp::update(p, |x| xmp::set_values(x, &values))))
+    blocking(move || each(&paths, |p| xmp::update(p, |x| xmp::set_values(x, &values)))).await
 }
 
 /// Copies the photo's Camera Raw settings; returns each group found with its number of settings.
 #[tauri::command]
 async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(String, usize)>, String> {
-    let xmp = xmp::read(Path::new(&path))?.unwrap_or_default();
-    let settings = if xmp.is_empty() { Vec::new() } else { xmp::develop(&xmp)? };
+    let settings = blocking(move || {
+        let xmp = xmp::read(Path::new(&path))?.unwrap_or_default();
+        if xmp.is_empty() { Ok(Vec::new()) } else { xmp::develop(&xmp) }
+    })
+    .await??;
     if settings.is_empty() {
         return Err("this photo has no Camera Raw settings to copy".into());
     }
@@ -114,36 +117,30 @@ async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(S
 /// Renames by name stem (each `(old, new)`), sidecars and same-name files along.
 #[tauri::command]
 async fn rename_files(folder: String, pairs: Vec<(String, String)>) -> Result<(), String> {
-    rename::run(Path::new(&folder), &pairs)
+    blocking(move || rename::run(Path::new(&folder), &pairs)).await?
 }
 
 #[tauri::command]
 async fn load_stacks(folder: String) -> Result<Vec<Vec<String>>, String> {
-    stacks::load(Path::new(&folder))
+    blocking(move || stacks::load(Path::new(&folder))).await?
 }
 
 /// The folder's saved filters (see filters.rs).
 #[tauri::command]
 async fn load_filters(folder: String) -> Result<filters::Filters, String> {
-    filters::load(Path::new(&folder))
+    blocking(move || filters::load(Path::new(&folder))).await?
 }
 
 #[tauri::command]
 async fn save_filters(folder: String, filters: filters::Filters) -> Result<(), String> {
     let folder = PathBuf::from(folder);
-    if !folder.is_dir() {
-        return Err("folder not found".into());
-    }
-    filters::save(&folder, filters)
+    blocking(move || if folder.is_dir() { filters::save(&folder, filters) } else { Err("folder not found".into()) }).await?
 }
 
 #[tauri::command]
 async fn save_stacks(folder: String, stacks: Vec<Vec<String>>) -> Result<(), String> {
     let folder = PathBuf::from(folder);
-    if !folder.is_dir() {
-        return Err("folder not found".into());
-    }
-    stacks::save(&folder, &stacks)
+    blocking(move || if folder.is_dir() { stacks::save(&folder, &stacks) } else { Err("folder not found".into()) }).await?
 }
 
 /// Pastes the copied settings of the chosen groups onto each file. Previews keep the old look until Camera Raw
@@ -154,7 +151,7 @@ async fn paste_develop(paths: Vec<String>, groups: Vec<String>, state: State<'_,
     if settings.is_empty() {
         return Err("Copy settings from a photo first (Ctrl+Alt+C)".into());
     }
-    Ok(each(&paths, |p| xmp::update(p, |x| xmp::paste(x, &settings, &groups))))
+    blocking(move || each(&paths, |p| xmp::update(p, |x| xmp::paste(x, &settings, &groups)))).await
 }
 
 #[tauri::command]
@@ -179,12 +176,15 @@ struct Places {
     known: Vec<(PathBuf, &'static str)>,
 }
 
-// Folder reads run on the blocking pool: on a slow network drive they'd otherwise hold up the threads that answer
-// every other command.
+/// Runs a command's file work on the blocking pool: on a slow network drive it would otherwise hold up the threads
+/// that answer every other command.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn subfolders(path: String) -> Result<Vec<fs::Folder>, String> {
-    let run = move || fs::subfolders(Path::new(&path)).map_err(|e| e.to_string());
-    tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
+    blocking(move || fs::subfolders(Path::new(&path)).map_err(|e| e.to_string())).await?
 }
 
 /// Photos of `folder` read after its listing came back (`fs::list_soon`).
@@ -203,7 +203,7 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileE
     // Watched from the start: a slow folder's listing can finish after the one opened next.
     let opened = std::mem::replace(&mut *app.state::<AppState>().watched.lock().unwrap(), path.clone()) != path;
     let (handle, folder) = (app.clone(), path.clone());
-    let files = tauri::async_runtime::spawn_blocking(move || {
+    let files = blocking(move || {
         let (meta, watcher, here) = (handle.state::<AppState>().meta, handle.clone(), folder.clone());
         let go_on = move || *watcher.state::<AppState>().watched.lock().unwrap() == here;
         let read = move |files| {
@@ -211,9 +211,8 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileE
         };
         fs::list_soon(&folder, meta, Duration::from_millis(300), go_on, read)
     })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
+    .await?
+    .map_err(|e| e.to_string())?;
     let state = app.state::<AppState>();
     if opened && *state.watched.lock().unwrap() == path {
         fs::remember_folder(&state.config, &path);
@@ -225,29 +224,34 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileE
 // Async (off the window's thread): checking a folder on a sleeping NAS can take seconds.
 #[tauri::command]
 async fn start_folder(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<PathBuf>, String> {
-    Ok(fs::start_folder(&state.config, app.path().picture_dir().ok()))
+    let (config, pictures) = (state.config.clone(), app.path().picture_dir().ok());
+    blocking(move || fs::start_folder(&config, pictures)).await
 }
 
 /// Memory cards: removable drives with a DCIM folder.
 #[tauri::command]
 async fn cards() -> Vec<String> {
-    fs::drives().into_iter().filter(|d| d.kind == "removable" && Path::new(&d.path).join("DCIM").is_dir()).map(|d| d.path).collect()
+    let cards = || fs::drives().into_iter().filter(|d| d.kind == "removable" && Path::new(&d.path).join("DCIM").is_dir()).map(|d| d.path).collect();
+    blocking(cards).await.unwrap_or_default()
 }
 
 /// The photos and videos on a card (or in a folder) to import, read like a folder's (see import.rs).
 #[tauri::command]
 async fn scan_card(source: String, state: State<'_, AppState>) -> Result<Vec<fs::FileEntry>, String> {
     let meta = state.meta;
-    tauri::async_runtime::spawn_blocking(move || import::scan(Path::new(&source), meta)).await.map_err(|e| e.to_string())
+    blocking(move || import::scan(Path::new(&source), meta)).await
 }
 
 /// The file names already in each folder (none for a folder that doesn't exist yet), so an import picks free names.
 #[tauri::command]
 async fn names_in(folders: Vec<String>) -> Vec<Vec<String>> {
-    folders
-        .iter()
-        .map(|f| std::fs::read_dir(f).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default())
-        .collect()
+    let names = move || {
+        folders
+            .iter()
+            .map(|f| std::fs::read_dir(f).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default())
+            .collect()
+    };
+    blocking(names).await.unwrap_or_default()
 }
 
 /// Copies (source, target) pairs in the background, then converts the raw files to DNG with `dng`'s compression, with
@@ -344,7 +348,7 @@ async fn pick_folder(app: tauri::AppHandle, start: Option<String>) -> Option<Str
     if let Some(start) = start {
         dialog = dialog.set_directory(start);
     }
-    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder()).await.ok()??;
+    let picked = blocking(move || dialog.blocking_pick_folder()).await.ok()??;
     picked.into_path().ok().map(|p| p.to_string_lossy().into_owned())
 }
 
@@ -356,13 +360,13 @@ async fn image_processor(paths: Vec<String>) -> Result<(), String> {
     if photos.is_empty() {
         return Err("Pick photos for Image Processor.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || photoshop::image_processor(&photos)).await.map_err(|e| e.to_string())?
+    blocking(move || photoshop::image_processor(&photos)).await?
 }
 
 /// Photos in Camera Raw via Photoshop, anything else in its default app (see win.rs).
 #[tauri::command]
 async fn open_files(paths: Vec<String>) -> Result<(), String> {
-    win::open(&paths)
+    blocking(move || win::open(&paths)).await?
 }
 
 /// Where My Style keeps its memory (with the app's settings) and the image model it downloads.
@@ -374,7 +378,8 @@ fn style_dirs(app: &tauri::AppHandle, state: &AppState) -> style::Dirs {
 /// How many photos My Style has learned from, and whether its image model is on this PC.
 #[tauri::command]
 async fn style_info(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<style::Info, String> {
-    style::info(&style_dirs(&app, &state))
+    let dirs = style_dirs(&app, &state);
+    blocking(move || style::info(&dirs)).await?
 }
 
 /// Runs My Style (`learn`, `apply`, `clean` or `reset`) on photos or folders and returns its report, with
@@ -382,14 +387,13 @@ async fn style_info(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
 #[tauri::command]
 async fn run_style(cmd: String, paths: Vec<String>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     let dirs = style_dirs(&app, &state);
-    let run = move || style::run(&cmd, &paths, &dirs, &|step| drop(app.emit("style-progress", step)));
-    tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
+    blocking(move || style::run(&cmd, &paths, &dirs, &|step| drop(app.emit("style-progress", step)))).await?
 }
 
 /// The photos among `paths` that My Style marked for an AI mask update.
 #[tauri::command]
 async fn ai_mask_photos(paths: Vec<String>) -> Vec<String> {
-    style::ai_masks(&paths)
+    blocking(move || style::ai_masks(&paths)).await.unwrap_or_default()
 }
 
 /// Index's window, which owns the clipboard and the shell's dialogs.
@@ -401,45 +405,44 @@ fn paths_of(paths: Vec<String>) -> Vec<PathBuf> {
     paths.into_iter().map(PathBuf::from).collect()
 }
 
-/// Puts files and folders on the Windows clipboard, to paste here or in Explorer: copied, or cut to move. Async, so
-/// looking for sidecars on a slow share doesn't hold up the window.
+/// Puts files and folders on the Windows clipboard, to paste here or in Explorer: copied, or cut to move.
 #[tauri::command]
 async fn copy_files(paths: Vec<String>, cut: bool, app: tauri::AppHandle) -> Result<(), String> {
-    files::to_clipboard(hwnd(&app), &paths_of(paths), cut)
+    let hwnd = hwnd(&app);
+    blocking(move || files::to_clipboard(hwnd, &paths_of(paths), cut)).await?
 }
 
 /// Pastes the clipboard's files into `dest` (see files.rs); returns what happened.
 #[tauri::command]
 async fn paste_files(dest: String, app: tauri::AppHandle) -> Result<String, String> {
     let hwnd = hwnd(&app);
-    tauri::async_runtime::spawn_blocking(move || files::paste(hwnd, Path::new(&dest))).await.map_err(|e| e.to_string())?
+    blocking(move || files::paste(hwnd, Path::new(&dest))).await?
 }
 
 /// Moves (or copies) files and folders into `dest`, for a drop onto a folder.
 #[tauri::command]
 async fn move_files(paths: Vec<String>, dest: String, copy: bool, app: tauri::AppHandle) -> Result<String, String> {
     let hwnd = hwnd(&app);
-    let run = move || files::transfer(hwnd, &paths_of(paths), Path::new(&dest), copy).map(|(report, _)| report);
-    tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
+    blocking(move || files::transfer(hwnd, &paths_of(paths), Path::new(&dest), copy).map(|(report, _)| report)).await?
 }
 
 /// Deletes files and folders: to the Recycle Bin, or for good (`permanent`) once Windows has asked.
 #[tauri::command]
 async fn delete_files(paths: Vec<String>, permanent: bool, app: tauri::AppHandle) -> Result<String, String> {
     let hwnd = hwnd(&app);
-    tauri::async_runtime::spawn_blocking(move || files::delete(hwnd, &paths_of(paths), permanent)).await.map_err(|e| e.to_string())?
+    blocking(move || files::delete(hwnd, &paths_of(paths), permanent)).await?
 }
 
 /// Makes a new folder in `parent`; returns its path.
 #[tauri::command]
 async fn new_folder(parent: String) -> Result<PathBuf, String> {
-    files::new_folder(Path::new(&parent))
+    blocking(move || files::new_folder(Path::new(&parent))).await?
 }
 
 /// Renames a folder, or a photo with its sidecar (`name` without the extension); returns the new path.
 #[tauri::command]
 async fn rename_item(path: String, name: String) -> Result<PathBuf, String> {
-    files::rename(Path::new(&path), &name)
+    blocking(move || files::rename(Path::new(&path), &name)).await?
 }
 
 /// The clipboard's text (Paste in the app's text menu), without the webview's permission prompt.
@@ -451,7 +454,7 @@ fn clipboard_text() -> Option<String> {
 /// Shows a file or folder selected in Explorer, or (inside) opens a folder in Explorer.
 #[tauri::command]
 async fn reveal(path: String, inside: bool) -> Result<(), String> {
-    win::reveal(Path::new(&path), inside)
+    blocking(move || win::reveal(Path::new(&path), inside)).await?
 }
 
 /// Downloads these online-only files in the background, in this order, instead of whatever was still waiting.

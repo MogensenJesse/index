@@ -89,7 +89,7 @@ fn name(p: &Path) -> String {
 
 /// A DNG's preview JPEG and the DNG's orientation, which the preview itself doesn't carry.
 fn preview(dng: &Path) -> io::Result<(Vec<u8>, u32)> {
-    Ok((tiff::jpeg(dng, u32::MAX)?, tiff::info(dng, false).map_or(1, |i| i.orientation)))
+    tiff::preview(dng, u32::MAX).map(|p| (p.jpeg, p.orientation))
 }
 
 /// One photo, once per row, into the files named for it. `temp` holds the DNGs rendered from raw files.

@@ -2,7 +2,7 @@
 // state (sorting, filters, stacks) are in arrange.ts.
 import { useMemo } from "react";
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
 import { api, type Compression, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
 import { IMPORT_DEFAULTS, type ImportOptions } from "./dialogs/importPlan";
@@ -145,6 +145,23 @@ export function filledIn(files: FileEntry[], read: Map<string, FileEntry>): File
 
 /** The settings remembered between runs. */
 const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression });
+type Kept = ReturnType<typeof kept>;
+
+/** localStorage, written only when a remembered setting changed: zustand saves after every change to the store (each
+ * step of a drag-select, each download). */
+function savedWhenChanged(): PersistStorage<Kept> | undefined {
+  const json = createJSONStorage<Kept>(() => window.localStorage);
+  if (!json) return undefined; // no window (tests): nothing is remembered
+  let last: Kept | undefined;
+  return {
+    ...json,
+    setItem: (name, value) => {
+      if (last && (Object.keys(value.state) as (keyof Kept)[]).every((k) => value.state[k] === last![k])) return;
+      last = value.state;
+      return json.setItem(name, value);
+    },
+  };
+}
 
 export const useApp = create<AppState>()(
   persist(
@@ -181,7 +198,8 @@ export const useApp = create<AppState>()(
         // Read on its own, so an online-only stacks file (another PC made it) never holds up the grid.
         api
           .loadStacks(path)
-          .then((stacks) => get().folder === path && set({ stacks }))
+          // Stored only when they changed: new ones would sort the whole folder again.
+          .then((stacks) => get().folder === path && JSON.stringify(stacks) !== JSON.stringify(get().stacks) && set({ stacks }))
           .catch((e) => get().folder === path && fail(e));
         // The filters it was left with, unless you've ticked something meanwhile.
         if (!same)
@@ -199,11 +217,17 @@ export const useApp = create<AppState>()(
           if (get().folder !== path || n < shown) return; // ignore answers for a folder already left, or outdated
           shown = n;
           const files = unchanged(get().files, filledIn(listed, read));
-          // A DNG whose preview Camera Raw rendered after the paste is up to date again.
+          // A DNG whose preview Camera Raw rendered after the paste is up to date again; one gone from this folder
+          // (deleted, renamed, moved) is forgotten.
           const pasted = { ...get().pasted };
-          const renewed = files.filter((f) => pasted[f.path] && (f.preview?.date ?? 0) >= pasted[f.path]);
-          renewed.forEach((f) => delete pasted[f.path]);
-          set({ files, folders, loading: false, ...(renewed.length ? { pasted } : {}) });
+          const here = new Map(files.map((f) => [f.path, f]));
+          const folderKey = path.replace(/\\$/, "").toLowerCase();
+          const done = Object.keys(pasted).filter((p) => {
+            const f = here.get(p);
+            return f ? (f.preview?.date ?? 0) >= pasted[p] : p.slice(0, p.lastIndexOf("\\")).toLowerCase() === folderKey;
+          });
+          done.forEach((p) => delete pasted[p]);
+          set({ files, folders, loading: false, ...(done.length ? { pasted } : {}) });
           if (get().fetchedFor !== path) {
             // First listing of this folder: in "all" mode its online-only photos download in grid order (a new
             // folder starts unfiltered). Either way this drops what another folder still had waiting.
@@ -393,13 +417,14 @@ export const useApp = create<AppState>()(
       partialize: kept,
       // 1: Get photos converts to DNG unless you say not to, and its custom name is {shoot} (it was {name} in folders).
       version: 1,
+      storage: savedWhenChanged(),
       // A Get photos choice added since the settings were saved starts at its default.
       merge: (saved, current) => {
-        const s = saved as Partial<ReturnType<typeof kept>>;
+        const s = saved as Partial<Kept>;
         return { ...current, ...s, importOptions: { ...current.importOptions, ...s.importOptions } };
       },
       migrate: (saved, version) => {
-        const s = saved as ReturnType<typeof kept>;
+        const s = saved as Kept;
         const o = s.importOptions;
         return version < 1 && o ? { ...s, importOptions: { ...o, dng: true, folderTemplate: o.folderTemplate.split("{name}").join("{shoot}") } } : s;
       },

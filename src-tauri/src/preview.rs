@@ -36,9 +36,14 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
         ("webp", _) => Some((std::fs::read(&file).ok()?, "image/webp")),
         ("avif", _) => Some((std::fs::read(&file).ok()?, "image/avif")),
         // A JPEG preview is sent as it is (faster than shrinking it); a JPEG XL one is decoded once and kept.
-        ("dng", "thumb") if !tiff::jxl(&file, EDGE) => jpeg(tiff::jpeg(&file, EDGE).ok()?),
-        ("dng", "thumb") => jpeg(cached(thumbs, &file, &meta, EDGE, || tiff::jpeg(&file, EDGE))?),
-        ("dng", "medium") => jpeg(tiff::jpeg(&file, 1024).ok()?),
+        ("dng", "thumb" | "medium") => {
+            let edge = if size == "thumb" { EDGE } else { 1024 };
+            if let Ok(kept) = std::fs::read(cache_file(thumbs, &file, &meta, edge)) {
+                return jpeg(kept);
+            }
+            let shown = tiff::preview(&file, edge).ok()?;
+            if shown.jxl { jpeg(cached(thumbs, &file, &meta, edge, || Ok(shown.jpeg))?) } else { jpeg(shown.jpeg) }
+        }
         ("dng", "large") => jpeg(cached(thumbs, &file, &meta, LARGE, || tiff::jpeg(&file, LARGE))?),
         ("dng", "full") => jpeg(tiff::jpeg(&file, u32::MAX).ok()?),
         ("jpg" | "jpeg", "medium") => jpeg(cached(thumbs, &file, &meta, 1024, || std::fs::read(&file))?),
@@ -86,11 +91,7 @@ pub fn video_range(url_path: &str, range: Option<&str>) -> Option<(Vec<u8>, u64,
 // ponytail: the cache is never pruned (about 80 KB a thumbnail, 500 KB a large one); clear old files on start if it
 // grows too large.
 fn cached(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32, source: impl FnOnce() -> io::Result<Vec<u8>>) -> Option<Vec<u8>> {
-    let mut h = std::hash::DefaultHasher::new(); // fixed keys: the same file maps to the same name every run
-    (file.to_string_lossy().to_lowercase(), meta.len(), meta.modified().ok()).hash(&mut h);
-    // Thumbnails keep the names they had before other sizes were cached.
-    let name = if edge == EDGE { format!("{:016x}.jpg", h.finish()) } else { format!("{:016x}-{edge}.jpg", h.finish()) };
-    let cached = dir.join(name);
+    let cached = cache_file(dir, file, meta, edge);
     if let Ok(b) = std::fs::read(&cached) {
         return Some(b);
     }
@@ -105,6 +106,14 @@ fn cached(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32, source: 
     let Some(small) = small else { return Some(source) };
     let _ = std::fs::create_dir_all(dir).and_then(|_| fs::write_atomic(&cached, &small));
     Some(small)
+}
+
+/// Where `cached` keeps `file`'s preview `edge` px long.
+fn cache_file(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32) -> std::path::PathBuf {
+    let mut h = std::hash::DefaultHasher::new(); // fixed keys: the same file maps to the same name every run
+    (file.to_string_lossy().to_lowercase(), meta.len(), meta.modified().ok()).hash(&mut h);
+    // Thumbnails keep the names they had before other sizes were cached.
+    dir.join(if edge == EDGE { format!("{:016x}.jpg", h.finish()) } else { format!("{:016x}-{edge}.jpg", h.finish()) })
 }
 
 /// The JPEG `edge` px on its long edge, by libvips (which decodes it smaller as it loads): its colour profile kept,
