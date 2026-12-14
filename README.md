@@ -44,11 +44,12 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   so QSync carries them along. `download.rs`: online-only photos download three at a time in grid order.
   `style.rs`: My Style, which learns your edits and edits unedited DNGs and raw files the same way: the look of the
   best-fitting edit, with each slider and named mask strength predicted per photo and corrected by the photos you
-  already edited in the folder; its memory is `style.json` in the settings folder. `features.rs`: how a photo
-  measured before it was edited (its raw file's camera JPEG, a DNG's original in `Originals`). `predict.rs`: the
-  per-slider model (k nearest photos blended with ridge regression, chosen by testing on your own edits).
-  `clip.rs`: the image model it matches photos with (open_clip
-  ViT-B/32, LAION-2B), run on the CPU; its weights come from the Hugging Face cache or download once (605 MB) into
+  already edited in the folder (temperature by those in the same light; a photo only brightened to judge it counts as
+  unedited, and Apply redoes its own results you haven't touched); its memory is `style.json` in the settings folder.
+  `features.rs`: how a photo measured before it was edited (its raw file's camera JPEG, a DNG's original in
+  `Originals`). `predict.rs`: the per-slider model (k nearest photos blended with ridge regression, chosen by testing
+  on your own edits). `clip.rs`: the image model it matches photos with (open_clip ViT-B/32, LAION-2B), run on the
+  CPU; its weights come from the Hugging Face cache or download once (605 MB) into
   `%LOCALAPPDATA%\com.jessemogensen.index\models`. `win.rs`: opening files (photos in
   Camera Raw via Photoshop) and Explorer. `files.rs`: Explorer's file tools (copy, cut, paste, delete, new folder,
   rename) on the Windows clipboard and through the shell, so Explorer's own dialogs and Recycle Bin apply; a raw

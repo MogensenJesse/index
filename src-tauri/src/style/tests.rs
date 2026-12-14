@@ -45,8 +45,11 @@ fn learns_applies_and_forgets_on_copies() {
     assert!(xmp::is_edited(&sidecar) && sidecar.contains("crs:Exposure2012=\"+0.85\""), "{sidecar}");
     assert!(!sidecar.contains("CropTop") && sidecar.contains("crs:HasCrop=\"False\""), "the crop stays with its photo");
 
-    assert!(s("apply", &[&nef]).contains("skip 20260420_0139.NEF: already edited"), "never overwrites an edit");
+    let again = s("apply", &[&nef]);
+    assert!(again.contains("look of 20260818_0018.dng, redone") && !again.contains("skip"), "its own untouched output is redone: {again}");
     assert!(s("learn", &[&photos]).starts_with("Learned 0 "), "unreviewed output isn't learned");
+    xmp::update(&nef, |x| xmp::paste(x, &[Prop::Attr("crs:Contrast2012".into(), "+10".into())], &["Basic tone".into()])).unwrap();
+    assert!(s("apply", &[&nef]).contains("skip 20260420_0139.NEF: already edited"), "never overwrites an edit");
     xmp::update(&nef, |x| xmp::keywords_changed(x, &[DENOISE], &[])).unwrap();
     assert!(s("clean", &[&nef, &dng]).ends_with("Removed helper keywords from 1 photo(s)."));
     assert!(!std::fs::read_to_string(nef.with_extension("xmp")).unwrap().contains(DENOISE));
@@ -54,6 +57,15 @@ fn learns_applies_and_forgets_on_copies() {
     assert!(s("reset", &[]).starts_with("Forgot 1 learned photo(s)."));
     assert_eq!((info(&dirs).unwrap().learned, load(&dirs.memory).unwrap().applied.len()), (0, 1));
     assert!(dirs.memory.with_extension("json.bak").is_file());
+    // A photo only brightened to judge it is no edit: Learn skips it, Apply replaces it. Apply reads the edited photos
+    // in the folder first, and says so without sounding like a Learn.
+    std::fs::remove_file(nef.with_extension("xmp")).unwrap();
+    xmp::update(&nef, |x| xmp::paste(x, &[Prop::Attr("crs:Exposure2012".into(), "+2.00".into())], &["Basic tone".into()])).unwrap();
+    assert!(s("learn", &[&nef]).starts_with("Learned 0 "), "not your style");
+    let applied = s("apply", &[&nef]);
+    assert!(applied.contains("First read the 1 photo(s) you edited in this folder") && applied.ends_with("Applied your style to 1 photo(s)."), "{applied}");
+    assert!(applied.contains("look of 20260818_0018.dng, replacing its exposure-only edit"), "{applied}");
+    assert!(!applied.lines().any(|l| l.starts_with("Learned")), "the status bar shows the first such line");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -99,12 +111,12 @@ fn predicts_each_photo_and_keeps_the_look() {
         })
         .collect();
     let all: Vec<&Learned> = edits.iter().collect();
-    let m = Model::train(&all);
+    let m = Model::train(&all, fit_as_shot(&all));
     assert!(m.fit("crs:Exposure2012").unwrap().knn.is_some(), "exposure follows the light");
     assert!(m.targets.iter().any(|(t, _)| t == "Vignette/crs:LocalExposure2012"), "a named mask's strength is learned");
 
     let dark = photo(999, 0.1, Vec::new());
-    let guess = m.predict(&Seen::new(&m, &dark.features, &dark.clip).x, &dark.clip);
+    let guess = m.predict(&Seen::new(&m, &dark.features, &dark.clip, &dark.camera).x, &dark.clip);
     let like = look(&all, &[], &dark.clip, &|_| 24.0);
     let mut settings = like.settings.clone();
     let shot = as_shot(&m.as_shot, &dark.camera, &dark.features);
@@ -135,13 +147,46 @@ fn enough_key_photos_outweigh_the_rest_of_your_work() {
             Learned { path: format!(r"C:\here\{n}.dng"), ..photo(n, light, vec![Prop::Attr("crs:Exposure2012".into(), format!("{:+.2}", 2.0 * (1.0 - light)))]) }
         })
         .collect();
-    let m = Model::train(&elsewhere.iter().collect::<Vec<_>>());
+    let elsewhere: Vec<&Learned> = elsewhere.iter().collect();
+    let m = Model::train(&elsewhere, fit_as_shot(&elsewhere));
     let dark = photo(999, 0.1, Vec::new());
-    let seen = Seen::new(&m, &dark.features, &dark.clip);
+    let seen = Seen::new(&m, &dark.features, &dark.clip, &dark.camera);
     let ev = |keys: &[Learned]| guess(&m, &seen, &key_photos(&m, &keys.iter().collect::<Vec<_>>()), &BTreeMap::new())["crs:Exposure2012"];
     assert!(ev(&[]).abs() < 0.01, "no key photos: your usual 0");
     assert!(ev(&here[..3]) > 0.3, "a few key photos pull it up: {}", ev(&here[..3]));
     assert!(ev(&here) > 0.8, "enough of them decide it (they average +1.1): {}", ev(&here));
+}
+
+#[test]
+fn key_photos_in_the_same_light_set_its_temperature() {
+    // The camera's as-shot white balance follows its red gain: 200 mired + 300 per unit, so -0.3 is daylight
+    // (110 mired) and 0.4 tungsten (320 mired).
+    let lit = |n: usize, red: f32, settings: Vec<Prop>| {
+        let mut p = photo(n, 0.5, settings);
+        p.features[features::LIGHT + 9] = red;
+        p
+    };
+    let wb = |mired: f32, how: &str| {
+        let kelvin = Prop::Attr("crs:Temperature".into(), format!("{:.0}", 1e6 / mired));
+        vec![kelvin, Prop::Attr("crs:Tint".into(), "0".into()), Prop::Attr("crs:WhiteBalance".into(), how.into())]
+    };
+    let shots: Vec<Learned> = (0..40).map(|n| lit(n, n as f32 / 40.0 - 0.5, wb(200.0 + 300.0 * (n as f32 / 40.0 - 0.5), "As Shot"))).collect();
+    let shots: Vec<&Learned> = shots.iter().collect();
+    let m = Model::train(&shots, fit_as_shot(&shots));
+    // In this shoot you warmed daylight photos by 20 mired and the one under tungsten by 80.
+    let here: Vec<Learned> = (100..115)
+        .map(|n| lit(n, -0.3, wb(110.0 - 20.0, "Custom")))
+        .chain([lit(200, 0.4, wb(320.0 - 80.0, "Custom"))])
+        .map(|l| Learned { path: format!(r"C:\here\{}", name(Path::new(&l.path))), ..l })
+        .collect();
+    let keys = key_photos(&m, &here.iter().collect::<Vec<_>>());
+    let step = |red: f32| {
+        let p = lit(999, red, Vec::new());
+        guess(&m, &Seen::new(&m, &p.features, &p.clip, &p.camera), &keys, &BTreeMap::new())[TEMPERATURE]
+    };
+    assert!((step(0.38) + 80.0).abs() < 1.0, "tungsten: your one tungsten edit decides: {}", step(0.38));
+    assert!((step(-0.28) + 20.0).abs() < 1.0, "daylight: your daylight edits: {}", step(-0.28));
+    assert!((-79.0..=-20.0).contains(&step(0.1)), "no key photo in that light: all of them count: {}", step(0.1));
 }
 
 #[test]
@@ -167,7 +212,8 @@ fn memory_from_before_index_measured_photos_is_relearned() {
     let mut mem = load(&dirs.memory).unwrap();
     assert!(!mem.photos.values().next().unwrap().usable());
     assert_eq!(info(&dirs).unwrap().learned, 0, "counts only what Apply can use");
-    mem.photos.insert("c:\\b.dng".into(), photo(1, 0.5, Vec::new()));
+    mem.photos.insert("c:\\b.dng".into(), photo(1, 0.5, vec![Prop::Attr("crs:Contrast2012".into(), "+10".into())]));
+    assert!(!photo(2, 0.5, vec![Prop::Attr("crs:Exposure2012".into(), "+2.00".into())]).usable(), "an exposure change alone isn't your style");
     save(&dirs.memory, &mem).unwrap();
     let again = load(&dirs.memory).unwrap();
     assert!(again.photos["c:\\b.dng"].usable() && again.photos["c:\\b.dng"].time.is_some());
@@ -190,13 +236,14 @@ fn real_folders() {
     let (Some(learn), Some(apply)) = (std::env::var_os("STYLE_LEARN"), std::env::var_os("STYLE_APPLY")) else { return };
     let dir = std::env::temp_dir().join(format!("index-style-real-{}", std::process::id()));
     let models = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap()).join(r"com.jessemogensen.index\models");
-    let dirs = Dirs { memory: dir.join("style.json"), models };
+    // `$STYLE_MEMORY` to start from (and keep) a memory of your own.
+    let dirs = Dirs { memory: std::env::var_os("STYLE_MEMORY").map_or(dir.join("style.json"), PathBuf::from), models };
     for (cmd, path) in [("learn", learn), ("apply", apply)] {
         let start = Instant::now();
         let report = run(cmd, &[path.to_string_lossy().into_owned()], &dirs, &|_| ()).unwrap();
         eprintln!("{report}\n{cmd}: {:.1} s", start.elapsed().as_secs_f64());
     }
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// How well My Style predicts your own edits. Learns `$STYLE_EVAL` (folders, read only, split by `;`) into `$STYLE_EVAL_MEMORY`
@@ -220,8 +267,10 @@ fn evaluate_on_library() {
     let mem = load(&dirs.memory).unwrap();
     let mut rows: Vec<&Learned> = mem.photos.values().filter(|l| l.usable()).collect();
     rows.sort_by_key(|l| l.time.clone());
-    for (camera, [m, t]) in &fit_as_shot(&rows) {
-        let shot: Vec<&&Learned> = rows.iter().filter(|l| l.camera == *camera && white_balance(l) == Some("As Shot")).collect();
+    let measured: Vec<&Learned> = mem.photos.values().filter(|l| l.measured()).collect();
+    let shots = fit_as_shot(&measured);
+    for (camera, [m, t]) in &shots {
+        let shot: Vec<&&Learned> = measured.iter().filter(|l| l.camera == *camera && white_balance(l) == Some("As Shot")).collect();
         let miss = |w: &Vec<f32>, name: &str, f: &dyn Fn(f32) -> f32| {
             let v: Vec<f32> = shot.iter().filter_map(|l| Some((predict::linear(w, &gains(&l.features)?) - f(number(&l.settings, name)?)).abs())).collect();
             v.iter().sum::<f32>() / v.len().max(1) as f32
@@ -242,7 +291,10 @@ fn evaluate_on_library() {
             continue;
         }
         let train: Vec<&Learned> = rows.iter().copied().filter(|l| l.folder() != *f).collect();
-        let m = Model::train(&train);
+        if train.is_empty() {
+            continue; // nothing else to predict it from
+        }
+        let m = Model::train(&train, shots.clone());
         let dot = |a: &Learned, b: &Learned| a.clip.iter().zip(&b.clip).map(|(x, y)| x * y).sum::<f32>();
         // Five draws of which photos were edited first, so one lucky pick doesn't decide.
         for _ in 0..5 {
@@ -256,7 +308,7 @@ fn evaluate_on_library() {
             let (k3, k10, kh) = (keys(3), keys(10), keys(half));
             for &e in &order[half..] {
                 let truth = m.values(rows[e]);
-                let seen = Seen::new(&m, &rows[e].features, &rows[e].clip);
+                let seen = Seen::new(&m, &rows[e].features, &rows[e].clip, &rows[e].camera);
                 // Today's Apply copies the nearest photo's own values (white balance as it was, not as a step); now it
                 // can keep its look's.
                 let near = train.iter().max_by(|a, b| dot(a, rows[e]).total_cmp(&dot(b, rows[e]))).unwrap();
@@ -286,7 +338,7 @@ fn evaluate_on_library() {
         eprintln!("{t:<38}{:>5}{}", m[2].len(), m.iter().map(|v| format!("{:>12}", avg(v))).collect::<String>());
     }
     eprintln!("\nWhole library, as Learn reports it: {}", typical_miss(&mem).unwrap_or_default());
-    let whole = Model::train(&rows);
+    let whole = Model::train(&rows, shots);
     for (t, fit) in &whole.targets {
         let how = if whole.follows_look.contains(t) { "the look's".into() } else { fit.knn.map_or("usual".into(), |b| format!("k-NN share {b:.2}")) };
         eprintln!("  {t:<38} {how:<16} miss {:.3}", fit.miss);

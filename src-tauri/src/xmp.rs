@@ -399,6 +399,44 @@ pub fn is_edited(xmp: &str) -> bool {
     value(xmp, "crs:HasSettings") == Some("True")
 }
 
+/// Whether the photo holds an edit worth keeping: saved settings that are more than an exposure change.
+pub fn has_edit(xmp: &str) -> bool {
+    is_edited(xmp) && !develop(xmp).is_ok_and(|s| exposure_only(&s))
+}
+
+/// Sliders at zero unless you moved them: tone, presence, curve, colour, grading, calibration, effects, geometry.
+const ZERO_UNLESS_EDITED: &[&str] = &[
+    "Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012", "Texture", "Clarity2012", "Dehaze", "Vibrance",
+    "Saturation", "ParametricShadows", "ParametricDarks", "ParametricLights", "ParametricHighlights", "SplitToningShadowSaturation",
+    "SplitToningHighlightSaturation", "ColorGradeShadowSat", "ColorGradeMidtoneSat", "ColorGradeHighlightSat", "ColorGradeGlobalSat",
+    "ColorGradeShadowLum", "ColorGradeMidtoneLum", "ColorGradeHighlightLum", "ColorGradeGlobalLum", "ShadowTint", "RedHue",
+    "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation", "PostCropVignetteAmount", "VignetteAmount",
+    "GrainAmount", "PerspectiveUpright", "PerspectiveVertical", "PerspectiveHorizontal", "PerspectiveRotate", "PerspectiveAspect",
+    "PerspectiveX", "PerspectiveY",
+];
+
+/// Whether these settings change nothing but exposure, as when you brighten a photo to judge it: everything above at
+/// zero, white balance As Shot, straight curves, and no crop, masks, healing or filters. Camera Raw's defaults for
+/// detail, lens and profile aren't looked at: they're yours to set.
+pub fn exposure_only(settings: &[Prop]) -> bool {
+    settings.iter().all(|p| match p {
+        Prop::Attr(n, v) => {
+            let Some(n) = n.strip_prefix("crs:") else { return true };
+            let zero = || v.trim_start_matches('+').parse::<f32>().is_ok_and(|x| x == 0.0);
+            match n {
+                "WhiteBalance" => v == "As Shot",
+                "HasCrop" => v == "False",
+                "ToneCurveName2012" => v == "Linear",
+                _ if ["HueAdjustment", "SaturationAdjustment", "LuminanceAdjustment"].iter().any(|f| n.starts_with(f)) => zero(),
+                _ => !ZERO_UNLESS_EDITED.contains(&n) || zero(),
+            }
+        }
+        // A straight curve is its two end points.
+        Prop::Elem(n, xml) if n.starts_with("crs:ToneCurvePV2012") => xml.matches("<rdf:li>").count() == 2 && xml.contains(">0, 0<") && xml.contains(">255, 255<"),
+        Prop::Elem(n, _) => !PER_PHOTO_ELEMS.contains(&n.as_str()) && !n.ends_with("BasedCorrections"),
+    })
+}
+
 /// Whether these settings ran Denoise (a filter named so).
 pub fn denoised(settings: &[Prop]) -> bool {
     settings.iter().any(|p| match p {
@@ -478,9 +516,10 @@ pub fn style_only(settings: &[Prop]) -> Result<Vec<Prop>, String> {
 }
 
 /// Writes `settings` into an unedited photo's XMP in place of any Camera Raw values it has, keeping its rating, label
-/// and keywords, and adds `keywords`. Refuses a photo with saved settings: My Style never overwrites an edit.
-pub fn apply_style(xmp: &str, settings: &[Prop], keywords: &[&str]) -> Result<String, String> {
-    if is_edited(xmp) {
+/// and keywords, and adds `keywords`. Refuses a photo with an edit (`has_edit`) unless `redo` says it's My Style's own,
+/// untouched since: My Style never overwrites yours, but does replace a mere exposure change.
+pub fn apply_style(xmp: &str, settings: &[Prop], keywords: &[&str], redo: bool) -> Result<String, String> {
+    if has_edit(xmp) && !redo {
         return Err("already edited".into());
     }
     let mut add: Vec<Prop> = settings.iter().filter(|p| p.name().starts_with("crs:") && !OWN.contains(&p.name())).cloned().collect();
@@ -802,14 +841,42 @@ mod tests {
 
     #[test]
     fn apply_style_replaces_settings_of_unedited_photos_only() {
-        let style = vec![Prop::Attr("crs:Exposure2012".into(), "+1.35".into()), Prop::Attr("crs:HasCrop".into(), "False".into())];
-        let out = apply_style(SIDECAR, &style, &["update-ai-mask"]).unwrap();
+        let style = vec![Prop::Attr("crs:Exposure2012".into(), "+1.35".into()), Prop::Attr("crs:Contrast2012".into(), "+10".into()), Prop::Attr("crs:HasCrop".into(), "False".into())];
+        let out = apply_style(SIDECAR, &style, &["update-ai-mask"], false).unwrap();
         let settings = develop(&out).unwrap();
         assert_eq!(settings, style, "every old Camera Raw value is replaced: {out}");
         assert!(is_edited(&out) && out.contains("crs:AlreadyApplied=\"False\"") && !out.contains("RawFileName"));
         assert_eq!(rating_label(&out), (2, Some("Review".into())));
         assert!(out.contains("<rdf:li>kept</rdf:li>") && out.contains("<rdf:li>update-ai-mask</rdf:li>"));
-        assert_eq!(apply_style(&out, &style, &[]), Err("already edited".to_string()));
+        assert_eq!(apply_style(&out, &style, &[], false), Err("already edited".to_string()));
+        assert_eq!(develop(&apply_style(&out, &style[..1], &[], true).unwrap()).unwrap(), &style[..1], "its own, written again");
+        // Only brightened to judge it: replaced.
+        let brightened = apply_style(SIDECAR, &style[..1], &[], false).unwrap();
+        assert!(is_edited(&brightened) && !has_edit(&brightened));
+        assert_eq!(develop(&apply_style(&brightened, &style, &[], false).unwrap()).unwrap(), style);
+    }
+
+    #[test]
+    fn an_exposure_change_alone_is_no_edit() {
+        let with = |extra: Vec<Prop>| [vec![Prop::Attr("crs:Exposure2012".into(), "+2.00".into()), Prop::Attr("crs:WhiteBalance".into(), "As Shot".into()), Prop::Attr("crs:Sharpness".into(), "40".into()), Prop::Attr("crs:ParametricShadowSplit".into(), "25".into()), Prop::Attr("crs:HueAdjustmentRed".into(), "0".into())], extra].concat();
+        let curve = |points: &str| Prop::Elem("crs:ToneCurvePV2012".into(), format!("<crs:ToneCurvePV2012><rdf:Seq>{points}</rdf:Seq></crs:ToneCurvePV2012>"));
+        assert!(exposure_only(&with(vec![curve("<rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li>")])));
+        assert!(exposure_only(&with(vec![Prop::Attr("crs:Contrast2012".into(), "0".into())])));
+        for edit in [
+            Prop::Attr("crs:Contrast2012".into(), "+5".into()),
+            Prop::Attr("crs:WhiteBalance".into(), "Custom".into()),
+            Prop::Attr("crs:HasCrop".into(), "True".into()),
+            Prop::Attr("crs:HueAdjustmentRed".into(), "-3".into()),
+            curve("<rdf:li>0, 0</rdf:li><rdf:li>128, 140</rdf:li><rdf:li>255, 255</rdf:li>"),
+            Prop::Elem("crs:MaskGroupBasedCorrections".into(), String::new()),
+            Prop::Elem("crs:RetouchAreas".into(), String::new()),
+        ] {
+            let name = edit.name().to_string();
+            let mut s = with(Vec::new());
+            s.retain(|p| p.name() != name);
+            s.push(edit);
+            assert!(!exposure_only(&s), "{name} is an edit");
+        }
     }
 
     /// Rating, label and a pasted setting round-trip through copies of real files; skipped where they're absent.
