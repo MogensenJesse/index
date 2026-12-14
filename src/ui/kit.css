@@ -52,12 +52,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
   white-space: nowrap; cursor: default;
   transition: background-color 0.12s var(--ease), border-color 0.12s var(--ease), color 0.12s var(--ease);
 }
-.btn:hover:not(:disabled) { background: #28282c; }
-.btn:active:not(:disabled) { background: var(--bg-3); }
+.btn:hover:not(:disabled) { background: var(--btn-hover); }
+.btn:active:not(:disabled) { background: var(--btn-press); }
 .btn:disabled { opacity: 0.4; }
 .btn.primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 500; }
-.btn.primary:hover:not(:disabled) { background: #cdf585; }
-.btn.primary:active:not(:disabled) { background: #aee04f; }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, white); }
+.btn.primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, black); }
 .btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--text-1); }
 .btn.ghost:active:not(:disabled) { background: var(--press); }
@@ -111,7 +111,7 @@ mark { border-radius: 2px; background: var(--accent-soft); color: var(--accent);
    aria-checked/aria-pressed (filter rows). The mark is drawn with borders: the CSP allows no data: images. */
 .check {
   appearance: none; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; margin: 0;
-  border: 1.5px solid rgba(255, 255, 255, 0.28); border-radius: var(--radius-xs); background: transparent;
+  border: 1.5px solid var(--check-border); border-radius: var(--radius-xs); background: transparent;
   transition: background-color 0.12s var(--ease), border-color 0.12s var(--ease);
 }
 .check::after {
@@ -251,6 +251,23 @@ button.pill:hover { filter: brightness(1.12); }
 .toast.error .icon { color: var(--danger); }
 @keyframes toast-in { from { opacity: 0; translate: -50% 6px; } }
 
+/* Tooltip: what a control does, after a short hover or on keyboard focus (Tooltip.tsx shows one for every title). */
+.tooltip {
+  position: fixed; left: 0; top: 0; z-index: 400; max-width: 280px; padding: 5px 8px; pointer-events: none;
+  border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-3); box-shadow: var(--shadow-sm);
+  color: var(--text-1); font-size: var(--text-small); line-height: 1.4; animation: tooltip-in 0.12s var(--ease);
+}
+@keyframes tooltip-in { from { opacity: 0; } }
+
+/* Progress: how far a run is (--done, a percentage); .busy, without a count: a stripe that keeps moving. */
+.progress { position: relative; height: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--line-2); corner-shape: round; }
+.progress::after {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: var(--done, 0%);
+  border-radius: inherit; background: var(--accent); transition: width 0.4s var(--ease);
+}
+.progress.busy::after { width: 30%; animation: progress-busy 1.4s var(--ease) infinite; }
+@keyframes progress-busy { from { translate: -100% 0; } to { translate: 340% 0; } }
+
 /* Busy */
 .spin { display: inline-block; animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -293,7 +310,7 @@ img { image-orientation: none; }
 /* A collapsed stack is a pile of cards that follows the photo's edges, also for rotated photos. */
 .tile.stack .fit img {
   max-width: calc(100cqw - 14px); max-height: calc(100cqh - 14px); translate: -5px 5px;
-  box-shadow: var(--cx, 5px) var(--cy, -5px) 0 -1px #5d5d62, calc(2 * var(--cx, 5px)) calc(2 * var(--cy, -5px)) 0 -2px #3b3b3f;
+  box-shadow: var(--cx, 5px) var(--cy, -5px) 0 -1px var(--stack-card-1), calc(2 * var(--cx, 5px)) calc(2 * var(--cy, -5px)) 0 -2px var(--stack-card-2);
 }
 .tile.stack .fit img.o6 { max-width: calc(100cqh - 14px); max-height: calc(100cqw - 14px); --cx: -5px; --cy: -5px; }
 .tile.stack .fit img.o8 { max-width: calc(100cqh - 14px); max-height: calc(100cqw - 14px); --cx: 5px; --cy: 5px; }

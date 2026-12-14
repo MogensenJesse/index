@@ -246,7 +246,7 @@ async fn style_info(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
 #[tauri::command]
 async fn run_style(cmd: String, paths: Vec<String>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     let dirs = style_dirs(&app, &state);
-    let run = move || style::run(&cmd, &paths, &dirs, &|line| drop(app.emit("style-progress", line)));
+    let run = move || style::run(&cmd, &paths, &dirs, &|step| drop(app.emit("style-progress", step)));
     tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
 }
 

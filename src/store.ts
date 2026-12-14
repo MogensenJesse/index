@@ -6,6 +6,8 @@ import { persist } from "zustand/middleware";
 import { api, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Facet, type Filters } from "./arrange";
 
+export type Theme = "dark" | "neutral" | "light";
+
 /** An online-only photo's download: waiting its turn, running, finished or failed. */
 type Fetch = "queued" | "downloading" | "done" | "failed";
 type SelectMode = "single" | "toggle" | "range";
@@ -28,6 +30,9 @@ interface AppState {
   loading: boolean;
   error: string | null;
   thumbSize: number;
+  /** The colour theme (tokens.css), and whether the accent is grey instead of lime. */
+  theme: Theme;
+  greyAccent: boolean;
   filters: Filters;
   /** Selected paths (subfolders and files). anchor: start of Shift ranges. lead: the item keys move from; Preview and
    * Metadata show it when it's a photo. */
@@ -77,6 +82,8 @@ interface AppState {
   goForward: () => void;
   refresh: () => Promise<void>;
   setThumbSize: (px: number) => void;
+  setTheme: (theme: Theme) => void;
+  setGreyAccent: (grey: boolean) => void;
   toggleFilter: (facet: Facet, value: string) => void;
   clearFilters: () => void;
   /** Selects items[index] (a folder or file): alone, toggled (Ctrl) or as a range from the anchor (Shift). */
@@ -150,6 +157,8 @@ export const useApp = create<AppState>()(
         loading: false,
         error: null,
         thumbSize: 160,
+        theme: "dark",
+        greyAccent: false,
         filters: NO_FILTERS,
         selected: new Set(),
         anchor: null,
@@ -232,6 +241,8 @@ export const useApp = create<AppState>()(
           if (folder) await load(folder, { back, forward });
         },
         setThumbSize: (thumbSize) => set({ thumbSize }),
+        setTheme: (theme) => set({ theme }),
+        setGreyAccent: (greyAccent) => set({ greyAccent }),
         toggleFilter: (facet, value) => {
           const current = get().filters[facet];
           const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
@@ -300,7 +311,7 @@ export const useApp = create<AppState>()(
     {
       name: "index",
       // The folder is remembered by the app itself (see startFolder), not here.
-      partialize: (s) => ({ thumbSize: s.thumbSize, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest }),
+      partialize: (s) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest }),
     },
   ),
 );
@@ -313,6 +324,12 @@ export function chosenNow() {
 
 /** Every file in grid order, for actions on "all" when nothing is selected. */
 export const orderedNow = () => arrange(useApp.getState()).ordered;
+
+/** Everything the grid shows, in order: subfolders, then photos (what Ctrl+A selects). */
+export function gridNow(): { path: string }[] {
+  const s = useApp.getState();
+  return [...s.folders, ...arrange(s).visible];
+}
 
 /** The selected files, or every file when nothing is selected. */
 export function chosenOrAll() {

@@ -126,6 +126,7 @@ html, body, #root { margin: 0; height: 100%; overflow: clip; }
 .style-stat { display: flex; align-items: baseline; gap: 8px; }
 .style-stat p { margin: 0; }
 .style-panel section { display: grid; gap: 8px; }
+.style-progress { display: grid; gap: 6px; margin-top: -8px; font-size: var(--text-small); }
 .section-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
 .section-head h3 { margin: 0; }
 .btn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }

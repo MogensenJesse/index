@@ -77,7 +77,7 @@ export const api = {
   /** Runs My Style on photos or folders (reset: forgets everything learned); resolves to its report. */
   runStyle: (cmd: "learn" | "apply" | "clean" | "reset", paths: string[]) => invoke<string>("run_style", { cmd, paths }),
   /** What a running My Style is doing: downloading the model, how many photos are done. */
-  onStyleProgress: (handler: (line: string) => void) => listen<string>("style-progress", (e) => handler(e.payload)),
+  onStyleProgress: (handler: (step: StyleProgress) => void) => listen<StyleProgress>("style-progress", (e) => handler(e.payload)),
   /** The photos My Style marked for an AI mask update. */
   aiMaskPhotos: (paths: string[]) => invoke<string[]>("ai_mask_photos", { paths }),
   /** Puts files and folders on the Windows clipboard, to paste here or in Explorer; cut: to move them. */
@@ -114,6 +114,13 @@ export const api = {
 export interface DownloadEvent {
   path: string;
   state: "downloading" | "done" | "failed";
+}
+
+/** How far a My Style run is: `done` of `total`, or no count when `total` is 0. */
+export interface StyleProgress {
+  text: string;
+  done: number;
+  total: number;
 }
 
 export interface ConvertProgress {

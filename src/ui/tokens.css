@@ -1,5 +1,6 @@
 /* Index UI kit: tokens. Neutral greys with no hue cast (photos must look true), one lime accent, Cal Sans Flex.
-   Components are in kit.css; the kit page (kit.html, dev only) shows every one. */
+   Components are in kit.css; the kit page (kit.html, dev only) shows every one. Dark is the default theme; Neutral
+   (mid grey) and Light, and the grey accent, override it below (data-theme and data-accent on <html>). */
 
 /* Cal Sans Flex, trimmed to what Index uses: optical size (picked from the font size), geometric form 25 (UI) to
    100 (Geo) and weight 400–700 stay variable; italic, sharpness and the other axes are fixed. Rebuild: see README. */
@@ -27,6 +28,12 @@
   --line-2: rgba(255, 255, 255, 0.1);
   --hover: rgba(255, 255, 255, 0.05);
   --press: rgba(255, 255, 255, 0.08);
+  --btn-hover: #28282c;
+  --btn-press: #29292d;
+  --check-border: rgba(255, 255, 255, 0.28);
+  /* A collapsed stack's cards behind its photo, front and back. */
+  --stack-card-1: #5d5d62;
+  --stack-card-2: #3b3b3f;
 
   /* Text: primary, secondary (labels, counts), tertiary (placeholders, disabled only). */
   --text-1: #ececee;
@@ -104,4 +111,76 @@
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
   --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Neutral: mid grey, to judge photos against as in Camera Raw's and Lightroom's grey. */
+:root[data-theme="neutral"] {
+  --bg-0: #444447;
+  --bg-1: #4c4c4f;
+  --bg-2: #555558;
+  --bg-3: #5e5e62;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.13);
+  --hover: rgba(255, 255, 255, 0.06);
+  --press: rgba(255, 255, 255, 0.1);
+  --btn-hover: #5a5a5d;
+  --btn-press: #616165;
+  --check-border: rgba(255, 255, 255, 0.4);
+  --stack-card-1: #7a7a7f;
+  --stack-card-2: #626266;
+  --text-1: #f5f5f6;
+  --text-2: #d0d0d4;
+  --text-3: #a3a3a9;
+  --scroll-thumb: rgba(255, 255, 255, 0.22);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.5);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+
+/* Light: white panels on a pale grey window; the accent, status and photo-data colours darken to read on white. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-0: #ebebed;
+  --bg-1: #f7f7f8;
+  --bg-2: #ffffff;
+  --bg-3: #ffffff;
+  --line: rgba(0, 0, 0, 0.07);
+  --line-2: rgba(0, 0, 0, 0.12);
+  --hover: rgba(0, 0, 0, 0.04);
+  --press: rgba(0, 0, 0, 0.07);
+  --btn-hover: #f2f2f4;
+  --btn-press: #e9e9ec;
+  --check-border: rgba(0, 0, 0, 0.3);
+  --stack-card-1: #c4c4c9;
+  --stack-card-2: #dcdce0;
+  --text-1: #18181b;
+  --text-2: #55555c;
+  --text-3: #9a9aa1;
+  --accent: #4d7c0f;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(77, 124, 15, 0.14);
+  --success: #1f9d55;
+  --success-soft: rgba(31, 157, 85, 0.12);
+  --warn: #b7791f;
+  --warn-soft: rgba(183, 121, 31, 0.12);
+  --danger: #d64545;
+  --danger-soft: rgba(214, 69, 69, 0.12);
+  --star: #d4a017;
+  --stack: #c98a1c;
+  --scroll-thumb: rgba(0, 0, 0, 0.2);
+  --scroll-thumb-hover: rgba(0, 0, 0, 0.45);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.15);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.18);
+}
+
+/* Grey accent: no colour next to the photos. */
+:root[data-accent="grey"] {
+  --accent: #e4e4e7;
+  --accent-ink: #18181b;
+  --accent-soft: rgba(255, 255, 255, 0.12);
+}
+:root[data-theme="light"][data-accent="grey"] {
+  --accent: #3f3f46;
+  --accent-ink: #fafafa;
+  --accent-soft: rgba(0, 0, 0, 0.08);
 }

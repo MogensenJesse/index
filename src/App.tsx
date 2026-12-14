@@ -7,6 +7,7 @@ import { awaitsDownload } from "./arrange";
 import { ContextMenu } from "./components/ContextMenu";
 import Loupe from "./components/Loupe";
 import { Notice } from "./components/StatusBar";
+import { Tooltip } from "./components/Tooltip";
 import Toolbar from "./components/Toolbar";
 import { PasteDialog } from "./dialogs/PasteDialog";
 import { RenameDialog } from "./dialogs/RenameDialog";
@@ -120,6 +121,7 @@ export default function App() {
       <RenameDialog />
       <StackDialog />
       <Notice />
+      <Tooltip />
     </div>
   );
 }

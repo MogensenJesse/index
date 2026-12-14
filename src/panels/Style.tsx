@@ -1,12 +1,12 @@
 // The My Style panel: how many photos My Style learned from, Apply, learning and the Camera Raw helpers, then the
 // report of the last run.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { plural } from "../format";
 import { useApp, useArranged, useChosen } from "../store";
 import { TIP, loadLearned, style, styleable, useStyle } from "../style";
 
 export default function Style() {
-  const { learned, model, busy, report } = useStyle();
+  const { learned, model, busy, progress, report } = useStyle();
   const folder = useApp((s) => s.folder);
   const { ordered } = useArranged();
   const raws = useChosen().filter(styleable).map((f) => f.path);
@@ -37,6 +37,15 @@ export default function Style() {
       <button className="btn primary" disabled={busy || !raws.length || !learned} title={learned ? TIP.apply : TIP.unlearned} onClick={() => style.apply(raws)}>
         Apply to {raws.length ? plural(raws.length, "photo") : "selected photos"}
       </button>
+      {progress && (
+        <div className="style-progress">
+          {/* Without a count (loading the model, starting), the bar keeps moving. */}
+          <div className={progress.total ? "progress" : "progress busy"} role="progressbar" aria-label={progress.text}
+            aria-valuemax={progress.total || undefined} aria-valuenow={progress.total ? progress.done : undefined}
+            style={{ "--done": `${progress.total ? (100 * progress.done) / progress.total : 0}%` } as CSSProperties} />
+          <span className="dim">{progress.text}</span>
+        </div>
+      )}
 
       <section>
         <div className="section-head">

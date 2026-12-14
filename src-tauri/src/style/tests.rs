@@ -27,19 +27,23 @@ fn learns_applies_and_forgets_on_copies() {
     // The DNG becomes an edit with a look of its own; the NEF has no sidecar, so it's unedited.
     let look = vec![Prop::Attr("crs:Exposure2012".into(), "+0.85".into()), Prop::Attr("crs:CropTop".into(), "0.2".into())];
     xmp::update(&dng, |x| xmp::paste(x, &look, &["Basic tone".into(), "Crop".into()])).unwrap();
+    let steps = std::cell::RefCell::new(Vec::new());
     let s = |cmd: &str, paths: &[&Path]| {
         let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-        run(cmd, &paths, &dirs, &|_| ()).unwrap()
+        run(cmd, &paths, &dirs, &|step| steps.borrow_mut().push(step)).unwrap()
     };
 
     let learned = s("learn", &[&photos]);
     assert!(learned.ends_with("Learned 1 edited photo(s) (1 in memory)."), "{learned}");
+    let shown: Vec<String> = steps.take().into_iter().map(|p| format!("{} {}/{}", p.text, p.done, p.total)).collect();
+    assert_eq!(shown, ["Loading the image model… 0/0", "Learning · 0 of 1 0/1"], "the progress bar's steps");
     let mem = load(&dirs.memory).unwrap();
     let only = mem.photos.values().next().unwrap();
     assert!(only.usable() && only.time.is_some(), "measured from its raw original, with its capture time");
     assert!(s("learn", &[&photos]).starts_with("Learned 0 "), "an unchanged photo isn't read again");
 
     let applied = s("apply", &[&nef]);
+    assert!(steps.take().iter().any(|p| (p.text.as_str(), p.done, p.total) == ("Applying · 0 of 1", 0, 1)), "counted");
     assert!(applied.contains("20260420_0139.NEF: +0.85 EV") && applied.contains("look of 20260818_0018.dng"), "{applied}");
     let sidecar = std::fs::read_to_string(nef.with_extension("xmp")).unwrap();
     assert!(xmp::is_edited(&sidecar) && sidecar.contains("crs:Exposure2012=\"+0.85\""), "{sidecar}");

@@ -3,11 +3,15 @@
 import { copyFiles, copySettings, deleteChosen, newFolder, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, unstackChosen } from "./actions";
 import { api } from "./api";
 import { LABELS } from "./arrange";
-import { chosenNow, useApp, type MenuEntry } from "./store";
+import { chosenNow, gridNow, useApp, type MenuEntry } from "./store";
+
+/** Where Ctrl+A selects text: text fields, not checkboxes, sliders or buttons. */
+const TEXT_FIELD = "textarea, [contenteditable]:not([contenteditable=false]), input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=color], [type=file])";
 
 function onKey(e: KeyboardEvent) {
   const s = useApp.getState();
-  const typing = e.target instanceof Element && e.target.closest("input, textarea, select, dialog");
+  const target = e.target instanceof Element ? e.target : null;
+  const typing = target?.closest("input, textarea, select, dialog");
   const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1];
   // Navigation works everywhere; editing shortcuts not while typing or in a dialog. F5 and Ctrl+R do nothing (the
   // folder watcher keeps the grid current) but must never reload the page.
@@ -19,6 +23,15 @@ function onKey(e: KeyboardEvent) {
     const box = document.querySelector<HTMLInputElement>(".search input");
     box?.focus();
     box?.select();
+  }
+  // Ctrl+A selects everything in the grid wherever the focus is (a slider, a checkbox, a panel), never the page's
+  // text; a text field keeps its own, and an open dialog gets neither. By the letter, not the key's place: on AZERTY
+  // the A is where QWERTY has its Q.
+  else if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "a" && !target?.closest(TEXT_FIELD)) {
+    if (!target?.closest("dialog")) {
+      s.selectAll(gridNow());
+      document.querySelector<HTMLElement>(".content .grid")?.focus();
+    }
   }
   else if (typing) return;
   else if (e.ctrlKey && e.altKey && e.code === "KeyC") copySettings();

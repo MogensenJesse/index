@@ -104,6 +104,14 @@ impl Learned {
     }
 }
 
+/// How far a run is, for the panel's progress bar: `done` of `total`, or no count when `total` is 0.
+#[derive(Serialize, Clone, Debug)]
+pub struct Progress {
+    pub text: String,
+    pub done: usize,
+    pub total: usize,
+}
+
 /// What the panel shows.
 #[derive(Serialize)]
 pub struct Info {
@@ -119,7 +127,7 @@ pub fn info(dirs: &Dirs) -> Result<Info, String> {
 
 /// Runs `learn` (folders or photos), `apply`, `clean` (photos) or `reset`, and returns its report: a line per photo
 /// worth mentioning, then a summary. One run at a time; `progress` hears what's going on.
-pub fn run(cmd: &str, paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str)) -> Result<String, String> {
+pub fn run(cmd: &str, paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress)) -> Result<String, String> {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Err("My Style is already running.".into());
     }
@@ -135,7 +143,7 @@ pub fn run(cmd: &str, paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str)) ->
     result.map(|()| report.join("\n"))
 }
 
-fn learn(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Vec<String>) -> Result<(), String> {
+fn learn(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mut Vec<String>) -> Result<(), String> {
     let mut mem = load(&dirs.memory)?;
     let found: Vec<PathBuf> = paths.iter().flat_map(|p| photos(Path::new(p), true, report)).collect();
     let learned = learn_into(&mut mem, found, dirs, progress, "Learning", report)?;
@@ -149,7 +157,7 @@ fn learn(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Ve
 /// Learns the edited photos among `found` into `mem` (and saves it); returns how many are your style (`usable`).
 /// Photos only brightened to judge them are read too: Camera Raw saved their as-shot white balance, which is what
 /// white balance is predicted from. `doing` starts the progress line.
-fn learn_into(mem: &mut Memory, found: Vec<PathBuf>, dirs: &Dirs, progress: &dyn Fn(&str), doing: &str, report: &mut Vec<String>) -> Result<usize, String> {
+fn learn_into(mem: &mut Memory, found: Vec<PathBuf>, dirs: &Dirs, progress: &dyn Fn(Progress), doing: &str, report: &mut Vec<String>) -> Result<usize, String> {
     let mut todo = Vec::new();
     for photo in found {
         let Some(xmp) = readable(&photo, report) else { continue };
@@ -177,8 +185,9 @@ fn learn_into(mem: &mut Memory, found: Vec<PathBuf>, dirs: &Dirs, progress: &dyn
     }
     let model = model(dirs, progress)?;
     let mut learned = 0;
-    for chunk in todo.chunks(BATCH) {
-        progress(&format!("{doing} · {} of {}", learned, todo.len()));
+    for (n, chunk) in todo.chunks(BATCH).enumerate() {
+        let (done, total) = (n * BATCH, todo.len());
+        progress(Progress { text: format!("{doing} · {done} of {total}"), done, total });
         let photos: Vec<PathBuf> = chunk.iter().map(|(p, ..)| p.clone()).collect();
         for ((photo, (style, all), h), before) in chunk.iter().zip(befores(&model, &photos, true, report)) {
             let Some(b) = before else { continue };
@@ -201,7 +210,7 @@ fn learn_into(mem: &mut Memory, found: Vec<PathBuf>, dirs: &Dirs, progress: &dyn
     Ok(learned)
 }
 
-fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Vec<String>) -> Result<(), String> {
+fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mut Vec<String>) -> Result<(), String> {
     let mut mem = load(&dirs.memory)?;
     let mut todo = Vec::new();
     let found: Vec<PathBuf> = paths.iter().flat_map(|p| photos(Path::new(p), false, report)).collect();
@@ -251,8 +260,9 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(&str), report: &mut Ve
     let (mut done, mut ai, mut applied) = (0, 0, Vec::new());
     if !todo.is_empty() {
         let model = model(dirs, progress)?;
-        for chunk in todo.chunks(BATCH) {
-            progress(&format!("Applying · {} of {}", done, todo.len()));
+        for (n, chunk) in todo.chunks(BATCH).enumerate() {
+            let (read, total) = (n * BATCH, todo.len());
+            progress(Progress { text: format!("Applying · {read} of {total}"), done: read, total });
             for (photo, before) in chunk.iter().zip(befores(&model, chunk, false, report)) {
                 let Some(b) = before else { continue };
                 let secs = b.exif.created.as_deref().and_then(dates::parse_iso);
@@ -733,12 +743,15 @@ fn befores(model: &clip::Model, photos: &[PathBuf], edited: bool, report: &mut V
 }
 
 /// The image model, downloaded first when it isn't on this PC.
-fn model(dirs: &Dirs, progress: &dyn Fn(&str)) -> Result<clip::Model, String> {
+fn model(dirs: &Dirs, progress: &dyn Fn(Progress)) -> Result<clip::Model, String> {
     let path = match clip::find(&dirs.models) {
         Some(p) => p,
-        None => clip::download(&dirs.models, |share| progress(&format!("Downloading the image model · {}%", (share * 100.0) as u32)))?,
+        None => clip::download(&dirs.models, |share| {
+            let done = (share * 100.0) as usize;
+            progress(Progress { text: format!("Downloading the image model · {done}%"), done, total: 100 })
+        })?,
     };
-    progress("Loading the image model…");
+    progress(Progress { text: "Loading the image model…".into(), done: 0, total: 0 });
     clip::Model::load(&path)
 }
 

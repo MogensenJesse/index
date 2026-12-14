@@ -2,7 +2,7 @@
 // report kept for the panel's log, its summary in the status bar.
 import { create } from "zustand";
 import { openFiles } from "./actions";
-import { api, type FileEntry } from "./api";
+import { api, type FileEntry, type StyleProgress } from "./api";
 import { plural } from "./format";
 import { useApp } from "./store";
 
@@ -12,6 +12,8 @@ export const useStyle = create(() => ({
   /** The image model is on this PC; otherwise the first Learn or Apply downloads it. */
   model: true,
   busy: false,
+  /** How far the running run is, for the progress bar; null when none runs. */
+  progress: null as StyleProgress | null,
   /** What the last run printed. */
   report: "",
 }));
@@ -26,16 +28,17 @@ export function loadLearned() {
 /** The photos My Style works on: DNGs and raw files. */
 export const styleable = (f: FileEntry) => f.raw || f.name.toLowerCase().endsWith(".dng");
 
-// While a run works it reports its stage (downloading the model, how far along); the panel's log and the status bar show it.
-api.onStyleProgress((line) => {
+// While a run works it reports its stage (downloading the model, how far along); the panel's progress bar and the
+// status bar show it.
+api.onStyleProgress((step) => {
   if (!useStyle.getState().busy) return;
-  useStyle.setState({ report: line });
-  useApp.getState().notify(line);
+  useStyle.setState({ progress: step });
+  useApp.getState().notify(step.text);
 });
 
 async function run(cmd: "learn" | "apply" | "clean" | "reset", paths: string[], doing: string) {
   const s = useApp.getState();
-  useStyle.setState({ busy: true, report: doing });
+  useStyle.setState({ busy: true, report: doing, progress: { text: doing, done: 0, total: 0 } });
   s.notify(doing);
   try {
     const report = await api.runStyle(cmd, paths);
@@ -48,7 +51,7 @@ async function run(cmd: "learn" | "apply" | "clean" | "reset", paths: string[], 
     useStyle.setState({ report: String(e) });
     s.notify(String(e), true);
   }
-  useStyle.setState({ busy: false });
+  useStyle.setState({ busy: false, progress: null });
   loadLearned();
   s.refresh();
 }

@@ -8,7 +8,7 @@ import { awaitsDownload, matches, nextMatch } from "../arrange";
 import { cleanPath, crumbs } from "../format";
 import { GLYPH, Icon } from "../icons";
 import { PANEL_LIST, isOpen, resetLayout, togglePanel } from "../layout";
-import { useApp, useArranged } from "../store";
+import { useApp, useArranged, type Theme } from "../store";
 import { ConvertButton } from "./ConvertButton";
 
 /** The path bar while typing: Enter opens the folder if it exists, Esc or clicking away goes back to the crumbs. */
@@ -131,6 +131,28 @@ function Search() {
   );
 }
 
+const THEMES: [Theme, string][] = [["dark", "Dark"], ["neutral", "Neutral grey"], ["light", "Light"]];
+
+/** The layout menu's theme choices: Dark, Neutral or Light, and the accent grey instead of lime. */
+function ThemeItems() {
+  const theme = useApp((s) => s.theme);
+  const grey = useApp((s) => s.greyAccent);
+  const { setTheme, setGreyAccent } = useApp.getState();
+  return (
+    <>
+      <div className="menu-label">Theme</div>
+      {THEMES.map(([id, label]) => (
+        <button key={id} className="menu-item" role="menuitemradio" aria-checked={theme === id} onClick={() => setTheme(id)}>
+          <span className="tick">{theme === id ? "\u2713" : ""}</span>{label}
+        </button>
+      ))}
+      <button className="menu-item" role="menuitemcheckbox" aria-checked={grey} onClick={() => setGreyAccent(!grey)}>
+        <span className="tick">{grey ? "\u2713" : ""}</span>Grey accent
+      </button>
+    </>
+  );
+}
+
 /** Minimize, maximize or restore, close: Windows' own caption buttons, drawn by the app. */
 function WindowButtons() {
   const win = getCurrentWindow();
@@ -181,7 +203,7 @@ export default function Toolbar() {
 
       <ConvertButton />
       <DownloadToggle />
-      <button className="btn ghost icon" title="Panels and layout" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={GLYPH.more} /></button>
+      <button className="btn ghost icon" title="Panels, layout and theme" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={GLYPH.more} /></button>
       <div id="layout-menu" popover="auto" className="menu">
         {PANEL_LIST.map((p) => (
           <button key={p.id} className="menu-item" role="menuitemcheckbox" aria-checked={isOpen(p.id)} onClick={() => { togglePanel(p.id); rerender(); }}>
@@ -190,6 +212,8 @@ export default function Toolbar() {
         ))}
         <hr className="menu-sep" />
         <button className="menu-item" onClick={() => { resetLayout(); rerender(); }}>Reset layout</button>
+        <hr className="menu-sep" />
+        <ThemeItems />
       </div>
       <WindowButtons />
     </header>

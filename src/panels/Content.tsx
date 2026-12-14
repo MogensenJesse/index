@@ -6,7 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { chosenPaths, dragOver, dropOn, endDrag, openFiles, startDrag } from "../actions";
 import { nextIndex, typeAhead } from "../arrange";
 import { StatusBar, TILE_MAX, TILE_MIN } from "../components/StatusBar";
-import { useApp, useArranged } from "../store";
+import { chosenNow, useApp, useArranged } from "../store";
 import { EXTRA, FolderTile, GAP, PAD, Tile } from "./Tile";
 import { useDragSelect } from "./useDragSelect";
 
@@ -181,11 +181,12 @@ export default function Content() {
       if (found >= 0) s.select(items, found, "single");
     } else if (next !== null) {
       if (count) s.select(items, next, e.shiftKey ? "range" : "single");
-    } else if (e.key === "Enter" || e.key === " ") {
-      // Enter on a folder opens it; on a photo, the loupe.
-      if (i >= 0 && isFolder(i)) s.open(items[i].path);
-      else if (s.lead) s.setLoupe(true);
-    } else if (e.key === "a" && e.ctrlKey) s.selectAll(items);
+    } else if ((e.key === "Enter" || e.key === " ") && i >= 0 && isFolder(i)) s.open(items[i].path);
+    // Enter opens the chosen photos in Camera Raw (a collapsed stack whole), Space the loupe.
+    else if (e.key === "Enter") {
+      const photos = chosenNow().map((f) => f.path);
+      if (photos.length) openFiles(photos);
+    } else if (e.key === " " && s.lead) s.setLoupe(true);
     else return;
     e.preventDefault();
   }

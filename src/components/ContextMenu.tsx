@@ -87,7 +87,7 @@ export function ContextMenu() {
   return createPortal(
     <div ref={ref} className="menu context" role="menu" style={{ left: at.x, top: at.y }}>
       {subs.length === 1 && !photos.length && item("Open", "Enter", () => useApp.getState().open(subs[0].path))}
-      {photos.length > 0 && item("Open in Camera Raw", "Double-click", () => openFiles(photos.map((f) => f.path)))}
+      {photos.length > 0 && item("Open in Camera Raw", "Enter", () => openFiles(photos.map((f) => f.path)))}
       {item(at.here ? "Open in Explorer" : "Show in Explorer", "", () => api.reveal(paths[0], !!at.here).catch(fail))}
       {item(paths.length > 1 ? `Copy ${paths.length} paths` : "Copy path", "", copyPaths)}
       {pinnable && item(pinned ? "Unpin from Favorites" : "Pin to Favorites", "", () => useApp.getState().togglePin(paths[0]))}

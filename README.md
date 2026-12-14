@@ -68,7 +68,7 @@ In `src/`:
 - `actions.ts`: rate, label, copy/paste settings, stack, open, and the file tools with drag onto a folder.
   `keys.ts`: the app-wide shortcuts. `style.ts`: My Style.
 - `components/`: the title bar (the window has no Windows frame), the Content footer and notices, right-click menu,
-  loupe, photo and zoom. `dialogs/`: paste, auto-stack, rename.
+  loupe, photo, zoom and tooltips (every `title` shows as a kit tooltip). `dialogs/`: paste, auto-stack, rename.
 - `panels/`: the dockview panels (Favorites, Folders, Filter, Content, Preview, Metadata, My Style, Export); the
   layout is saved in localStorage. `exportSize.ts`: the Export size field ("1x", "0.5x", "1600w", "1200h", "2048px").
 - Tests sit next to the code as `*.test.ts`.
@@ -79,10 +79,11 @@ Every style comes from the kit in `src/ui/`; `src/styles.css` only lays out Inde
 
 - `tokens.css`: the values. Neutral greys with no hue cast (`--bg-0` window, `--bg-1` panels, `--bg-2` controls,
   `--bg-3` menus and dialogs), text in three strengths, one lime `--accent`, status colours with a soft tint each,
-  the Bridge label colours, type sizes, 4 px spacing steps, radii.
+  the Bridge label colours, type sizes, 4 px spacing steps, radii. That's the Dark theme; Neutral (mid grey) and
+  Light override it (`data-theme` on `<html>`), and so does the grey accent (`data-accent`). The ⋯ menu picks them.
 - `kit.css`: the components (button, field, search, slider, checkbox, pill, menu, dialog, card and tabs, table, list
-  item with place icons, breadcrumbs, title bar with window buttons, empty state, status bar, toast, photo tile,
-  scrollbars). Use these classes before adding CSS.
+  item with place icons, breadcrumbs, title bar with window buttons, empty state, status bar, toast, tooltip, progress
+  bar, photo tile, scrollbars). Use these classes before adding CSS.
 - `kit/*.html`: one example per component. With `pnpm dev` (or `pnpm tauri dev`) running, open
   <http://localhost:1420/kit.html> to see them all; the build leaves the page out.
 - Rules: photo selection stays neutral so colours read true; lime only for primary actions, checkboxes, focus,
