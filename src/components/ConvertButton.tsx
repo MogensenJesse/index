@@ -101,7 +101,7 @@ export function ConvertButton() {
     <button
       className="btn ghost accent"
       onClick={start}
-      title="Converts with Adobe DNG Converter. Each DNG gets a full-size preview with your Camera Raw edits; the originals and their .xmp and .acr move to an Originals subfolder."
+      title="Converts with Adobe DNG Converter. Each DNG gets a full-size preview with your Camera Raw edits, and its raw data is rounded below the sensor's noise, so it's about half the size of a lossless one; the originals and their .xmp and .acr move to an Originals subfolder."
     >
       <Icon glyph={GLYPH.convert} /> Convert {targets.length} to DNG
     </button>

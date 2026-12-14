@@ -9,6 +9,7 @@ mod fs;
 mod jpeg;
 mod predict;
 mod preview;
+mod quantize;
 mod rename;
 mod stacks;
 mod style;

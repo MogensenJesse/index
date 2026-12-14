@@ -39,7 +39,9 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
 - `xmp.rs`: ratings, labels and Camera Raw settings written straight into XMP: the `.xmp` sidecar for raw files,
   inside DNG/TIFF (new packet appended, tag repointed) and JPEG. Previews only show new settings once Camera Raw saves
   the photo.
-- `convert.rs`: raw to DNG with Adobe DNG Converter; the original, its `.xmp` and `.acr` move to `Originals\`.
+- `convert.rs`: raw to DNG with Adobe DNG Converter, as lossless JPEG XL; the original, its `.xmp` and `.acr` move to
+  `Originals\`. `quantize.rs`: before that, rounds the raw values to steps of one noise sigma (from the DNG's
+  NoiseProfile), which halves the DNG without a visible change.
   `rename.rs`: batch rename by name stem, two-phase. `stacks.rs`: stacks per folder in a hidden `.index-stacks.json`,
   so QSync carries them along. `download.rs`: online-only photos download three at a time in grid order.
   `style.rs`: My Style, which learns your edits and edits unedited DNGs and raw files the same way: the look of the

@@ -1,12 +1,16 @@
-//! Raw files to DNG with Adobe DNG Converter's command line. Each DNG gets a full-size preview rendered with the raw's
-//! .xmp edits. Once a DNG checks out, the raw file, its .xmp and its .acr (Camera Raw's AI data) move to `Originals`.
+//! Raw files to DNG with Adobe DNG Converter's command line, in two passes: uncompressed DNGs into a temp folder, whose
+//! raw data quantize.rs rounds under its noise, then those as lossless JPEG XL DNGs (about half the size of lossless
+//! JPEG) with a full-size preview rendered with the raw's .xmp edits. Once a DNG checks out, the raw file, its .xmp
+//! and its .acr (Camera Raw's AI data) move to `Originals`.
+use std::ffi::OsStr;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 
 use serde::Serialize;
 
-use crate::tiff;
+use crate::{quantize, tiff};
 
 /// Subfolder the converted raw files and their sidecars move to.
 pub(crate) const ORIGINALS: &str = "Originals";
@@ -36,16 +40,42 @@ fn name(p: &Path) -> String {
     p.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// Runs DNG Converter on raw files, writing their DNGs into `dir`: -c lossless compression, -p2 a full-size JPEG
-/// preview rendered with the raw's .xmp edits, -mp files in parallel. Export uses it too, into a temp folder.
-pub fn dng(exe: &Path, dir: &Path, files: &[impl AsRef<std::ffi::OsStr>]) -> std::io::Result<std::process::ExitStatus> {
-    Command::new(exe).args(["-c", "-p2", "-mp", "-d"]).arg(dir).args(files).stdout(Stdio::null()).stderr(Stdio::null()).status()
+/// Runs DNG Converter on `files` with `flags`, writing their DNGs into `dir`; -mp converts them in parallel.
+fn adobe(exe: &Path, flags: &[&str], dir: &Path, files: &[impl AsRef<OsStr>]) -> io::Result<ExitStatus> {
+    Command::new(exe).args(flags).args(["-mp", "-d"]).arg(dir).args(files).stdout(Stdio::null()).stderr(Stdio::null()).status()
+}
+
+/// One pass for export, into a temp folder: -c lossless compression, -p2 a full-size JPEG preview rendered with the
+/// raw's .xmp edits.
+pub fn dng(exe: &Path, dir: &Path, files: &[impl AsRef<OsStr>]) -> io::Result<ExitStatus> {
+    adobe(exe, &["-c", "-p2"], dir, files)
+}
+
+/// Converts `files` into `dir` through `temp`: uncompressed (-u; -p0 no preview, the second pass renders it), rounded
+/// by quantize.rs, then lossless JPEG XL with a full-size preview (-p2). A DNG quantize leaves alone or fails on goes
+/// through as it is, so it ends up plain lossless.
+fn shrunk(exe: &Path, temp: &Path, dir: &Path, files: &[&PathBuf]) -> io::Result<()> {
+    let _ = fs::remove_dir_all(temp); // a DNG left from an earlier batch would make DNG Converter rename the new one
+    fs::create_dir_all(temp)?;
+    adobe(exe, &["-u", "-p0"], temp, files)?;
+    let dngs: Vec<PathBuf> =
+        files.iter().filter_map(|f| Some(temp.join(f.file_name()?).with_extension("dng"))).filter(|d| d.is_file()).collect();
+    for d in &dngs {
+        if let Err(e) = quantize::quantize(d) {
+            eprintln!("{}: not rounded, stays lossless ({e})", d.display());
+        }
+    }
+    // With no files DNG Converter would open its window and wait; finish() reports the missing DNGs instead.
+    let done = if dngs.is_empty() { Ok(()) } else { adobe(exe, &["-losslessJXL", "-p2"], dir, &dngs).map(drop) };
+    let _ = fs::remove_dir_all(temp);
+    done
 }
 
 /// Converts raw files of one folder, reporting after each batch. Never overwrites a file.
 pub fn run(exe: &Path, files: &[PathBuf], report: impl Fn(&Progress)) {
     let mut p = Progress { total: files.len(), ..Progress::default() };
     report(&p);
+    let temp = std::env::temp_dir().join(format!("index-dng-{}", std::process::id())); // one conversion at a time
     for batch in files.chunks(BATCH) {
         // DNG Converter would write a renamed copy next to an existing DNG; leave those files alone.
         let (todo, taken): (Vec<&PathBuf>, Vec<&PathBuf>) = batch.iter().partition(|f| !f.with_extension("dng").exists());
@@ -53,7 +83,7 @@ pub fn run(exe: &Path, files: &[PathBuf], report: impl Fn(&Progress)) {
         if let Some(dir) = todo.first().and_then(|f| f.parent()) {
             // Into the raw files' own folder. Its output is only Camera Raw's startup noise (missing AI models, GPU
             // off); the DNG check below is what tells success from failure.
-            match dng(exe, dir, &todo) {
+            match shrunk(exe, &temp, dir, &todo) {
                 Ok(_) => {
                     for f in &todo {
                         match finish(f) {
@@ -63,7 +93,7 @@ pub fn run(exe: &Path, files: &[PathBuf], report: impl Fn(&Progress)) {
                         }
                     }
                 }
-                Err(e) => p.failed.extend(todo.iter().map(|f| format!("{}: DNG Converter didn't start ({e})", name(f)))),
+                Err(e) => p.failed.extend(todo.iter().map(|f| format!("{}: not converted ({e})", name(f)))),
             }
         }
         p.done += batch.len();
@@ -134,6 +164,7 @@ mod tests {
         let p = last.into_inner().unwrap();
         let first = &copies[0];
         let i = tiff::info(&first.with_extension("dng"), true).unwrap();
+        let sizes = (fs::metadata(first.with_extension("dng")).map_or(0, |m| m.len()), fs::metadata(&raws[0]).unwrap().len());
         let moved = ["20260420_0139.NEF", "20260420_0139.xmp", "20260420_0139.acr"].map(|n| dir.join(ORIGINALS).join(n));
         let result = (p.finished, p.done, p.failed.len(), moved.iter().all(|m| m.is_file()), first.exists(), copies[1].exists());
         fs::remove_dir_all(&dir).unwrap();
@@ -141,5 +172,7 @@ mod tests {
         assert_eq!(p.ai, [first.with_extension("dng").to_string_lossy()], "the photo with AI edits is listed");
         assert!(i.previews.last().is_some_and(|p| p.width.max(p.height) > 2048), "no full-size preview");
         assert_eq!(i.label.as_deref(), Some("Approved"), "sidecar label carried into the DNG");
+        // Rounded under the noise: under half the NEF (lossless JPEG XL alone stays near 70%).
+        assert!(sizes.0 < sizes.1 / 2, "DNG {} bytes for a {} byte NEF", sizes.0, sizes.1);
     }
 }
