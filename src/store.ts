@@ -6,6 +6,7 @@ import { createJSONStorage, persist, type PersistStorage } from "zustand/middlew
 import { api, type Compression, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
 import { IMPORT_DEFAULTS, type ImportOptions } from "./dialogs/importPlan";
+import { dirname } from "./format";
 
 export type Theme = "dark" | "neutral" | "light";
 
@@ -78,16 +79,25 @@ interface AppState {
   exportDest: string | null;
   /** The file or folder whose name is being edited in the grid (F2, New folder). */
   renaming: string | null;
+  /** Camera Raw setting groups left unticked the last time settings were pasted. */
+  pasteOff: string[];
 
   open: (path: string) => Promise<void>;
   /** Replaces the folder's stacks and saves them into the folder. */
   setStacks: (stacks: string[][]) => Promise<void>;
   toggleStack: (key: string) => void;
   notify: (text: string, error?: boolean, action?: Notice["action"]) => void;
+  dismissNotice: () => void;
   /** Get photos' choices (see importPlan.ts), remembered. */
   importOptions: ImportOptions;
   /** How the Convert button and Get photos compress DNGs. */
   dngCompression: Compression;
+  setImportOptions: (change: Partial<ImportOptions>) => void;
+  setDngCompression: (compression: Compression) => void;
+  /** The Export rows, from the ones there now (so a row changes without re-rendering every row). */
+  setExportRows: (change: (rows: ExportRow[]) => ExportRow[]) => void;
+  setExportDest: (dest: string | null) => void;
+  setPasteOff: (groups: string[]) => void;
   /** Rating and/or label on these files: shown at once, written to their XMP, put back if that fails. */
   setMeta: (paths: string[], change: { rating?: number; label?: string | null }) => Promise<void>;
   goBack: () => void;
@@ -144,7 +154,7 @@ export function filledIn(files: FileEntry[], read: Map<string, FileEntry>): File
 }
 
 /** The settings remembered between runs. */
-const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression });
+const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, pasteOff: s.pasteOff });
 type Kept = ReturnType<typeof kept>;
 
 /** localStorage, written only when a remembered setting changed: zustand saves after every change to the store (each
@@ -224,7 +234,7 @@ export const useApp = create<AppState>()(
           const folderKey = path.replace(/\\$/, "").toLowerCase();
           const done = Object.keys(pasted).filter((p) => {
             const f = here.get(p);
-            return f ? (f.preview?.date ?? 0) >= pasted[p] : p.slice(0, p.lastIndexOf("\\")).toLowerCase() === folderKey;
+            return f ? !isOutdated(f, pasted) : dirname(p).toLowerCase() === folderKey;
           });
           done.forEach((p) => delete pasted[p]);
           set({ files, folders, loading: false, ...(done.length ? { pasted } : {}) });
@@ -258,6 +268,7 @@ export const useApp = create<AppState>()(
         fetching: {},
         fetchedFor: null,
         notice: null,
+        pasteOff: [],
         importOptions: IMPORT_DEFAULTS,
         dngCompression: "rounded",
         menu: null,
@@ -335,6 +346,12 @@ export const useApp = create<AppState>()(
           if (folder) await load(folder, { back, forward });
         },
         setThumbSize: (thumbSize) => set({ thumbSize }),
+        setImportOptions: (change) => set({ importOptions: { ...get().importOptions, ...change } }),
+        setDngCompression: (dngCompression) => set({ dngCompression }),
+        setExportRows: (change) => set({ exportRows: change(get().exportRows) }),
+        setExportDest: (exportDest) => set({ exportDest }),
+        setPasteOff: (pasteOff) => set({ pasteOff }),
+        dismissNotice: () => set({ notice: null }),
         setTheme: (theme) => set({ theme }),
         setGreyAccent: (greyAccent) => set({ greyAccent }),
         toggleFilter: (facet, value) => {
@@ -421,7 +438,9 @@ export const useApp = create<AppState>()(
       // A Get photos choice added since the settings were saved starts at its default.
       merge: (saved, current) => {
         const s = saved as Partial<Kept>;
-        return { ...current, ...s, importOptions: { ...current.importOptions, ...s.importOptions } };
+        // Before pasteOff was a setting it had a localStorage entry of its own.
+        const pasteOff = s.pasteOff ?? JSON.parse(globalThis.localStorage?.getItem("paste-groups-off") ?? "[]");
+        return { ...current, ...s, pasteOff, importOptions: { ...current.importOptions, ...s.importOptions } };
       },
       migrate: (saved, version) => {
         const s = saved as Kept;
@@ -439,12 +458,43 @@ export function chosenNow() {
 }
 
 /** Every file in grid order, for actions on "all" when nothing is selected. */
-export const orderedNow = () => arranged(useApp.getState()).ordered;
+const orderedNow = () => arranged(useApp.getState()).ordered;
 
 /** What Ctrl+A selects: the subfolders, then every photo, those inside collapsed stacks too (a stack is chosen whole). */
 export function gridNow(): { path: string }[] {
   const s = useApp.getState();
   return [...s.folders, ...arranged(s).ordered];
+}
+
+/** Wires the store to the backend: the places and start folder, then the events that change what's shown. Returns
+ * what undoes it. */
+export function connect() {
+  const places = () => api.places().then((places) => useApp.setState({ places }), fail);
+  places();
+  // The folder from last time, else Pictures.
+  api.startFolder().then((f) => {
+    if (f) useApp.getState().open(f);
+  }, fail);
+  const offs = [
+    api.onFolderChanged(() => useApp.getState().refresh()),
+    api.onDownload((e) => useApp.getState().onDownload(e)),
+    api.onFilesRead((e) => useApp.getState().onFilesRead(e)),
+    api.onDrivesChanged(places),
+    api.onCardInserted((drive) =>
+      useApp.getState().notify(`Memory card in ${drive.slice(0, 2)}`, false, { label: "Get photos", run: () => useApp.getState().setDialog("import") }),
+    ),
+  ];
+  // "Download selected": the chosen online-only photos download, instead of whatever was still waiting.
+  const offSelect = useApp.subscribe((s, prev) => {
+    if (s.downloadMode !== "selected" || s.selected === prev.selected) return;
+    const paths = chosenNow().filter(awaitsDownload).map((f) => f.path);
+    // Selecting among photos on this PC, with nothing waiting to download, has nothing to ask the backend.
+    if (paths.length || Object.values(s.fetching).includes("queued")) s.queueDownloads(paths);
+  });
+  return () => {
+    offSelect();
+    offs.forEach((off) => off.then((unlisten) => unlisten()));
+  };
 }
 
 /** Shows what went wrong in the status bar: where a failed call to Windows or the backend ends up. */
@@ -467,6 +517,16 @@ function arranged(s: Arrangement) {
 }
 
 export const useArranged = () => useApp(arranged);
+
+/** Everything the grid shows, in order: subfolders, then photos. Selection, search and the keyboard work on it. */
+export function useGridItems(): { path: string; name: string }[] {
+  const folders = useApp((s) => s.folders);
+  const { visible } = useArranged();
+  return useMemo(() => [...folders, ...visible], [folders, visible]);
+}
+
+/** A DNG pasted onto whose preview Camera Raw hasn't rendered again yet. */
+export const isOutdated = (f: FileEntry, pasted: Record<string, number>) => (f.preview?.date ?? 0) < (pasted[f.path] ?? 0);
 
 /** The folder's photos after filters, name order and stacks: what the grid shows and the loupe browses. */
 export const useVisible = () => useArranged().visible;

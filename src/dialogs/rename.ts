@@ -1,9 +1,7 @@
 // Batch rename's rules: the template, names Windows accepts, and clashes. Pure functions, tested in rename.test.ts.
 import type { FileEntry } from "../api";
 import { taken } from "../arrange";
-import { stemOf, withoutExt } from "../format";
-
-const pad = (n: number, digits = 2) => String(n).padStart(digits, "0");
+import { pad, stemOf, withoutExt } from "../format";
 
 /** Why Windows won't take this name, or null. The same rules as the Rust side (rename.rs), which checks again. */
 export function invalid(name: string) {

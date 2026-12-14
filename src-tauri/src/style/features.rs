@@ -3,7 +3,8 @@
 //! the raw file it was converted from (its camera JPEG), which Index's convert keeps in `Originals`.
 use std::path::{Path, PathBuf};
 
-use crate::{clip, fs, tiff};
+use super::clip;
+use crate::{fs, tiff};
 
 /// Long edge of the picture the light numbers are measured on.
 const SIDE: usize = 256;

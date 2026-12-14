@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
 
 use crate::fs::{is_local, online_only};
 
@@ -54,28 +53,29 @@ impl Queue {
 }
 
 #[derive(Clone, Serialize)]
-struct Event {
-    path: String,
+pub struct Event {
+    pub path: String,
     /// "downloading", then "done" or "failed".
-    state: &'static str,
+    pub state: &'static str,
 }
 
-/// Runs for the app's lifetime on its own thread (`PARALLEL` of them), taking files from the managed `Queue`.
-pub fn worker(app: AppHandle) {
-    let queue = app.state::<Queue>();
+/// Runs for the app's lifetime on its own thread (`PARALLEL` of them), taking files from `queue` and telling
+/// `on_event` how each goes.
+pub fn worker(queue: &Queue, on_event: impl Fn(Event)) {
     loop {
         let path = queue.next();
         let event = |state| Event { path: path.to_string_lossy().into_owned(), state };
         // Not downloaded meanwhile (by QSync or Explorer), nor gone: those are simply done.
-        if std::fs::metadata(&path).is_ok_and(|m| online_only(&m)) {
-            let _ = app.emit("download", event("downloading"));
+        let end = if std::fs::metadata(&path).is_ok_and(|m| online_only(&m)) {
+            on_event(event("downloading"));
             let ok = fetch(&path).is_ok() && is_local(&path);
-            let _ = app.emit("download", event(if ok { "done" } else { "failed" }));
+            if ok { "done" } else { "failed" }
         } else {
-            let _ = app.emit("download", event("done"));
-        }
+            "done"
+        };
+        // Free before the last event: a listener may hand the file out again at once.
         queue.finished(&path);
-        crate::folder_changed(&app); // the open folder reloads and shows the file's previews
+        on_event(event(end));
     }
 }
 

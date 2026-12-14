@@ -8,7 +8,7 @@ import { api, type FileEntry } from "../api";
 import { LABELS, LABEL_COLORS } from "../arrange";
 import { plural } from "../format";
 import { chosenNow, fail, useApp } from "../store";
-import { TIP, loadLearned, style, styleable, useStyle } from "../style";
+import { TIP, loadLearned, style, styleable, useStyle } from "../myStyle";
 
 export function ContextMenu() {
   const at = useApp((s) => s.menu);

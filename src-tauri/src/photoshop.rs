@@ -17,6 +17,7 @@ use windows::core::{BSTR, GUID, w};
 pub fn image_processor(files: &[PathBuf]) -> Result<(), String> {
     let script = std::env::temp_dir().join(format!("index-image-processor-{}.jsx", std::process::id()));
     std::fs::write(&script, jsx(files)).map_err(|e| format!("couldn't write the script for Photoshop: {e}"))?;
+    // SAFETY: `run` sets up COM on this thread itself and takes a path that outlives it.
     let done = unsafe { run(&script) };
     let _ = std::fs::remove_file(&script);
     done.map_err(|e| match e.code().0 as u32 {
@@ -57,7 +58,9 @@ fn js(s: &str) -> String {
 
 /// Photoshop.Application's DoJavaScriptFile(script), late-bound.
 unsafe fn run(script: &Path) -> windows::core::Result<()> {
+    // SAFETY: no reserved pointer is passed; undone below only when it succeeded.
     let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    // SAFETY: every COM argument is live for its call, and `arg`'s BSTR is owned until VariantClear frees it.
     let result = (|| unsafe {
         let app: IDispatch = CoCreateInstance(&CLSIDFromProgID(w!("Photoshop.Application"))?, None, CLSCTX_LOCAL_SERVER)?;
         let mut id = 0;
@@ -72,6 +75,7 @@ unsafe fn run(script: &Path) -> windows::core::Result<()> {
         done
     })();
     if init.is_ok() {
+        // SAFETY: only after CoInitializeEx succeeded on this thread.
         unsafe { CoUninitialize() };
     }
     result

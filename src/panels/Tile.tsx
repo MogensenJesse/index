@@ -4,16 +4,10 @@ import { memo, useRef } from "react";
 import { renameTo } from "../actions";
 import { matches } from "../arrange";
 import type { FileEntry, Folder } from "../api";
-import { LabelDot, Photo, Stars } from "../components/Photo";
+import { LabelDot, Photo, Stars, sizesFor } from "../components/Photo";
 import { clock } from "../format";
 import { GLYPH, Icon, PlaceIcon } from "../icons";
 import { useApp } from "../store";
-
-/** Grid geometry in px: padding around the grid, the gap between tiles, and tile height minus tile width (6 px top
- * padding + 24 px caption - 2 × 6 px side padding; see .tile and .caption in styles.css). */
-export const PAD = 12;
-export const GAP = 8;
-export const EXTRA = 18;
 
 /** The tile's name with the searched text marked. */
 function Name({ name, query }: { name: string; query: string }) {
@@ -74,7 +68,8 @@ interface TileProps {
   selected: boolean;
   lead: boolean;
   /** The tile is large enough on screen that the thumbnail would look soft. */
-  big: boolean;
+  /** Tile width in px, for the preview size that stays sharp. */
+  cell: number;
   /** Set on a stack's top photo, which carries the count badge. */
   stackKey?: string;
   /** Photos in this photo's stack (0: not stacked), its place in it (1-based), and whether the stack is expanded. */
@@ -89,12 +84,12 @@ interface TileProps {
   renaming: boolean;
 }
 
-export const Tile = memo(function Tile({ file, index, selected, lead, big, stackKey, stackSize, stackPos, stackOpen, outdated, query, renaming }: TileProps) {
+export const Tile = memo(function Tile({ file, index, selected, lead, cell, stackKey, stackSize, stackPos, stackOpen, outdated, query, renaming }: TileProps) {
   const stacked = stackSize > 0 ? (stackOpen ? " stacked" : " stack") : "";
   return (
     <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${stacked}${missed(file.name, query)}`} data-index={index} title={file.name} draggable={!renaming}>
       <div className="fit frame">
-        <Photo file={file} sizes={big ? ["medium", "thumb"] : ["thumb", "medium"]} />
+        <Photo file={file} sizes={sizesFor(cell)} />
         {stackKey ? (
           <button
             className="pill solid accent badge"

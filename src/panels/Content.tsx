@@ -1,13 +1,15 @@
 // The grid: subfolders first, then the files. Only the rows in view are rendered, so folders with thousands of photos
 // scroll smoothly. Clicks, keys and the right-click menu select; a drag from empty space selects a rectangle, a drag
 // from a tile moves the chosen items onto a folder tile (or the tree, or a Favorite).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { chosenPaths, dragOver, dropOn, endDrag, openFiles, startDrag } from "../actions";
 import { nextIndex, typeAhead } from "../arrange";
 import { StatusBar, TILE_MAX, TILE_MIN } from "../components/StatusBar";
-import { chosenNow, useApp, useArranged } from "../store";
-import { EXTRA, FolderTile, GAP, PAD, Tile } from "./Tile";
+import { useSize } from "../hooks";
+import { chosenNow, isOutdated, useApp, useArranged, useGridItems } from "../store";
+import { GAP, PAD, gridLayout } from "./grid";
+import { FolderTile, Tile } from "./Tile";
 import { useDragSelect } from "./useDragSelect";
 
 export default function Content() {
@@ -26,17 +28,9 @@ export default function Content() {
   const renaming = useApp((s) => s.renaming);
   const scroller = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: "", at: 0 }); // type-to-select: what was typed, and when
-  const [width, setWidth] = useState(0);
-  // Everything the grid shows, in order: subfolders, then photos. Selection and the keyboard work on this list.
-  const items = useMemo<{ path: string; name: string }[]>(() => [...folders, ...visible], [folders, visible]);
+  const { width } = useSize(scroller);
+  const items = useGridItems();
   const count = items.length;
-
-  useEffect(() => {
-    const el = scroller.current!;
-    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   // Ctrl+wheel sizes the tiles like the slider. Native and non-passive, so the page itself doesn't zoom or scroll.
   useEffect(() => {
@@ -57,11 +51,7 @@ export default function Content() {
   }, []);
 
   // The slider sets the smallest tile; tiles stretch to fill the row.
-  const inner = Math.max(0, width - PAD * 2);
-  const cols = Math.max(1, Math.floor((inner + GAP) / (thumbSize + GAP)));
-  const cell = Math.max(0, (inner - GAP * (cols - 1)) / cols);
-  const rowHeight = cell + EXTRA + GAP;
-  const big = cell * devicePixelRatio > 512; // the grid thumbnail (at least 512 px) would look soft
+  const { cols, cell, rowHeight } = gridLayout(width, thumbSize);
 
   const virtualizer = useVirtualizer({
     count: Math.ceil(count / cols),
@@ -94,9 +84,6 @@ export default function Content() {
   };
   const isFolder = (k: number) => k < folders.length;
   const drag = useDragSelect(scroller, {
-    pad: PAD,
-    gap: GAP,
-    extra: EXTRA,
     cols,
     cell,
     rowHeight,
@@ -262,12 +249,12 @@ export default function Content() {
                       index={k}
                       selected={selected.has(f.path)}
                       lead={f.path === lead}
-                      big={big}
+                      cell={cell}
                       stackKey={stack?.files[0] === f ? stack.key : undefined}
                       stackSize={stack?.files.length ?? 0}
                       stackPos={stack ? stack.files.indexOf(f) + 1 : 0}
                       stackOpen={!!stack && expanded.has(stack.key)}
-                      outdated={(f.preview?.date ?? 0) < (pasted[f.path] ?? 0)}
+                      outdated={isOutdated(f, pasted)}
                       query={query}
                       renaming={f.path === renaming}
                     />

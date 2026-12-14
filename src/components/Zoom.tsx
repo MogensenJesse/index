@@ -1,7 +1,7 @@
 // A photo fitted to its box that zooms to 100 %: click zooms in on the clicked point, drag pans, a click without
 // dragging (or Esc) goes back to fit. Used by the loupe and by the Preview panel.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { isVideo, previewUrl, type FileEntry, type Size } from "../api";
+import { previewUrl, type FileEntry, type Size } from "../api";
 import { useApp } from "../store";
 import { Photo } from "./Photo";
 
@@ -26,7 +26,7 @@ export function Zoomable({ file, sizes, zoom, onZoom, onDoubleClick }: Props) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   if (zoom && full) return <Actual key={file.path} file={file} src={full} spot={spot.current} onExit={() => onZoom(false)} />;
-  if (isVideo(file) && file.preview) return <div className="fit"><Movie key={file.path} file={file} /></div>;
+  if (file.video && file.preview) return <div className="fit"><Movie key={file.path} file={file} /></div>;
   return (
     <div
       className={full ? "fit zoomable" : "fit"}

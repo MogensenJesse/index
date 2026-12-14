@@ -42,7 +42,11 @@ export function initLayout(api: DockviewApi) {
     setDefault(api); // a layout saved by an older version
   }
   // A panel added in a newer version shows up once in a saved layout; closed after that, it stays closed.
-  const known: string[] = JSON.parse(localStorage.getItem(KNOWN) ?? "null") ?? PANELS.map((p) => p.id).filter((id) => api.getPanel(id));
+  let known: string[] | null = null;
+  try {
+    known = JSON.parse(localStorage.getItem(KNOWN) ?? "null");
+  } catch {} // damaged: as if never saved
+  known ??= PANELS.map((p) => p.id).filter((id) => api.getPanel(id));
   PANELS.filter((p) => !known.includes(p.id) && !api.getPanel(p.id)).forEach((p) => addPanel(api, p));
   localStorage.setItem(KNOWN, JSON.stringify(PANELS.map((p) => p.id)));
   api.onDidLayoutChange(() => localStorage.setItem(KEY, JSON.stringify(api.toJSON())));

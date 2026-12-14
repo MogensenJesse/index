@@ -2,11 +2,9 @@
 import { Component, useEffect, type ReactNode } from "react";
 import { DockviewDefaultTab, DockviewReact, themeDark, type IDockviewPanelHeaderProps, type IDockviewPanelProps } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { api } from "./api";
-import { awaitsDownload } from "./arrange";
 import { ContextMenu } from "./components/ContextMenu";
 import Loupe from "./components/Loupe";
-import { Notice } from "./components/StatusBar";
+import { Notice } from "./components/Notice";
 import { Tooltip } from "./components/Tooltip";
 import Toolbar from "./components/Toolbar";
 import { PasteDialog } from "./dialogs/PasteDialog";
@@ -23,7 +21,7 @@ import Folders from "./panels/Folders";
 import Metadata from "./panels/Metadata";
 import Preview from "./panels/Preview";
 import Style from "./panels/Style";
-import { chosenNow, fail, useApp } from "./store";
+import { connect, useApp } from "./store";
 
 /** A crash in one panel shows in that panel, instead of blanking the whole window. */
 class PanelBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -63,7 +61,7 @@ const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> =
   style: guard(Style),
 };
 
-const theme = { ...themeDark, gap: 8 };
+const theme = { ...themeDark, gap: 8 }; // spaced cards on the window background; colours in kit.css (Card)
 
 /** A panel's tab: no close button (right-click for Close and the rest); a double-click maximizes. */
 function Tab(props: IDockviewPanelHeaderProps) {
@@ -78,40 +76,13 @@ function Tab(props: IDockviewPanelHeaderProps) {
       }}
     />
   );
-} // spaced cards on the window background; colours in styles.css
+}
 
 export default function App() {
   const loupe = useApp((s) => s.loupe);
   useEffect(() => {
-    api.places().then((places) => useApp.setState({ places }), fail);
-    // The folder from last time, else Pictures.
-    api.startFolder().then((f) => {
-      if (f) useApp.getState().open(f);
-    }, fail);
-    const off = api.onFolderChanged(() => useApp.getState().refresh());
-    const offDownload = api.onDownload((e) => useApp.getState().onDownload(e));
-    const offRead = api.onFilesRead((e) => useApp.getState().onFilesRead(e));
-    const offDrives = api.onDrivesChanged(() => api.places().then((places) => useApp.setState({ places }), fail));
-    const offCard = api.onCardInserted((drive) =>
-      useApp.getState().notify(`Memory card in ${drive.slice(0, 2)}`, false, { label: "Get photos", run: () => useApp.getState().setDialog("import") }),
-    );
-    const offKeys = installShortcuts();
-    // "Download selected": the chosen online-only photos download, instead of whatever was still waiting.
-    const offSelect = useApp.subscribe((s, prev) => {
-      if (s.downloadMode !== "selected" || s.selected === prev.selected) return;
-      const paths = chosenNow().filter(awaitsDownload).map((f) => f.path);
-      // Selecting among photos on this PC, with nothing waiting to download, has nothing to ask the backend.
-      if (paths.length || Object.values(s.fetching).includes("queued")) s.queueDownloads(paths);
-    });
-    return () => {
-      offKeys();
-      offSelect();
-      off.then((unlisten) => unlisten());
-      offDownload.then((unlisten) => unlisten());
-      offRead.then((unlisten) => unlisten());
-      offDrives.then((unlisten) => unlisten());
-      offCard.then((unlisten) => unlisten());
-    };
+    const [offKeys, off] = [installShortcuts(), connect()];
+    return () => (offKeys(), off());
   }, []);
 
   return (

@@ -10,6 +10,7 @@ use std::process::{Command, ExitStatus, Stdio};
 
 use serde::{Deserialize, Serialize};
 
+use crate::fs::name;
 use crate::{quantize, tiff};
 
 /// Subfolder the converted raw files and their sidecars move to.
@@ -18,6 +19,9 @@ pub(crate) const ORIGINALS: &str = "Originals";
 /// Measured on 8 local NEFs (8-core PC): 6 per run without -mp 12.5 s, 8 per run with -mp 7.4 s, two -mp runs of 4
 /// at once 6.6 s. ponytail: run two batches at once (threads + shared progress) if the last ~10% matters.
 const BATCH: usize = 8;
+
+/// What the app says when a job needs DNG Converter and `converter` finds none.
+pub const MISSING: &str = "Adobe DNG Converter wasn't found. Install it (free, from adobe.com), then try again.";
 
 pub fn converter() -> Option<PathBuf> {
     let exe = PathBuf::from(std::env::var_os("ProgramFiles")?).join(r"Adobe\Adobe DNG Converter\Adobe DNG Converter.exe");
@@ -49,10 +53,6 @@ pub enum Compression {
     Lossless,
     /// Lossless JPEG, DNG's compression before JPEG XL: older apps open it.
     Classic,
-}
-
-fn name(p: &Path) -> String {
-    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// Runs DNG Converter on `files` with `flags`, writing their DNGs into `dir`; -mp converts them in parallel.

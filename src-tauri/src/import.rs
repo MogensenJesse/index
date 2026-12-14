@@ -58,7 +58,7 @@ pub fn run(pairs: &[(PathBuf, PathBuf)], dng: Option<(&Path, convert::Compressio
                     raws.push(target.clone());
                 }
             }
-            Err(e) => p.failed.push(format!("{}: {e}", source.file_name().unwrap_or_default().to_string_lossy())),
+            Err(e) => p.failed.push(format!("{}: {e}", fs::name(source))),
         }
         p.done += 1;
         report(&p);

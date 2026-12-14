@@ -1,16 +1,13 @@
-mod clip;
 mod convert;
 mod dates;
 mod download;
 mod export;
-mod features;
 mod files;
 mod filters;
 mod fs;
 mod import;
 mod jpeg;
 mod photoshop;
-mod predict;
 mod preview;
 mod quantize;
 mod rename;
@@ -18,17 +15,20 @@ mod stacks;
 mod style;
 mod tiff;
 mod video;
+mod watch;
 mod win;
 mod xmp;
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager, State};
+use vips_pipeline::VipsRuntime;
+
+use watch::folder_changed;
 
 struct AppState {
     /// The folder on screen; the poller reports when its files change.
@@ -41,6 +41,8 @@ struct AppState {
     converting: AtomicBool,
     /// An export runs; one at a time.
     exporting: AtomicBool,
+    /// My Style runs; one run at a time.
+    styling: AtomicBool,
     /// Photos are being copied from a card; one import at a time. `stop_import` asks it to stop after this file.
     importing: AtomicBool,
     stop_import: AtomicBool,
@@ -52,22 +54,15 @@ struct AppState {
     reload: Mutex<(Option<Instant>, bool)>,
 }
 
-/// Asks the page to reload the open folder: at once, or within a second of the last time on the poller's next tick,
-/// so a run of downloads or conversions reloads it about once a second instead of once a file.
-pub(crate) fn folder_changed(app: &tauri::AppHandle) {
-    let state = app.state::<AppState>();
-    let mut reload = state.reload.lock().unwrap();
-    if reload.0.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
-        *reload = (Some(Instant::now()), false);
-        let _ = app.emit("folder-changed", ());
-    } else {
-        reload.1 = true;
-    }
-}
-
 /// A file whose bytes aren't what its type promises.
 pub(crate) fn bad(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
+}
+
+/// libvips starts with the first export, preview shrink or My Style run and stays up.
+pub(crate) fn start_vips() {
+    static VIPS: OnceLock<VipsRuntime> = OnceLock::new();
+    VIPS.get_or_init(VipsRuntime::init);
 }
 
 /// Runs `f` on each existing file; returns "name: reason" for each that failed.
@@ -77,7 +72,7 @@ fn each(paths: &[String], f: impl Fn(&Path) -> Result<(), String>) -> Vec<String
         .map(Path::new)
         .filter_map(|p| {
             let result = if p.is_file() { f(p) } else { Err("file not found".into()) };
-            result.err().map(|e| format!("{}: {e}", p.file_name().unwrap_or_default().to_string_lossy()))
+            result.err().map(|e| format!("{}: {e}", fs::name(p)))
         })
         .collect()
 }
@@ -231,7 +226,7 @@ async fn start_folder(app: tauri::AppHandle, state: State<'_, AppState>) -> Resu
 /// Memory cards: removable drives with a DCIM folder.
 #[tauri::command]
 async fn cards() -> Vec<String> {
-    let cards = || fs::drives().into_iter().filter(|d| d.kind == "removable" && Path::new(&d.path).join("DCIM").is_dir()).map(|d| d.path).collect();
+    let cards = || fs::drives().into_iter().filter(|d| d.kind == "removable" && fs::is_card(Path::new(&d.path))).map(|d| d.path).collect();
     blocking(cards).await.unwrap_or_default()
 }
 
@@ -259,7 +254,7 @@ async fn names_in(folders: Vec<String>) -> Vec<Vec<String>> {
 #[tauri::command]
 async fn import_files(pairs: Vec<(String, String)>, dng: Option<convert::Compression>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let exe = match dng {
-        Some(c) => Some((convert::converter().ok_or("Adobe DNG Converter wasn't found. Install it (free, from adobe.com), or untick Convert to DNG.")?, c)),
+        Some(c) => Some((convert::converter().ok_or_else(|| format!("{} Or choose Don't convert.", convert::MISSING))?, c)),
         None => None,
     };
     let pairs: Vec<(PathBuf, PathBuf)> = pairs.into_iter().map(|(s, t)| (PathBuf::from(s), PathBuf::from(t))).collect();
@@ -298,7 +293,7 @@ fn stop_import(state: State<'_, AppState>) {
 /// an Originals subfolder. Only runs after the user confirmed in the app.
 #[tauri::command]
 async fn convert_to_dng(paths: Vec<String>, compression: convert::Compression, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    let exe = convert::converter().ok_or("Adobe DNG Converter wasn't found. Install it (free, from adobe.com), then try again.")?;
+    let exe = convert::converter().ok_or(convert::MISSING)?;
     let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| fs::is_raw(p) && p.is_file()).collect();
     if files.iter().any(|f| f.parent() != files[0].parent()) {
         return Err("Pick raw files from one folder.".into());
@@ -387,7 +382,7 @@ async fn style_info(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
 #[tauri::command]
 async fn run_style(cmd: String, paths: Vec<String>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     let dirs = style_dirs(&app, &state);
-    blocking(move || style::run(&cmd, &paths, &dirs, &|step| drop(app.emit("style-progress", step)))).await?
+    blocking(move || style::run(&cmd, &paths, &dirs, &app.state::<AppState>().styling, &|step| drop(app.emit("style-progress", step)))).await?
 }
 
 /// The photos among `paths` that My Style marked for an AI mask update.
@@ -465,124 +460,9 @@ async fn download(paths: Vec<String>, queue: State<'_, download::Queue>) -> Resu
     Ok(())
 }
 
-/// Preview requests waiting, newest last. Workers take the newest first: after a scroll the tiles in view load before
-/// the ones scrolled past. Files on this PC get a worker per core; ones on a network share four, which move as much over
-/// Wi-Fi as more would, so fewer requests scrolled past are already on their way when you stop.
-struct Previews {
-    waiting: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
-    added: Condvar,
-}
-
-/// On this PC, on a network share.
-static PREVIEWS: [Previews; 2] = [Previews::new(), Previews::new()];
-
-impl Previews {
-    const fn new() -> Previews {
-        Previews { waiting: Mutex::new(Vec::new()), added: Condvar::new() }
-    }
-    fn add(&self, job: impl FnOnce() + Send + 'static) {
-        self.waiting.lock().unwrap().push(Box::new(job));
-        self.added.notify_one();
-    }
-    fn work(&self) {
-        loop {
-            let mut waiting = self.added.wait_while(self.waiting.lock().unwrap(), |w| w.is_empty()).unwrap();
-            let job = waiting.pop().unwrap();
-            drop(waiting);
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)); // a bad file fails its request only
-        }
-    }
-}
-
-/// `http://preview.localhost/<thumb|medium|full>/<encoded path>?v=<date>`: a photo's preview (see preview.rs).
-fn image(state: &AppState, path: &str) -> Response<Vec<u8>> {
-    match preview::serve(&state.thumbs, path) {
-        Some((bytes, kind)) => Response::builder()
-            .header("Content-Type", kind)
-            // The URL carries ?v=<date>, so a new render gets a new URL.
-            .header("Cache-Control", "max-age=31536000, immutable")
-            .body(bytes),
-        None => Response::builder().status(StatusCode::NOT_FOUND).body(Vec::new()),
-    }
-    .unwrap()
-}
-
-/// A range of a video for the player (see preview::video_range).
-fn video(path: &str, range: Option<&str>) -> Response<Vec<u8>> {
-    match preview::video_range(path, range) {
-        Some((bytes, start, total)) => Response::builder()
-            .status(StatusCode::PARTIAL_CONTENT)
-            .header("Content-Type", "video/mp4") // a .mov too: the player reads both the same way
-            .header("Accept-Ranges", "bytes")
-            .header("Content-Range", format!("bytes {start}-{}/{total}", start + bytes.len() as u64 - 1))
-            .body(bytes),
-        None => Response::builder().status(StatusCode::RANGE_NOT_SATISFIABLE).body(Vec::new()),
-    }
-    .unwrap()
-}
-
-/// Once a second (every few for a slow network folder), tells the page when the folder on screen changes: a photo
-/// edited elsewhere (Camera Raw re-renders a DNG's previews), added or removed. Reported once the folder has been still
-/// from one check to the next, so a file still being written isn't read half-way.
-fn poll_changes(app: tauri::AppHandle) {
-    let state = app.state::<AppState>();
-    let (mut last, mut settling, mut skip) = ((PathBuf::new(), 0), false, 0);
-    let mut drives = fs::drive_mask();
-    loop {
-        std::thread::sleep(Duration::from_secs(1));
-        if std::mem::take(&mut state.reload.lock().unwrap().1) {
-            folder_changed(&app);
-        }
-        // A drive came or went (no drive is read for this): Places updates, and a memory card put in is announced.
-        let now = fs::drive_mask();
-        if now != drives {
-            let _ = app.emit("drives-changed", ());
-            for d in (0..26u8).filter(|i| now & !drives & (1 << i) != 0) {
-                let root = format!("{}:\\", (b'A' + d) as char);
-                if Path::new(&root).join("DCIM").is_dir() {
-                    let _ = app.emit("card-inserted", root);
-                }
-            }
-            drives = now;
-        }
-        let folder = state.watched.lock().unwrap().clone();
-        if folder == last.0 && skip > 0 {
-            skip -= 1;
-            continue;
-        }
-        let t = Instant::now();
-        let sig = fs::signature(&folder);
-        // A folder that takes long to list (2,000 photos on a NAS over Wi-Fi: 0.9 s) is listed every few seconds, so
-        // watching it never keeps the share busy.
-        skip = (t.elapsed().as_secs_f64() * 3.0) as u32;
-        if folder != last.0 {
-            settling = false;
-        } else if sig != last.1 {
-            settling = true;
-        } else if settling {
-            settling = false;
-            folder_changed(&app);
-        }
-        last = (folder, sig);
-    }
-}
-
 pub fn run() {
     tauri::Builder::default()
-        .register_asynchronous_uri_scheme_protocol("preview", |ctx, request, responder| {
-            let app = ctx.app_handle().clone();
-            let path = request.uri().path().to_string();
-            // A video plays straight from the file, a range at a time, apart from the picture queues: playing never
-            // waits behind thumbnails.
-            if path.starts_with("/video/") {
-                let range = request.headers().get("range").and_then(|r| r.to_str().ok()).map(str::to_string);
-                std::thread::spawn(move || responder.respond(video(&path, range.as_deref())));
-                return;
-            }
-            let file = path.trim_start_matches('/').split_once('/').map(|(_, f)| percent_encoding::percent_decode_str(f).decode_utf8_lossy().into_owned());
-            let queue = &PREVIEWS[file.is_some_and(|f| fs::on_network(Path::new(&f))) as usize];
-            queue.add(move || responder.respond(image(&app.state::<AppState>(), &path)));
-        })
+        .register_asynchronous_uri_scheme_protocol("preview", preview::protocol)
         .plugin(tauri_plugin_dialog::init())
         // The window opens where, as big as and maximized as it closed. It starts hidden (tauri.conf.json): the plugin
         // shows it once restored, so it never flashes at the default size first.
@@ -602,6 +482,7 @@ pub fn run() {
                 thumbs,
                 converting: AtomicBool::new(false),
                 exporting: AtomicBool::new(false),
+                styling: AtomicBool::new(false),
                 importing: AtomicBool::new(false),
                 stop_import: AtomicBool::new(false),
                 clip: Mutex::default(),
@@ -609,14 +490,19 @@ pub fn run() {
                 reload: Mutex::default(),
             });
             let handle = app.handle().clone();
-            std::thread::spawn(move || poll_changes(handle));
-            let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-            for (queue, workers) in PREVIEWS.iter().zip([cores, 4]) {
-                (0..workers).for_each(|_| drop(std::thread::spawn(move || queue.work())));
-            }
+            std::thread::spawn(move || watch::poll_changes(handle));
+            preview::start_workers();
             for _ in 0..download::PARALLEL {
                 let handle = app.handle().clone();
-                std::thread::spawn(move || download::worker(handle));
+                std::thread::spawn(move || {
+                    download::worker(&handle.state::<download::Queue>(), |event| {
+                        let finished = event.state != "downloading";
+                        let _ = handle.emit("download", event);
+                        if finished {
+                            folder_changed(&handle); // the open folder reloads and shows the file's previews
+                        }
+                    })
+                });
             }
             Ok(())
         })
@@ -658,25 +544,4 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Requests that wait are served newest first, and a crashing one leaves its worker running.
-    #[test]
-    fn previews_newest_first() {
-        let previews: &'static Previews = Box::leak(Box::new(Previews::new()));
-        let (tx, rx) = std::sync::mpsc::channel();
-        for n in 1..=3 {
-            let tx = tx.clone();
-            previews.add(move || tx.send(n).unwrap());
-        }
-        previews.add(|| panic!("a bad file"));
-        previews.add(move || tx.send(4).unwrap());
-        std::thread::spawn(|| previews.work());
-        let order: Vec<i32> = rx.iter().take(4).collect();
-        assert_eq!(order, [4, 3, 2, 1]);
-    }
 }

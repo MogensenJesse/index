@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { place } from "./components/Tooltip";
+import { place } from "./Tooltip";
 
 const view = { width: 800, height: 600 };
 const size = { width: 100, height: 24 };

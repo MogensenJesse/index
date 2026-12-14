@@ -2,7 +2,7 @@
 // importPlan.test.ts; import.rs copies.
 import type { FileEntry } from "../api";
 import { taken } from "../arrange";
-import { stemOf, withoutExt } from "../format";
+import { dirname, pad, stemOf, withoutExt } from "../format";
 import { fill, invalid } from "./rename";
 
 export interface ImportOptions {
@@ -72,9 +72,7 @@ export interface Copy {
   to: string;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
 const base = (o: ImportOptions) => o.dest.replace(/[\\/]+$/, "");
-const dirOf = (path: string) => path.slice(0, path.lastIndexOf("\\"));
 
 /** The folder a photo goes to: the destination, or its dated subfolder there. Spaces left by an empty {shoot} go. */
 export function folderOf(f: FileEntry, o: ImportOptions) {
@@ -97,7 +95,7 @@ export function folderOf(f: FileEntry, o: ImportOptions) {
 export function planImport(files: FileEntry[], o: ImportOptions, existing = new Map<string, Set<string>>()): Copy[] {
   const groups = new Map<string, FileEntry[]>();
   for (const f of [...files].sort((a, b) => taken(a) - taken(b) || a.path.localeCompare(b.path))) {
-    const key = `${dirOf(f.path)}\\${stemOf(f.name)}`.toLowerCase();
+    const key = `${dirname(f.path)}\\${stemOf(f.name)}`.toLowerCase();
     groups.set(key, [...(groups.get(key) ?? []), f]);
   }
   const used = new Map<string, Set<string>>();
@@ -159,4 +157,25 @@ export function commonFolder(folders: string[]) {
 }
 
 /** The folders a plan copies into, each once. */
-export const foldersOf = (plan: Copy[]) => [...new Set(plan.map((c) => dirOf(c.to)))];
+export const foldersOf = (plan: Copy[]) => [...new Set(plan.map((c) => dirname(c.to)))];
+
+/** The names already in each folder (as namesIn returns them), lower-case, as planImport's `existing`. */
+export const existingNames = (folders: string[], names: string[][]) =>
+  new Map(folders.map((f, i) => [f.toLowerCase(), new Set(names[i].map((n) => n.toLowerCase()))]));
+
+/** Where a plan's first photo goes, under the destination: what the options show as an example. */
+export const exampleOf = (plan: Copy[], o: ImportOptions) => plan[0]?.to.slice(base(o).length + 1);
+
+export type Day = { key: string; label: string; files: FileEntry[] };
+
+/** Photos by the day they were taken, oldest first, each day labelled like "Monday, 20 April 2026". */
+export function byDay(files: FileEntry[]): Day[] {
+  const days = new Map<string, Day>();
+  for (const f of [...files].sort((a, b) => taken(a) - taken(b))) {
+    const t = new Date(taken(f) * 1000);
+    const key = t.toDateString();
+    if (!days.has(key)) days.set(key, { key, label: t.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }), files: [] });
+    days.get(key)!.files.push(f);
+  }
+  return [...days.values()];
+}

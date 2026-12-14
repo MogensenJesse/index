@@ -4,7 +4,7 @@
 import type React from "react";
 import { api } from "./api";
 import { stems } from "./arrange";
-import { basename } from "./format";
+import { basename, dirname } from "./format";
 import { chosenNow, fail, useApp, type MenuEntry } from "./store";
 
 /** Bridge's toggle: a label every chosen photo already has comes off, otherwise it goes on. */
@@ -171,7 +171,6 @@ export async function renameTo(path: string, name: string) {
 // Dragging items onto a folder moves them there; with Ctrl held, copies. The dragged paths stay here: a drag's own
 // data can't be read until the drop.
 let dragged: string[] = [];
-const parentOf = (path: string) => path.slice(0, path.lastIndexOf("\\"));
 const DRAG_TYPE = "application/x-index-paths";
 
 export function startDrag(e: React.DragEvent, paths: string[]) {
@@ -189,7 +188,7 @@ export function endDrag() {
 function droppable(dest: string, copy: boolean) {
   const d = dest.toLowerCase();
   const inside = dragged.some((p) => d === p.toLowerCase() || d.startsWith(p.toLowerCase() + "\\"));
-  const home = dragged.every((p) => parentOf(p).toLowerCase() === d);
+  const home = dragged.every((p) => dirname(p).toLowerCase() === d);
   return dragged.length > 0 && !inside && (copy || !home);
 }
 

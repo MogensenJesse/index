@@ -5,12 +5,10 @@ import { plural } from "../format";
 import { chosenNow, fail, useApp } from "../store";
 import { useDialog } from "./useDialog";
 
-const PASTE_KEY = "paste-groups-off"; // groups unticked last time
-
 export function PasteDialog() {
   const clip = useApp((s) => s.clip);
   const { open, ref, close } = useDialog("paste");
-  const [off, setOff] = useState<string[]>(() => JSON.parse(localStorage.getItem(PASTE_KEY) ?? "[]"));
+  const [off, setOff] = useState(() => useApp.getState().pasteOff); // groups unticked last time
   const [busy, setBusy] = useState(false);
 
   if (!clip) return null;
@@ -18,14 +16,14 @@ export function PasteDialog() {
   const on = clip.groups.map(([g]) => g).filter((g) => !off.includes(g));
 
   async function paste() {
-    localStorage.setItem(PASTE_KEY, JSON.stringify(off));
-    setBusy(true);
     const s = useApp.getState();
+    s.setPasteOff(off);
+    setBusy(true);
     try {
       const failed = await api.pasteDevelop(targets.map((f) => f.path), on);
       // DNGs show their rendered preview, which Camera Raw only redoes when it saves the photo: mark them outdated.
       // A failure reads "name: why".
-      s.markPasted(targets.filter((f) => /\.dng$/i.test(f.name) && !failed.some((m) => m.startsWith(`${f.name}:`))).map((f) => f.path));
+      s.markPasted(targets.filter((f) => f.dng && !failed.some((m) => m.startsWith(`${f.name}:`))).map((f) => f.path));
       if (failed.length) s.notify(`${failed.length} not changed. ${failed[0]}`, true);
       else s.notify(`Pasted settings onto ${plural(targets.length, "photo")}. Previews update once Camera Raw saves them (open, change anything, Done)`);
       s.refresh();

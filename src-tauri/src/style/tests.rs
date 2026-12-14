@@ -30,7 +30,7 @@ fn learns_applies_and_forgets_on_copies() {
     let steps = std::cell::RefCell::new(Vec::new());
     let s = |cmd: &str, paths: &[&Path]| {
         let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-        run(cmd, &paths, &dirs, &|step| steps.borrow_mut().push(step)).unwrap()
+        run(cmd, &paths, &dirs, &AtomicBool::new(false), &|step| steps.borrow_mut().push(step)).unwrap()
     };
 
     let learned = s("learn", &[&photos]);
@@ -46,7 +46,7 @@ fn learns_applies_and_forgets_on_copies() {
     assert!(steps.take().iter().any(|p| (p.text.as_str(), p.done, p.total) == ("Applying · 0 of 1", 0, 1)), "counted");
     assert!(applied.contains("20260420_0139.NEF: +0.85 EV") && applied.contains("look of 20260818_0018.dng"), "{applied}");
     let sidecar = std::fs::read_to_string(nef.with_extension("xmp")).unwrap();
-    assert!(xmp::is_edited(&sidecar) && sidecar.contains("crs:Exposure2012=\"+0.85\""), "{sidecar}");
+    assert!(rules::is_edited(&sidecar) && sidecar.contains("crs:Exposure2012=\"+0.85\""), "{sidecar}");
     assert!(!sidecar.contains("CropTop") && sidecar.contains("crs:HasCrop=\"False\""), "the crop stays with its photo");
 
     let again = s("apply", &[&nef]);
@@ -54,7 +54,7 @@ fn learns_applies_and_forgets_on_copies() {
     assert!(s("learn", &[&photos]).starts_with("Learned 0 "), "unreviewed output isn't learned");
     xmp::update(&nef, |x| xmp::paste(x, &[Prop::Attr("crs:Contrast2012".into(), "+10".into())], &["Basic tone".into()])).unwrap();
     assert!(s("apply", &[&nef]).contains("skip 20260420_0139.NEF: already edited"), "never overwrites an edit");
-    xmp::update(&nef, |x| xmp::keywords_changed(x, &[DENOISE], &[])).unwrap();
+    xmp::update(&nef, |x| rules::keywords_changed(x, &[DENOISE], &[])).unwrap();
     assert!(s("clean", &[&nef, &dng]).ends_with("Removed helper keywords from 1 photo(s)."));
     assert!(!std::fs::read_to_string(nef.with_extension("xmp")).unwrap().contains(DENOISE));
     assert_eq!(info(&dirs).unwrap().learned, 1);
@@ -130,7 +130,7 @@ fn predicts_each_photo_and_keeps_the_look() {
     assert!((ev - 0.9).abs() < 0.2, "a dark photo gets about +0.9 (the average is +0.55): {said}");
     assert!(said.ends_with(", as shot") && number(&settings, "crs:Temperature").is_none(), "you always left it As Shot: {said}");
     assert!(settings.iter().any(|p| p.name() == "crs:ToneCurvePV2012"), "the look stays");
-    let strength = xmp::corrections(&settings)[0].1[0].1;
+    let strength = rules::corrections(&settings)[0].1[0].1;
     assert!((strength + 0.05).abs() < 0.1, "a dark photo gets a weak vignette: {strength}");
     // A predicted step from as-shot is written as Custom.
     let mut warmer = settings.clone();
@@ -244,7 +244,7 @@ fn real_folders() {
     let dirs = Dirs { memory: std::env::var_os("STYLE_MEMORY").map_or(dir.join("style.json"), PathBuf::from), models };
     for (cmd, path) in [("learn", learn), ("apply", apply)] {
         let start = Instant::now();
-        let report = run(cmd, &[path.to_string_lossy().into_owned()], &dirs, &|_| ()).unwrap();
+        let report = run(cmd, &[path.to_string_lossy().into_owned()], &dirs, &AtomicBool::new(false), &|_| ()).unwrap();
         eprintln!("{report}\n{cmd}: {:.1} s", start.elapsed().as_secs_f64());
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -261,7 +261,7 @@ fn evaluate_on_library() {
     let models = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap()).join(r"com.jessemogensen.index\models");
     let dirs = Dirs { memory: memory.into(), models };
     let start = Instant::now();
-    let report = run("learn", &folder.to_string_lossy().split(';').map(str::to_string).collect::<Vec<_>>(), &dirs, &|_| ()).unwrap();
+    let report = run("learn", &folder.to_string_lossy().split(';').map(str::to_string).collect::<Vec<_>>(), &dirs, &AtomicBool::new(false), &|_| ()).unwrap();
     let mut skips: BTreeMap<String, usize> = BTreeMap::new();
     for l in report.lines().filter_map(|l| l.strip_prefix("skip ")) {
         *skips.entry(l.split_once(": ").map_or(l, |(_, why)| why).to_string()).or_default() += 1;

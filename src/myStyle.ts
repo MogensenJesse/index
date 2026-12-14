@@ -18,7 +18,9 @@ export const useStyle = create(() => ({
   report: "",
 }));
 
-export function loadLearned() {
+/** Asks how many photos My Style learned from: once (the panel and right-click menu), or `again` after a run. */
+export function loadLearned(again = false) {
+  if (!again && useStyle.getState().learned !== undefined) return;
   api.styleInfo().then(
     (info) => useStyle.setState(info),
     (e) => useStyle.setState({ learned: 0, report: String(e) }),
@@ -26,7 +28,7 @@ export function loadLearned() {
 }
 
 /** The photos My Style works on: DNGs and raw files. */
-export const styleable = (f: FileEntry) => f.raw || f.name.toLowerCase().endsWith(".dng");
+export const styleable = (f: FileEntry) => f.raw || !!f.dng;
 
 // While a run works it reports its stage (downloading the model, how far along); the panel's progress bar and the
 // status bar show it.
@@ -52,7 +54,7 @@ async function run(cmd: "learn" | "apply" | "clean" | "reset", paths: string[], 
     fail(e);
   }
   useStyle.setState({ busy: false, progress: null });
-  loadLearned();
+  loadLearned(true);
   s.refresh();
 }
 

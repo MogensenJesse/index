@@ -21,6 +21,9 @@ export interface FileEntry {
   modified: number;
   /** A raw format DNG Converter can turn into DNG. */
   raw: boolean;
+  /** An MP4 or MOV; a DNG. Sent only when true. */
+  video?: boolean;
+  dng?: boolean;
   /** A photo or video; other files (PDF, documents) show as an icon and never download. */
   media: boolean;
   /** Only a placeholder on this PC (QSync online-only): never read, so nothing downloads. */
@@ -156,6 +159,24 @@ export interface StyleProgress {
  * classic lossless JPEG older apps open. */
 export type Compression = "rounded" | "lossless" | "classic";
 
+/** The DNG compressions to pick from, on the Convert button and in Get photos. Sizes and times measured on D750 NEFs (convert.rs). */
+export const COMPRESSIONS: { id: Compression; label: string; hint: string }[] = [
+  {
+    id: "rounded",
+    label: "Smallest",
+    hint: "Raw values rounded below the sensor's noise, then lossless JPEG XL: about a third of the raw file, with no visible change.",
+  },
+  { id: "lossless", label: "Lossless", hint: "Lossless JPEG XL: every raw value as the camera wrote it, about two thirds of the raw file." },
+  {
+    id: "classic",
+    label: "Lossless, for older apps",
+    hint: "Lossless JPEG, DNG's compression before JPEG XL: about three quarters of the raw file, five times faster to make, and apps without JPEG XL open it.",
+  },
+];
+
+/** Where a conversion leaves the raw files, said under the compression choice. */
+export const ORIGINALS_NOTE = "The raw files and their .xmp and .acr move to an Originals subfolder.";
+
 export interface ImportProgress {
   total: number;
   done: number;
@@ -183,7 +204,7 @@ export type ExportFormat = "jpg" | "png" | "webp" | "avif";
 export type ExportProfile = "srgb" | "p3" | "keep";
 
 /** One export setting as the backend takes it (export.rs, Row). */
-export interface ExportRowJob {
+interface ExportRowJob {
   size: ExportSize;
   format: ExportFormat;
   suffix: string;
@@ -208,7 +229,6 @@ export interface ExportProgress {
   dest: string;
 }
 
-export const isVideo = (f: FileEntry) => /\.(mp4|mov)$/i.test(f.name);
 
 /** URL of a photo's preview at a size ("thumb": grid tile, "full": for 100 %, "video": the video to play), if it has
  * one. */

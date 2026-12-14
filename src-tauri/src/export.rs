@@ -7,12 +7,13 @@ use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use vips_pipeline::{Fit, ImageFormat, Output, Profile, Source, VipsRuntime};
+use vips_pipeline::{Fit, ImageFormat, Output, Profile, Source};
 
-use crate::{convert, fs, tiff};
+use crate::fs::{self, name};
+use crate::{convert, tiff};
 
 /// Files per DNG Converter run, as in convert.rs; each run's photos are then exported side by side.
 const BATCH: usize = 8;
@@ -83,10 +84,6 @@ fn names(files: &[PathBuf], rows: &[Row], dest: &Path) -> Vec<Vec<PathBuf>> {
     files.iter().map(|f| rows.iter().map(|r| name(f, r, &mut taken)).collect()).collect()
 }
 
-fn name(p: &Path) -> String {
-    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
-}
-
 /// A DNG's preview JPEG and the DNG's orientation, which the preview itself doesn't carry.
 fn preview(dng: &Path) -> io::Result<(Vec<u8>, u32)> {
     tiff::preview(dng, u32::MAX).map(|p| (p.jpeg, p.orientation))
@@ -125,16 +122,10 @@ fn export(f: &Path, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<(), 
     Ok(())
 }
 
-/// libvips starts with the first export or My Style run and stays up.
-pub(crate) fn start_vips() {
-    static VIPS: OnceLock<VipsRuntime> = OnceLock::new();
-    VIPS.get_or_init(VipsRuntime::init);
-}
-
 /// Exports the photos into `dest` (made if missing), several at once, reporting after each photo. `exe` is DNG
 /// Converter, for raw files.
 pub fn run(exe: Option<&Path>, files: &[PathBuf], rows: &[Row], dest: &Path, report: impl Fn(&Progress) + Sync) {
-    start_vips();
+    crate::start_vips();
     let p = Mutex::new(Progress { total: files.len(), dest: dest.to_string_lossy().into_owned(), ..Progress::default() });
     report(&p.lock().unwrap());
     let temp = std::env::temp_dir().join(format!("index-export-{}", std::process::id()));
@@ -154,7 +145,7 @@ pub fn run(exe: Option<&Path>, files: &[PathBuf], rows: &[Row], dest: &Path, rep
                     s.spawn(|| {
                         while let Some(&(f, names)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
                             let result = if fs::is_raw(f) && exe.is_none() {
-                                Err("Adobe DNG Converter wasn't found; install it (free, from adobe.com) to export raw files".into())
+                                Err(convert::MISSING.into())
                             } else {
                                 export(f, rows, names, &temp)
                             };

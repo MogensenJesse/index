@@ -1,7 +1,8 @@
 // The selected photo fitted to the panel (click zooms to 100 %), or a contact sheet of several.
 import { useEffect, useRef, useState } from "react";
-import { Photo, usePrefetch } from "../components/Photo";
+import { Photo, sizesFor, usePrefetch } from "../components/Photo";
 import { Zoomable } from "../components/Zoom";
+import { useSize } from "../hooks";
 import { useApp, useChosen, useVisible } from "../store";
 
 const SHEET_MAX = 60; // contact sheet size; more selected photos show as "+N more"
@@ -38,13 +39,8 @@ export default function Preview() {
 function Sheet() {
   const chosen = useChosen();
   const ref = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState<[number, number]>([0, 0]);
-  useEffect(() => {
-    const el = ref.current!;
-    const observer = new ResizeObserver(() => setBox([el.clientWidth - SHEET_PAD * 2, el.clientHeight - SHEET_PAD * 2]));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  const { width, height } = useSize(ref);
+  const box = [width - SHEET_PAD * 2, height - SHEET_PAD * 2];
   const shown = chosen.slice(0, SHEET_MAX);
   const n = shown.length;
   let best = { cols: 1, size: 0 };
@@ -55,12 +51,11 @@ function Sheet() {
   }
   // Too many to fit at 96 px: fall back to scrolling rows of 96 px tiles.
   const cols = best.size >= 96 ? best.cols : Math.max(1, Math.floor((box[0] + SHEET_GAP) / (96 + SHEET_GAP)));
-  const big = best.size * devicePixelRatio > 512;
   return (
     <div ref={ref} className="panel sheet" data-scrollbar style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, ${best.size >= 96 ? `${best.size}px` : "1fr"}))` }}>
       {shown.map((f) => (
         <div key={f.path} className="fit frame" title={f.name}>
-          <Photo file={f} sizes={big ? ["medium", "thumb"] : ["thumb", "medium"]} />
+          <Photo file={f} sizes={sizesFor(best.size)} />
         </div>
       ))}
       {chosen.length > SHEET_MAX && <div className="more">+{chosen.length - SHEET_MAX} more</div>}

@@ -1,13 +1,15 @@
 // Export, after Figma's: one row per output (size, format, and under ⋯ a name suffix, quality and color profile); one
 // click writes every selected photo once per row into the Export folder next to them, or a folder you pick. Raw files
 // go through DNG Converter first so the export has your Camera Raw edits; files are never overwritten (export.rs).
-import { useState, type CSSProperties } from "react";
+import { memo, useState, type CSSProperties } from "react";
 import { create } from "zustand";
 import { api, type ExportFormat, type ExportProfile, type ExportProgress } from "../api";
 import { SIZE_PRESETS, parseSize } from "../exportSize";
 import { basename, plural } from "../format";
+import { TickItem, menuBelow } from "../components/Menu";
+import { FailedList } from "../components/Progress";
 import { GLYPH, Icon } from "../icons";
-import { fail, useApp, useChosen, type ExportRow } from "../store";
+import { fail, isOutdated, useApp, useChosen, type ExportRow } from "../store";
 
 const NEW_ROW: ExportRow = { size: "2048px", format: "jpg", suffix: "", quality: 90 };
 const FORMATS: Record<ExportFormat, string> = { jpg: "JPG", png: "PNG", webp: "WebP", avif: "AVIF" };
@@ -22,15 +24,10 @@ const PROFILES: Record<ExportProfile, [string, string]> = {
 const useExport = create(() => ({ progress: null as ExportProgress | null }));
 api.onExportProgress((progress) => useExport.setState({ progress }));
 
-/** A menu under the clicked button. */
-function menuAt(e: React.MouseEvent, items: { label: string; run: () => void }[]) {
-  const r = e.currentTarget.getBoundingClientRect();
-  useApp.getState().setMenu({ x: r.left, y: r.bottom + 4, items });
-}
-
-function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
-  const rows = useApp((s) => s.exportRows);
-  const change = (patch: Partial<ExportRow>) => useApp.setState({ exportRows: rows.map((r, k) => (k === i ? { ...r, ...patch } : r)) });
+/** One output; memo: changing a row re-renders only that row. */
+const Row = memo(function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
+  const setRows = useApp((s) => s.setExportRows);
+  const change = (patch: Partial<ExportRow>) => setRows((rows) => rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   const options = `export-options-${i}`;
   const profile = row.profile ?? "srgb";
   return (
@@ -40,12 +37,12 @@ function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
           title="1x full size, 0.5x half, 1600w a width, 1200h a height, 2048px the long edge. Never larger than the photo."
           spellCheck={false} onChange={(e) => change({ size: e.target.value })} />
         <button className="btn ghost icon sm" aria-label="Size presets"
-          onClick={(e) => menuAt(e, SIZE_PRESETS.map((size) => ({ label: size, run: () => change({ size }) })))}>
+          onClick={(e) => menuBelow(e, SIZE_PRESETS.map((size) => ({ label: size, run: () => change({ size }) })))}>
           <Icon glyph={GLYPH.chevronDown} />
         </button>
       </span>
       <button className="btn sm export-format" aria-label="Format"
-        onClick={(e) => menuAt(e, (Object.keys(FORMATS) as ExportFormat[]).map((format) => ({ label: FORMATS[format], run: () => change({ format }) })))}>
+        onClick={(e) => menuBelow(e, (Object.keys(FORMATS) as ExportFormat[]).map((format) => ({ label: FORMATS[format], run: () => change({ format }) })))}>
         {FORMATS[row.format]} <Icon glyph={GLYPH.chevronDown} />
       </button>
       <button className="btn ghost icon sm" title="Suffix, quality and color profile" aria-pressed={!!row.suffix || profile !== "srgb"}
@@ -53,7 +50,7 @@ function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
         <Icon glyph={GLYPH.more} />
       </button>
       <button className="btn ghost icon sm" title="Remove this row" disabled={only}
-        onClick={() => useApp.setState({ exportRows: rows.filter((_, k) => k !== i) })}>
+        onClick={() => setRows((rows) => rows.filter((_, k) => k !== i))}>
         <Icon glyph={GLYPH.remove} />
       </button>
       <div id={options} popover="auto" className="menu export-options">
@@ -74,16 +71,13 @@ function Row({ row, i, only }: { row: ExportRow; i: number; only: boolean }) {
         <div className="menu-label" id={`${options}-profile`}>Color profile</div>
         <div role="radiogroup" aria-labelledby={`${options}-profile`}>
           {(Object.keys(PROFILES) as ExportProfile[]).map((p) => (
-            <button key={p} className="menu-item" role="radio" aria-checked={profile === p} title={PROFILES[p][1]}
-              onClick={() => change({ profile: p })}>
-              <span className="tick" />{PROFILES[p][0]}
-            </button>
+            <TickItem key={p} role="radio" checked={profile === p} title={PROFILES[p][1]} onClick={() => change({ profile: p })}>{PROFILES[p][0]}</TickItem>
           ))}
         </div>
       </div>
     </div>
   );
-}
+});
 
 export default function Export() {
   const rows = useApp((s) => s.exportRows);
@@ -96,7 +90,7 @@ export default function Export() {
 
   const to = dest ?? (folder ? `${folder}\\Export` : null);
   const sizes = rows.map((r) => parseSize(r.size));
-  const outdated = chosen.filter((f) => pasted[f.path] && (f.preview?.date ?? 0) < pasted[f.path]).length;
+  const outdated = chosen.filter((f) => isOutdated(f, pasted)).length;
   const running = progress && !progress.finished;
 
   async function start() {
@@ -114,7 +108,7 @@ export default function Export() {
     <div className="panel export" data-scrollbar>
       <div className="section-head">
         <span className="t-caption">Settings</span>
-        <button className="btn ghost icon sm" title="Add a row" onClick={() => useApp.setState({ exportRows: [...rows, NEW_ROW] })}>
+        <button className="btn ghost icon sm" title="Add a row" onClick={() => useApp.getState().setExportRows((rows) => [...rows, NEW_ROW])}>
           <Icon glyph={GLYPH.add} />
         </button>
       </div>
@@ -129,10 +123,10 @@ export default function Export() {
         <span className="value" title={to ?? undefined}>{dest ? basename(dest) || dest : "Export, next to the photos"}</span>
         <button className="btn sm" onClick={async () => {
           const picked = await api.pickFolder(to ?? undefined).catch(fail);
-          if (picked) useApp.setState({ exportDest: picked });
+          if (picked) useApp.getState().setExportDest(picked);
         }}>Change…</button>
         {dest && (
-          <button className="btn ghost icon sm" title="Back to Export, next to the photos" onClick={() => useApp.setState({ exportDest: null })}>
+          <button className="btn ghost icon sm" title="Back to Export, next to the photos" onClick={() => useApp.getState().setExportDest(null)}>
             <Icon glyph={GLYPH.close} />
           </button>
         )}
@@ -157,9 +151,7 @@ export default function Export() {
             </span>
           )}
           {progress.failed.length > 0 && (
-            <ul className="failed">
-              {progress.failed.map((f) => <li key={f}>{f}</li>)}
-            </ul>
+            <FailedList items={progress.failed} />
           )}
         </div>
       )}

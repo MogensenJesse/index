@@ -296,7 +296,7 @@ pub fn input(jpeg: &[u8], orientation: u32) -> Result<Vec<u8>, String> {
 /// A JPEG upright as 8-bit RGB row by row, with its width and height: `side` px on the long edge, or (`square`) the
 /// middle square of `side` px.
 pub fn upright_rgb(jpeg: &[u8], orientation: u32, side: usize, square: bool) -> Result<(Vec<u8>, usize, usize), String> {
-    crate::export::start_vips();
+    crate::start_vips();
     let err = |what: &'static str| move |e: vips_pipeline::libvips::error::Error| format!("{what} failed ({e:?})");
     let crop = if square { Interesting::Centre } else { Interesting::None };
     let opts = ThumbnailBufferOptions { height: side as i32, size: Size::Both, crop, no_rotate: true, ..Default::default() };

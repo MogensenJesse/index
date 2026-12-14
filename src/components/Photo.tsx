@@ -12,6 +12,10 @@ export const LabelDot = ({ label }: { label: string | null }) =>
 export const Stars = ({ rating }: { rating: number }) =>
   rating === -1 ? <span className="pill danger">Rejected</span> : rating ? <span className="stars">{"★".repeat(rating)}</span> : null;
 
+const [SMALL, LARGE]: Size[][] = [["thumb", "medium"], ["medium", "thumb"]];
+/** The preview sizes to show a photo `px` wide with: the 512 px thumbnail would look soft on a larger tile. */
+export const sizesFor = (px: number) => (px * devicePixelRatio > 512 ? LARGE : SMALL);
+
 const Note = ({ glyph, text, title, busy }: { glyph: string; text: string; title: string; busy?: boolean }) => (
   <span className={`none${busy ? " busy" : ""}`} title={title}>
     <Icon glyph={glyph} pulse={busy} /> {text}

@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::jpeg::{open_random, read_up_to};
+use crate::fs::{open_random, read_up_to};
 use crate::{bad, dates, jpeg, xmp};
 
 /// Raw files' camera JPEGs: offset and length in tags 513/514, the size only in the JPEG itself.
@@ -39,6 +39,8 @@ struct Ifd {
     nums: HashMap<u16, Vec<u32>>,
     /// File position and length of byte and text values (XMP, dates), read only when wanted.
     blobs: HashMap<u16, (u64, usize)>,
+    /// File position and type of each of those values' 12-byte entry, so it can be pointed at a new value.
+    entries: HashMap<u16, (u64, u16)>,
     /// Position of the first RATIONAL (false) or SRATIONAL (true) value: exposure, aperture, focal length.
     rats: HashMap<u16, (u64, bool)>,
 }
@@ -110,6 +112,7 @@ impl Tiff {
             let pos = if size * count <= 4 { off + 2 + i as u64 * 12 + 8 } else { self.u32(&e[8..]) as u64 };
             if size == 1 {
                 ifd.blobs.insert(tag, (pos, count));
+                ifd.entries.insert(tag, (off + 2 + i as u64 * 12, typ));
                 continue;
             }
             // A damaged file can claim billions of values; no preview tag comes near this.
@@ -281,17 +284,11 @@ pub fn xmp(path: &Path) -> io::Result<Option<String>> {
     Ok(t.text(&ifd0, XMP, 16 << 20))
 }
 
+/// IFD0's XMP tag, when it holds BYTE or UNDEFINED values.
 pub fn xmp_location(path: &Path) -> io::Result<Option<XmpAt>> {
     let (mut t, first) = Tiff::open(path)?;
-    let count = t.bytes(first, 2)?;
-    let n = t.u16(&count) as usize;
-    let raw = t.bytes(first + 2, n * 12)?;
-    for (i, e) in raw.chunks_exact(12).enumerate() {
-        if t.u16(&e[0..]) == XMP && matches!(t.u16(&e[2..]), 1 | 7) {
-            return Ok(Some(XmpAt { le: t.le, entry: first + 2 + i as u64 * 12 }));
-        }
-    }
-    Ok(None)
+    let ifd0 = t.ifd(first)?;
+    Ok(ifd0.entries.get(&XMP).filter(|(_, typ)| matches!(typ, 1 | 7)).map(|&(entry, _)| XmpAt { le: t.le, entry }))
 }
 
 /// The reduced-size previews, smallest first: a DNG's rendered ones, a raw file's camera JPEGs.

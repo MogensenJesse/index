@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { file } from "../testing";
-import { FOLDER_CHOICES, IMPORT_DEFAULTS, NAME_CHOICES, commonFolder, folderOf, foldersOf, importProblem, nameOf, planImport } from "./importPlan";
+import { FOLDER_CHOICES, IMPORT_DEFAULTS, NAME_CHOICES, byDay, commonFolder, exampleOf, existingNames, folderOf, foldersOf, importProblem, nameOf, planImport } from "./importPlan";
 
 describe("getting photos from a card", () => {
   const card = (name: string, created: string, folder = "100NIKON") => ({ ...file(name, { created }), path: `E:\\DCIM\\${folder}\\${name}` });
@@ -15,6 +15,19 @@ describe("getting photos from a card", () => {
     expect(folderOf(nef, { ...o, name: "" })).toBe("D:\\Photos\\2026 08\\_RAW");
     expect(folderOf(nef, { ...o, folderTemplate: "{yyyy}/{mm}-{dd}" })).toBe("D:\\Photos\\2026\\08-18");
     expect(folderOf(nef, { ...o, subfolders: false })).toBe("D:\\Photos");
+  });
+
+  test("photos by day, oldest first; the example is the first one's place under the destination", () => {
+    const days = byDay([next, nef, jpg]);
+    expect(days.map((d) => d.files.map((f) => f.name))).toEqual([["DSC_0001.NEF", "DSC_0001.JPG"], ["DSC_0002.NEF"]]);
+    expect(days[0].label).toContain("2026");
+    expect(exampleOf(planImport([nef], o), o)).toBe("2026 08 Schotland\\_RAW\\20260818_0001.NEF");
+    expect(exampleOf([], o)).toBeUndefined();
+  });
+
+  test("names already in a folder count whatever their case", () => {
+    const existing = existingNames(["D:\\Photos\\2026 08 Schotland\\_RAW"], [["20260818_0001.nef"]]);
+    expect(planImport([nef], o, existing)[0].to).toBe("D:\\Photos\\2026 08 Schotland\\_RAW\\20260818_0002.NEF");
   });
 
   test("afterwards, the folder that holds all the photos opens", () => {

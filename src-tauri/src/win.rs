@@ -17,6 +17,7 @@ pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 fn shell_open(file: impl AsRef<OsStr>, params: Option<&str>) -> bool {
     let (file, params) = (wide(file), params.map(wide));
     let p = params.as_ref().map_or(std::ptr::null(), |p| p.as_ptr());
+    // SAFETY: every string is NUL-terminated and lives until the call returns; the null ones are optional.
     let r = unsafe { ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), file.as_ptr(), p, std::ptr::null(), SW_SHOWNORMAL) };
     r as isize > 32 // ShellExecute returns a value above 32 on success
 }
@@ -52,6 +53,7 @@ pub fn reveal(path: &Path, inside: bool) -> Result<(), String> {
 /// Hides or unhides a file, as Explorer's Hidden checkbox does.
 pub fn set_hidden(path: &Path, hidden: bool) {
     let attr = if hidden { FILE_ATTRIBUTE_HIDDEN } else { FILE_ATTRIBUTE_NORMAL };
+    // SAFETY: the wide path is NUL-terminated and lives until the call returns.
     unsafe { SetFileAttributesW(wide(path).as_ptr(), attr) };
 }
 
@@ -61,6 +63,7 @@ pub fn clipboard_text() -> Option<String> {
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
     use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
     const CF_UNICODETEXT: u32 = 13;
+    // SAFETY: the handle and its lock are checked non-null, and reads stay inside the block's size.
     unsafe {
         if OpenClipboard(std::ptr::null_mut()) == 0 {
             return None;

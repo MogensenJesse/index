@@ -45,11 +45,13 @@ fn path_list(paths: &[PathBuf]) -> Vec<u16> {
 
 /// "Preferred DropEffect": how Explorer tells a cut from a copy on the clipboard.
 fn effect_format() -> u32 {
+    // SAFETY: the wide string is NUL-terminated and lives until the call returns.
     unsafe { RegisterClipboardFormatW(wide("Preferred DropEffect").as_ptr()) }
 }
 
 /// Moveable global memory holding `bytes`, as the clipboard takes it.
 unsafe fn global(bytes: &[u8]) -> Result<*mut core::ffi::c_void, String> {
+    // SAFETY: `p` is checked non-null and points at a block of `bytes.len()` bytes.
     unsafe {
         let h = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
         let p = if h.is_null() { std::ptr::null_mut() } else { GlobalLock(h) as *mut u8 };
@@ -69,6 +71,7 @@ pub fn to_clipboard(hwnd: isize, paths: &[PathBuf], cut: bool) -> Result<(), Str
     let mut drop: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
     drop.extend(path_list(&with_sidecars(paths)).iter().flat_map(|c| c.to_le_bytes()));
     let effect = if cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY | DROPEFFECT_LINK };
+    // SAFETY: both blocks are live; each is freed only where the clipboard didn't take it.
     unsafe {
         let files = global(&drop)?;
         let effect = global(&effect.to_le_bytes()).inspect_err(|_| drop_global(files))?;
@@ -92,11 +95,13 @@ pub fn to_clipboard(hwnd: isize, paths: &[PathBuf], cut: bool) -> Result<(), Str
 }
 
 unsafe fn drop_global(h: *mut core::ffi::c_void) {
+    // SAFETY: the caller passes a block from `global` that nothing else owns.
     unsafe { GlobalFree(h) };
 }
 
 /// The files on the clipboard, and whether they were cut (to move) rather than copied; None when it holds no files.
 pub fn from_clipboard() -> Option<(Vec<PathBuf>, bool)> {
+    // SAFETY: handles are checked non-null and the effect block's size before reading it; every lock is undone.
     unsafe {
         if OpenClipboard(std::ptr::null_mut()) == 0 {
             return None;
@@ -128,6 +133,7 @@ pub fn from_clipboard() -> Option<(Vec<PathBuf>, bool)> {
 
 /// After cut files are pasted they're gone from where they were, so the clipboard lets go of them, as in Explorer.
 fn clear_clipboard(hwnd: isize) {
+    // SAFETY: the clipboard is only emptied and closed once it opened.
     unsafe {
         if OpenClipboard(hwnd as _) != 0 {
             EmptyClipboard();
@@ -153,6 +159,7 @@ fn shell(hwnd: isize, func: u32, paths: &[PathBuf], dest: Option<&Path>, flags: 
         hNameMappings: std::ptr::null_mut(),
         lpszProgressTitle: std::ptr::null(),
     };
+    // SAFETY: `from` and `to` are double-NUL-terminated lists that outlive the call.
     let code = unsafe { SHFileOperationW(&mut op) };
     if op.fAnyOperationsAborted != 0 {
         return Ok(false);

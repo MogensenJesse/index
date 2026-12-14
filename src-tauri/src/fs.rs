@@ -34,6 +34,7 @@ pub fn on_network(path: &Path) -> bool {
     let Some(Component::Prefix(p)) = path.components().next() else { return false };
     match p.kind() {
         Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+        // SAFETY: the wide string is NUL-terminated and lives until the call returns.
         Prefix::Disk(d) | Prefix::VerbatimDisk(d) => unsafe { GetDriveTypeW(crate::win::wide(format!("{}:\\", d as char)).as_ptr()) == 4 },
         _ => false,
     }
@@ -44,6 +45,44 @@ pub(crate) const RAW_EXT: &[&str] = &["nef", "nrw", "cr2", "cr3", "crw", "arw", 
 /// Photos and videos besides raw files; anything else shows as an icon and never downloads.
 const MEDIA_EXT: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "tif", "tiff", "psd", "psb", "dng", "mp4", "mov"];
 const VIDEO_EXT: &[&str] = &["mp4", "mov"];
+
+/// The content type of an image the webview shows as it is, by its extension; None for any other file.
+pub fn web_mime(ext: &str) -> Option<&'static str> {
+    match ext {
+        "png" => Some("image/png"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+/// The file's name, "" for a path without one.
+pub fn name(p: &Path) -> String {
+    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// A file opened for a few small reads, without read-ahead: on a network share that pulls several times what's asked.
+/// Reading a NEF's listing details over Wi-Fi from a NAS: 840 KB a photo with read-ahead, 145 KB without (3x faster).
+pub fn open_random(path: &Path) -> io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_RANDOM_ACCESS).open(path)
+}
+
+/// Up to `n` bytes from where `f` is, asked for in one read: on a network share each read waits a round trip.
+pub fn read_up_to(f: &mut fs::File, n: usize) -> io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut buf = vec![0; n];
+    let mut got = 0;
+    while got < n {
+        match f.read(&mut buf[got..])? {
+            0 => break,
+            k => got += k,
+        }
+    }
+    buf.truncate(got);
+    Ok(buf)
+}
 
 /// Where My Style keeps the settings it replaced: `photo.xmp.bak` beside a raw file, `photo.dng.xmp.bak` for a DNG
 /// (whose settings are inside it).
@@ -110,8 +149,7 @@ pub fn write_hidden(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// As write_atomic, for a writer that saves to a path itself (libvips): `save` writes the hidden file.
 pub fn save_atomic(path: &Path, save: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.{}.index-tmp", unique()));
+    let tmp = path.with_file_name(format!(".{}.{}.index-tmp", name(path), unique()));
     save(&tmp).and_then(|()| fs::rename(&tmp, path)).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
@@ -144,20 +182,29 @@ pub struct Drive {
     pub kind: &'static str,
 }
 
-/// Drive roots like `C:\` and their kind. GetLogicalDrives and GetDriveTypeW never read the drives, so a disconnected
-/// network drive can't hang them.
 /// The drive letters in use, one bit each (A is bit 0): it changes when a card or USB drive comes or goes.
 pub fn drive_mask() -> u32 {
+    // SAFETY: takes no arguments and only reads the system's drive list.
     unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() }
 }
 
+/// The roots (`C:\`) of the drive letters set in `mask`.
+pub fn drive_roots(mask: u32) -> impl Iterator<Item = String> {
+    (0..26u8).filter(move |i| mask & (1 << i) != 0).map(|i| format!("{}:\\", (b'A' + i) as char))
+}
+
+/// A memory card: a drive with a DCIM folder.
+pub fn is_card(root: &Path) -> bool {
+    root.join("DCIM").is_dir()
+}
+
+/// Drive roots like `C:\` and their kind. GetLogicalDrives and GetDriveTypeW never read the drives, so a disconnected
+/// network drive can't hang them.
 pub fn drives() -> Vec<Drive> {
-    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
-    let mask = unsafe { GetLogicalDrives() };
-    (0..26u8)
-        .filter(|i| mask & (1 << i) != 0)
-        .map(|i| {
-            let path = format!("{}:\\", (b'A' + i) as char);
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    drive_roots(drive_mask())
+        .map(|path| {
+            // SAFETY: the wide string is NUL-terminated and lives until the call returns.
             let kind = match unsafe { GetDriveTypeW(crate::win::wide(&path).as_ptr()) } {
                 2 => "removable",
                 4 => "network",
@@ -214,6 +261,12 @@ pub struct FileEntry {
     pub raw: bool,
     /// A photo or video; other files show as an icon and never download.
     pub media: bool,
+    /// A video (.mp4, .mov).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub video: bool,
+    /// A .dng file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dng: bool,
     /// Only a placeholder on this PC (e.g. QSync online-only): the app never reads it, so nothing downloads.
     pub online: bool,
     /// Not read yet: a folder new to the cache shows at once, and its photos follow as they're read (`list_soon`).
@@ -433,6 +486,8 @@ fn entries(path: &Path, cache: &MetaCache) -> std::io::Result<(Vec<FileEntry>, V
             modified,
             raw,
             media: raw || MEDIA_EXT.contains(&ext),
+            video: VIDEO_EXT.contains(&ext),
+            dng: ext == "dng",
             online,
             pending,
             preview,
@@ -519,7 +574,7 @@ fn read(path: &Path, ext: &str, raw: bool, online: bool, modified: u64, sidecar:
             (m.rating, m.label) = xmp::rating_label(&x);
         }
         preview = Some(Render { date: modified, full: m.width.max(m.height).is_some_and(|e| e > 2048) });
-    } else if !online && matches!(ext, "png" | "gif" | "webp" | "avif") {
+    } else if !online && web_mime(ext).is_some() {
         preview = Some(Render { date: modified, full: true });
     } else if !online && VIDEO_EXT.contains(&ext) {
         if let Some(v) = video::info(path) {
@@ -734,8 +789,10 @@ mod tests {
         fs::write(&jpg, b"not really a jpeg").unwrap();
         let wide = crate::win::wide(&jpg);
         let cache = MetaCache::default();
+        // SAFETY: `wide` is a NUL-terminated path that outlives the call.
         unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_OFFLINE) }; // stands in for a cloud placeholder
         let before = list(&dir, &cache).unwrap()[0].preview.is_some();
+        // SAFETY: `wide` is a NUL-terminated path that outlives the call.
         unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_NORMAL) }; // "downloaded": same size and date
         let after = list(&dir, &cache).unwrap()[0].preview.is_some();
         fs::remove_dir_all(&dir).unwrap();

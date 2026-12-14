@@ -14,12 +14,17 @@ export function formatBytes(n: number) {
 export function clock(seconds: number) {
   const s = Math.floor(seconds);
   const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
-  const two = (n: number) => String(n).padStart(2, "0");
-  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
+
+/** 7 → "07"; 7, 4 → "0007". */
+export const pad = (n: number, digits = 2) => String(n).padStart(digits, "0");
 
 /** "C:\Photos\a.NEF" → "a.NEF". */
 export const basename = (path: string) => path.slice(path.lastIndexOf("\\") + 1);
+
+/** "C:\Photos\a.NEF" → "C:\Photos". */
+export const dirname = (path: string) => path.slice(0, path.lastIndexOf("\\"));
 
 /** "a.b.NEF" → "a.b". */
 export const withoutExt = (name: string) => name.replace(/\.[^.]*$/, "");

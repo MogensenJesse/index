@@ -1,9 +1,10 @@
 // The My Style panel: how many photos My Style learned from, Apply, learning and the Camera Raw helpers, then the
 // report of the last run.
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
+import { ProgressBar } from "../components/Progress";
 import { plural } from "../format";
 import { useApp, useArranged, useChosen } from "../store";
-import { TIP, loadLearned, style, styleable, useStyle } from "../style";
+import { TIP, loadLearned, style, styleable, useStyle } from "../myStyle";
 
 export default function Style() {
   const { learned, model, busy, progress, report } = useStyle();
@@ -40,9 +41,7 @@ export default function Style() {
       {progress && (
         <div className="progress-group">
           {/* Without a count (loading the model, starting), the bar keeps moving. */}
-          <div className={progress.total ? "progress" : "progress busy"} role="progressbar" aria-label={progress.text}
-            aria-valuemax={progress.total || undefined} aria-valuenow={progress.total ? progress.done : undefined}
-            style={{ "--done": `${progress.total ? (100 * progress.done) / progress.total : 0}%` } as CSSProperties} />
+          <ProgressBar done={progress.done} total={progress.total} label={progress.text} />
           <span className="dim">{progress.text}</span>
         </div>
       )}

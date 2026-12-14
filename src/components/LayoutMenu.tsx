@@ -1,0 +1,43 @@
+// The title bar's ⋯ menu: which panels show, Reset layout, and the theme.
+import { useReducer } from "react";
+import { GLYPH, Icon } from "../icons";
+import { PANEL_LIST, isOpen, resetLayout, togglePanel } from "../layout";
+import { useApp, type Theme } from "../store";
+import { TickItem } from "./Menu";
+
+export function LayoutMenu() {
+  // Bumped when the menu opens: panel checkmarks live outside React.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  return (
+    <>
+      <button className="btn ghost icon" title="Panels, layout and theme" popoverTarget="layout-menu" onClick={rerender}><Icon glyph={GLYPH.more} /></button>
+      <div id="layout-menu" popover="auto" className="menu" role="menu">
+        {PANEL_LIST.map((p) => (
+          <TickItem key={p.id} checked={isOpen(p.id)} onClick={() => (togglePanel(p.id), rerender())}>{p.title}</TickItem>
+        ))}
+        <hr className="menu-sep" />
+        <button className="menu-item" onClick={() => (resetLayout(), rerender())}>Reset layout</button>
+        <hr className="menu-sep" />
+        <ThemeItems />
+      </div>
+    </>
+  );
+}
+
+const THEMES: [Theme, string][] = [["dark", "Dark"], ["neutral", "Neutral grey"], ["light", "Light"]];
+
+/** The layout menu's theme choices: Dark, Neutral or Light, and the accent grey instead of lime. */
+function ThemeItems() {
+  const theme = useApp((s) => s.theme);
+  const grey = useApp((s) => s.greyAccent);
+  const { setTheme, setGreyAccent } = useApp.getState();
+  return (
+    <>
+      <div className="menu-label">Theme</div>
+      {THEMES.map(([id, label]) => (
+        <TickItem key={id} radio checked={theme === id} onClick={() => setTheme(id)}>{label}</TickItem>
+      ))}
+      <TickItem checked={grey} onClick={() => setGreyAccent(!grey)}>Grey accent</TickItem>
+    </>
+  );
+}

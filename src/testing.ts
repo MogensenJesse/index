@@ -9,6 +9,8 @@ export function file(name: string, extra: Partial<FileEntry> = {}): FileEntry {
     bytes: 1000,
     modified: 1_700_000_000,
     raw: /\.nef$/i.test(name),
+    video: /\.(mp4|mov)$/i.test(name) || undefined,
+    dng: /\.dng$/i.test(name) || undefined,
     media: true,
     online: false,
     pending: false,

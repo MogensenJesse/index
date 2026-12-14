@@ -6,17 +6,22 @@
 //! when there are enough, else from your other work. Works on DNGs (their own XMP) and raw files (their .xmp
 //! sidecar); never on online-only files, which reading would download. The memory is `style.json` in the app's
 //! settings folder.
+mod clip;
+mod features;
+mod predict;
+mod rules;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::predict::{self, Library};
+use crate::fs::name;
 use crate::xmp::{self, Prop};
-use crate::{clip, dates, features, fs, tiff};
+use crate::{dates, fs, tiff};
+use predict::Library;
 
-static RUNNING: AtomicBool = AtomicBool::new(false);
 const DENOISE: &str = "needs-denoise";
 /// How a report line ends for a photo Apply wrote before and you haven't touched since.
 const REDONE: &str = ", redone";
@@ -94,7 +99,7 @@ impl Learned {
     /// Your style: measured, and more than an exposure change. A photo only brightened to judge it is kept for its
     /// as-shot white balance alone.
     fn usable(&self) -> bool {
-        self.measured() && !xmp::exposure_only(&self.settings)
+        self.measured() && !rules::exposure_only(&self.settings)
     }
     fn folder(&self) -> &Path {
         Path::new(&self.path).parent().unwrap_or(Path::new(""))
@@ -126,9 +131,10 @@ pub fn info(dirs: &Dirs) -> Result<Info, String> {
 }
 
 /// Runs `learn` (folders or photos), `apply`, `clean` (photos) or `reset`, and returns its report: a line per photo
-/// worth mentioning, then a summary. One run at a time; `progress` hears what's going on.
-pub fn run(cmd: &str, paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress)) -> Result<String, String> {
-    if RUNNING.swap(true, Ordering::SeqCst) {
+/// worth mentioning, then a summary. One run at a time (`running` is set while one runs); `progress` hears what's
+/// going on.
+pub fn run(cmd: &str, paths: &[String], dirs: &Dirs, running: &AtomicBool, progress: &dyn Fn(Progress)) -> Result<String, String> {
+    if running.swap(true, Ordering::SeqCst) {
         return Err("My Style is already running.".into());
     }
     let mut report = Vec::new();
@@ -139,7 +145,7 @@ pub fn run(cmd: &str, paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress)
         "reset" => reset(dirs, &mut report),
         _ => Err(format!("unknown style command {cmd}")),
     };
-    RUNNING.store(false, Ordering::SeqCst);
+    running.store(false, Ordering::SeqCst);
     result.map(|()| report.join("\n"))
 }
 
@@ -170,10 +176,10 @@ fn learn_into(
     let mut todo = Vec::new();
     for photo in found {
         let Some(xmp) = readable(&photo, report) else { continue };
-        if !xmp::is_edited(&xmp) {
+        if !rules::is_edited(&xmp) {
             continue;
         }
-        let settings = match xmp::develop(&xmp).and_then(|all| Ok((xmp::style_only(&all)?, all))) {
+        let settings = match xmp::develop(&xmp).and_then(|all| Ok((rules::style_only(&all)?, all))) {
             Ok(s) => s,
             Err(e) => {
                 report.push(format!("skip {}: {e}", name(&photo)));
@@ -204,7 +210,7 @@ fn learn_into(
                 path: photo.to_string_lossy().into_owned(),
                 camera: b.exif.camera,
                 lens: b.exif.lens,
-                denoise: xmp::denoised(all),
+                denoise: rules::denoised(all),
                 clip: b.clip,
                 settings: style.clone(),
                 features: b.features,
@@ -226,10 +232,10 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
     for photo in found {
         let Some(xmp) = readable(&photo, report) else { continue };
         let redo = unreviewed(&mem, &photo, &xmp);
-        if xmp::has_edit(&xmp) && !redo {
+        if rules::has_edit(&xmp) && !redo {
             report.push(format!("skip {}: already edited", name(&photo)));
         } else {
-            let why = if redo { REDONE } else if xmp::is_edited(&xmp) { ", replacing its exposure-only edit" } else { "" };
+            let why = if redo { REDONE } else if rules::is_edited(&xmp) { ", replacing its exposure-only edit" } else { "" };
             todo.push((photo, why));
         }
     }
@@ -296,7 +302,7 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
                 if like.denoise {
                     tags.push(DENOISE);
                 }
-                if xmp::has_ai_mask(&settings) {
+                if rules::has_ai_mask(&settings) {
                     tags.push(AI_MASK);
                 }
                 let mut written = None;
@@ -305,8 +311,8 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
                 }
                 let wrote = xmp::update(photo, |x| {
                     let redo = unreviewed(&mem, photo, x);
-                    let x = if redo { xmp::keywords_changed(x, &[], &[DENOISE, AI_MASK])? } else { x.to_string() };
-                    let out = xmp::apply_style(&x, &settings, &tags, redo)?;
+                    let x = if redo { rules::keywords_changed(x, &[], &[DENOISE, AI_MASK])? } else { x.to_string() };
+                    let out = rules::apply_style(&x, &settings, &tags, redo)?;
                     written = Some(hash(&xmp::develop(&out)?));
                     Ok(out)
                 });
@@ -545,7 +551,7 @@ fn values(l: &Learned) -> BTreeMap<String, f32> {
             out.insert(s.to_string(), if s == TEMPERATURE { 1e6 / v.max(1.0) } else { v });
         }
     }
-    for (name, strengths) in xmp::corrections(&l.settings) {
+    for (name, strengths) in rules::corrections(&l.settings) {
         // Camera Raw names new masks "Mask 1", "Mask 2"...: those mean something else on each photo.
         let default = name.strip_prefix("Mask ").is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
         if !name.is_empty() && !default {
@@ -605,7 +611,7 @@ fn with_predictions(settings: &mut Vec<Prop>, guess: &BTreeMap<String, f32>, m: 
         .filter(|(t, _)| m.fit(t).is_some_and(|f| f.knn.is_some()))
         .filter_map(|(t, &v)| t.split_once('/').map(|(c, a)| (c.to_string(), a.to_string(), v)))
         .collect();
-    xmp::set_corrections(settings, &masks)?;
+    rules::set_corrections(settings, &masks)?;
     let ev = guess.get("crs:Exposure2012").map_or(0.0, |v| v.clamp(-5.0, 5.0));
     Ok(format!("{ev:+.2} EV, {}", kelvin.map_or("as shot".into(), |k| format!("{k} K"))))
 }
@@ -634,7 +640,7 @@ fn look<'a>(all: &[&'a Learned], keys: &[&'a Learned], clip: &[f32], hours: &dyn
 fn look_key(settings: &[Prop]) -> String {
     let predicted = |n: &str| SLIDERS.iter().any(|(s, ..)| *s == n) || n == "crs:WhiteBalance";
     let rest: Vec<Prop> = settings.iter().filter(|p| !predicted(p.name()) && p.name() != "crs:MaskGroupBasedCorrections").cloned().collect();
-    let masks: Vec<String> = xmp::corrections(settings).into_iter().map(|(n, _)| n).collect();
+    let masks: Vec<String> = rules::corrections(settings).into_iter().map(|(n, _)| n).collect();
     format!("{}{}", hash(&rest), masks.join("|"))
 }
 
@@ -656,11 +662,11 @@ fn clean(paths: &[String], report: &mut Vec<String>) -> Result<(), String> {
     let found: Vec<PathBuf> = paths.iter().flat_map(|p| photos(Path::new(p), false, report)).collect();
     for photo in found {
         let Some(xmp) = readable(&photo, report) else { continue };
-        if xmp::keywords_changed(&xmp, &[], &[DENOISE, AI_MASK]).is_ok_and(|x| x == xmp) {
+        if rules::keywords_changed(&xmp, &[], &[DENOISE, AI_MASK]).is_ok_and(|x| x == xmp) {
             continue; // none to remove; an unreadable XMP is reported by the update below
         }
         backup(&photo);
-        match xmp::update(&photo, |x| xmp::keywords_changed(x, &[], &[DENOISE, AI_MASK])) {
+        match xmp::update(&photo, |x| rules::keywords_changed(x, &[], &[DENOISE, AI_MASK])) {
             Ok(()) => cleaned += 1,
             Err(e) => report.push(format!("skip {}: {e}", name(&photo))),
         }
@@ -812,10 +818,6 @@ fn save(memory: &Path, mem: &Memory) -> Result<(), String> {
 
 fn key(path: &Path) -> String {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().to_lowercase()
-}
-
-fn name(path: &Path) -> String {
-    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// FNV-1a over the settings: the same on every run and version, unlike std's hasher.

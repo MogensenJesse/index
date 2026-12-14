@@ -5,13 +5,97 @@
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::Path;
+use std::sync::{Condvar, Mutex};
 
-use crate::{fs, jpeg, tiff, video};
+use tauri::http::{Request, Response, StatusCode};
+use tauri::{Manager, UriSchemeContext, UriSchemeResponder, Wry};
+
+use crate::{AppState, fs, jpeg, tiff, video};
 
 /// Long edge a grid thumbnail is decoded to at least (tiles are up to 320 px, on high-DPI screens).
 const EDGE: u32 = 512;
 /// Long edge of "large": sharp in a full-screen loupe, an eighth of the pixels of a full-size preview.
 const LARGE: u32 = 2048;
+
+/// Preview requests waiting, newest last. Workers take the newest first: after a scroll the tiles in view load before
+/// the ones scrolled past. Files on this PC get a worker per core; ones on a network share four, which move as much over
+/// Wi-Fi as more would, so fewer requests scrolled past are already on their way when you stop.
+struct Previews {
+    waiting: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    added: Condvar,
+}
+
+/// On this PC, on a network share.
+static PREVIEWS: [Previews; 2] = [Previews::new(), Previews::new()];
+
+impl Previews {
+    const fn new() -> Previews {
+        Previews { waiting: Mutex::new(Vec::new()), added: Condvar::new() }
+    }
+    fn add(&self, job: impl FnOnce() + Send + 'static) {
+        self.waiting.lock().unwrap().push(Box::new(job));
+        self.added.notify_one();
+    }
+    fn work(&self) {
+        loop {
+            let mut waiting = self.added.wait_while(self.waiting.lock().unwrap(), |w| w.is_empty()).unwrap();
+            let job = waiting.pop().unwrap();
+            drop(waiting);
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)); // a bad file fails its request only
+        }
+    }
+}
+
+/// Starts the workers of both preview queues.
+pub fn start_workers() {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    for (queue, workers) in PREVIEWS.iter().zip([cores, 4]) {
+        (0..workers).for_each(|_| drop(std::thread::spawn(move || queue.work())));
+    }
+}
+
+/// Answers the `preview` protocol: a video's range at once, a picture through the preview queues.
+pub fn protocol(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let app = ctx.app_handle().clone();
+    let path = request.uri().path().to_string();
+    // A video plays straight from the file, a range at a time, apart from the picture queues: playing never
+    // waits behind thumbnails.
+    if path.starts_with("/video/") {
+        let range = request.headers().get("range").and_then(|r| r.to_str().ok()).map(str::to_string);
+        std::thread::spawn(move || responder.respond(video_response(&path, range.as_deref())));
+        return;
+    }
+    let file = path.trim_start_matches('/').split_once('/').map(|(_, f)| percent_encoding::percent_decode_str(f).decode_utf8_lossy().into_owned());
+    let queue = &PREVIEWS[file.is_some_and(|f| fs::on_network(Path::new(&f))) as usize];
+    queue.add(move || responder.respond(image_response(&app.state::<AppState>(), &path)));
+}
+
+/// `http://preview.localhost/<thumb|medium|full>/<encoded path>?v=<date>`: a photo's preview (see `serve`).
+fn image_response(state: &AppState, path: &str) -> Response<Vec<u8>> {
+    match serve(&state.thumbs, path) {
+        Some((bytes, kind)) => Response::builder()
+            .header("Content-Type", kind)
+            // The URL carries ?v=<date>, so a new render gets a new URL.
+            .header("Cache-Control", "max-age=31536000, immutable")
+            .body(bytes),
+        None => Response::builder().status(StatusCode::NOT_FOUND).body(Vec::new()),
+    }
+    .unwrap()
+}
+
+/// A range of a video for the player (see `video_range`).
+fn video_response(path: &str, range: Option<&str>) -> Response<Vec<u8>> {
+    match video_range(path, range) {
+        Some((bytes, start, total)) => Response::builder()
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header("Content-Type", "video/mp4") // a .mov too: the player reads both the same way
+            .header("Accept-Ranges", "bytes")
+            .header("Content-Range", format!("bytes {start}-{}/{total}", start + bytes.len() as u64 - 1))
+            .body(bytes),
+        None => Response::builder().status(StatusCode::RANGE_NOT_SATISFIABLE).body(Vec::new()),
+    }
+    .unwrap()
+}
 
 /// The image bytes and their content type, or None for anything that isn't a local photo Index previews.
 pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
@@ -25,16 +109,15 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
     let ext = fs::ext(&file);
     let raw = fs::is_raw(&file);
     let jpeg = |b: Vec<u8>| Some((b, "image/jpeg"));
+    if let Some(mime) = fs::web_mime(&ext) {
+        return Some((std::fs::read(&file).ok()?, mime));
+    }
     match (ext.as_str(), size) {
         // A frame, made by Windows (see video.rs) once per size.
         ("mp4" | "mov", "thumb" | "medium" | "large") => {
             let edge = match size { "thumb" => EDGE, "medium" => 1024, _ => LARGE };
             jpeg(cached(thumbs, &file, &meta, edge, || video::picture(&file, edge))?)
         }
-        ("png", _) => Some((std::fs::read(&file).ok()?, "image/png")),
-        ("gif", _) => Some((std::fs::read(&file).ok()?, "image/gif")),
-        ("webp", _) => Some((std::fs::read(&file).ok()?, "image/webp")),
-        ("avif", _) => Some((std::fs::read(&file).ok()?, "image/avif")),
         // A JPEG preview is sent as it is (faster than shrinking it); a JPEG XL one is decoded once and kept.
         ("dng", "thumb" | "medium") => {
             let edge = if size == "thumb" { EDGE } else { 1024 };
@@ -120,7 +203,7 @@ fn cache_file(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32) -> s
 /// its EXIF dropped, so the page turns it upright by the photo's orientation alone.
 fn shrink(source: &[u8], edge: u32) -> Result<Vec<u8>, vips_pipeline::libvips::error::Error> {
     use vips_pipeline::libvips::ops;
-    crate::export::start_vips();
+    crate::start_vips();
     let opts = ops::ThumbnailBufferOptions { height: edge as i32, size: ops::Size::Down, no_rotate: true, ..Default::default() };
     let img = ops::thumbnail_buffer_with_opts(source, edge as i32, &opts)?;
     ops::jpegsave_buffer_with_opts(&img, &ops::JpegsaveBufferOptions { q: 85, keep: ops::ForeignKeep::Icc, ..Default::default() })
@@ -129,6 +212,22 @@ fn shrink(source: &[u8], edge: u32) -> Result<Vec<u8>, vips_pipeline::libvips::e
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Requests that wait are served newest first, and a crashing one leaves its worker running.
+    #[test]
+    fn previews_newest_first() {
+        let previews: &'static Previews = Box::leak(Box::new(Previews::new()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        for n in 1..=3 {
+            let tx = tx.clone();
+            previews.add(move || tx.send(n).unwrap());
+        }
+        previews.add(|| panic!("a bad file"));
+        previews.add(move || tx.send(4).unwrap());
+        std::thread::spawn(|| previews.work());
+        let order: Vec<i32> = rx.iter().take(4).collect();
+        assert_eq!(order, [4, 3, 2, 1]);
+    }
 
     /// Ranges of a video: as asked, capped at the file, and a backwards or overflowing one refused or capped, not a
     /// crash.

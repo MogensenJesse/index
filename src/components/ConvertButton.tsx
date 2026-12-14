@@ -1,41 +1,28 @@
 // Raw files to DNG with Adobe DNG Converter: the toolbar's convert button, with live progress and failures.
 import { useEffect, useState } from "react";
 import { openFiles } from "../actions";
-import { api, type Compression, type ConvertProgress } from "../api";
+import { COMPRESSIONS, ORIGINALS_NOTE, api, type ConvertProgress } from "../api";
 import { basename, plural } from "../format";
+import { useEvent } from "../hooks";
 import { GLYPH, Icon } from "../icons";
 import { useApp, useArranged, useChosen } from "../store";
+import { TickItem } from "./Menu";
+import { FailedList } from "./Progress";
 
 const hide = (id: string) => document.getElementById(id)?.hidePopover();
 
-/** The DNG compressions to pick from, here and in Get photos. Sizes and times measured on D750 NEFs (convert.rs). */
-export const COMPRESSIONS: { id: Compression; label: string; hint: string }[] = [
-  {
-    id: "rounded",
-    label: "Smallest",
-    hint: "Raw values rounded below the sensor's noise, then lossless JPEG XL: about a third of the raw file, with no visible change.",
-  },
-  { id: "lossless", label: "Lossless", hint: "Lossless JPEG XL: every raw value as the camera wrote it, about two thirds of the raw file." },
-  {
-    id: "classic",
-    label: "Lossless, for older apps",
-    hint: "Lossless JPEG, DNG's compression before JPEG XL: about three quarters of the raw file, five times faster to make, and apps without JPEG XL open it.",
-  },
-];
-
 /** A menu of the compressions, the chosen one ticked. */
-export function CompressionItems({ done }: { done?: () => void }) {
+function CompressionItems({ done }: { done?: () => void }) {
   const chosen = useApp((s) => s.dngCompression);
   return (
     <>
       <div className="menu-label">DNG compression</div>
       {COMPRESSIONS.map((c) => (
-        <button key={c.id} className="menu-item" role="menuitemradio" aria-checked={chosen === c.id} title={c.hint} onClick={() => (useApp.setState({ dngCompression: c.id }), done?.())}>
-          <span className="tick" />
+        <TickItem key={c.id} radio checked={chosen === c.id} title={c.hint} onClick={() => (useApp.getState().setDngCompression(c.id), done?.())}>
           {c.label}
-        </button>
+        </TickItem>
       ))}
-      <p className="note">{COMPRESSIONS.find((c) => c.id === chosen)?.hint} Originals and their .xmp and .acr move to an Originals subfolder.</p>
+      <p className="note">{COMPRESSIONS.find((c) => c.id === chosen)?.hint} {ORIGINALS_NOTE}</p>
     </>
   );
 }
@@ -49,10 +36,7 @@ export function ConvertButton() {
   const [progress, setProgress] = useState<ConvertProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const off = api.onConvertProgress(setProgress);
-    return () => void off.then((f) => f());
-  }, []);
+  useEvent(api.onConvertProgress, setProgress);
 
   const clean = progress?.finished && !progress.failed.length && !progress.ai.length;
   useEffect(() => {
@@ -88,24 +72,14 @@ export function ConvertButton() {
           {error ? "Couldn't convert" : problems.length ? `${problems.length} not converted` : `${ai.length} need AI edits updated`}
         </button>
         <div id="convert-problem" popover="auto" className="menu">
-          {problems.length > 0 && (
-            <ul className="failed">
-              {problems.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-          )}
+          {problems.length > 0 && <FailedList items={problems} />}
           {ai.length > 0 && (
             <>
               <p className="note">
                 {plural(ai.length, "photo")} had AI edits (masks, Remove, Denoise), which DNG Converter doesn't
                 carry over. In Camera Raw, click Update AI edits on each, then Done.
               </p>
-              <ul className="failed">
-                {ai.map((p) => (
-                  <li key={p}>{basename(p)}</li>
-                ))}
-              </ul>
+              <FailedList items={ai.map(basename)} />
             </>
           )}
           <div className="menu-actions">
