@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { useApp } from "./store";
+import type { FileEntry } from "./api";
+import { unchanged, useApp } from "./store";
 
 const items = ["a", "b", "c", "d", "e"].map((p) => ({ path: p }));
 const state = () => {
@@ -43,4 +44,15 @@ describe("selection", () => {
     selectPaths(["a", "b"], "b");
     expect(state()).toEqual({ selected: "ab", anchor: "b", lead: "b" });
   });
+});
+
+test("a reload keeps unchanged files as the same objects, and the same list when nothing changed", () => {
+  const file = (path: string, rating: number) => ({ path, name: path, rating }) as unknown as FileEntry;
+  const old = [file("a", 0), file("b", 0)];
+  expect(unchanged(old, [file("a", 0), file("b", 0)])).toBe(old);
+  const next = unchanged(old, [file("a", 0), file("b", 3)]);
+  expect(next[0]).toBe(old[0]);
+  expect(next[1]).not.toBe(old[1]);
+  expect(next[1].rating).toBe(3);
+  expect(unchanged(old, [file("a", 0)])).toEqual([old[0]]);
 });

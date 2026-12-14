@@ -126,6 +126,7 @@ mod tests {
         let t = Instant::now();
         fs::list(&folder, &cache).unwrap();
         eprintln!("list: {} files, {cold:.2?} first, {:.2?} again", files.len(), t.elapsed());
+        eprintln!("list checksum: {:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), serde_json::to_string(&files).unwrap()));
         let dir = std::env::temp_dir().join(format!("index-bench-{}", std::process::id()));
         let url = |size: &str, path: &str| format!("/{size}/{}", percent_encoding::utf8_percent_encode(path, percent_encoding::NON_ALPHANUMERIC));
         for ext in ["nef", "dng", "jpg"] {

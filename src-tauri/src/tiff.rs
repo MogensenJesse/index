@@ -18,8 +18,15 @@ const JPEG_XL: u32 = 52546;
 const XMP: u16 = 700;
 const PREVIEW_DATE: u16 = 50971;
 
+/// How much of a file is read at once when it's opened: its IFDs and EXIF are nearly always in it, so reading them
+/// takes one read instead of dozens (each a round trip on a network drive or a cold disk).
+const HEAD: u64 = 64 << 10;
+
 struct Tiff {
-    f: File,
+    /// None for a TIFF structure held in memory (a JPEG's EXIF segment).
+    f: Option<File>,
+    /// The first HEAD bytes from `base`.
+    head: Vec<u8>,
     le: bool,
     /// Where the TIFF structure starts in the file (a JPEG's EXIF segment); offsets inside it count from here.
     base: u64,
@@ -46,8 +53,17 @@ impl Tiff {
     fn open(path: &Path) -> io::Result<(Tiff, u64)> {
         Self::open_at(File::open(path)?, 0)
     }
-    fn open_at(f: File, base: u64) -> io::Result<(Tiff, u64)> {
-        let mut t = Tiff { f, le: true, base };
+    fn open_at(mut f: File, base: u64) -> io::Result<(Tiff, u64)> {
+        let mut head = Vec::new();
+        f.seek(SeekFrom::Start(base))?;
+        (&mut f).take(HEAD).read_to_end(&mut head)?;
+        Self::start(Tiff { f: Some(f), head, le: true, base })
+    }
+    /// A TIFF structure that is all in `bytes`.
+    fn in_memory(bytes: Vec<u8>) -> io::Result<(Tiff, u64)> {
+        Self::start(Tiff { f: None, head: bytes, le: true, base: 0 })
+    }
+    fn start(mut t: Tiff) -> io::Result<(Tiff, u64)> {
         let head = t.bytes(0, 8)?;
         t.le = &head[..2] == b"II";
         if !matches!(&head[..2], b"II" | b"MM") || t.u16(&head[2..]) != 42 {
@@ -57,9 +73,13 @@ impl Tiff {
         Ok((t, first))
     }
     fn bytes(&mut self, off: u64, len: usize) -> io::Result<Vec<u8>> {
-        self.f.seek(SeekFrom::Start(self.base + off))?;
+        if let Some(b) = usize::try_from(off).ok().and_then(|o| self.head.get(o..o.checked_add(len)?)) {
+            return Ok(b.to_vec());
+        }
+        let f = self.f.as_mut().ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+        f.seek(SeekFrom::Start(self.base + off))?;
         let mut b = vec![0; len];
-        self.f.read_exact(&mut b)?;
+        f.read_exact(&mut b)?;
         Ok(b)
     }
     fn u16(&self, b: &[u8]) -> u16 {
@@ -130,8 +150,8 @@ impl Tiff {
     }
     /// Width and height from the frame header of the JPEG at `off`.
     fn jpeg_size(&mut self, off: u64) -> Option<(u32, u32)> {
-        let head = self.bytes(off, 64 << 10).or_else(|_| self.bytes(off, 4 << 10)).ok()?;
-        jpeg::size(&head)
+        // The frame header is nearly always in the first 4 KB; a big EXIF segment can push it further.
+        [4 << 10, 64 << 10].into_iter().find_map(|n| self.bytes(off, n).ok().and_then(|b| jpeg::size(&b)))
     }
 }
 
@@ -201,18 +221,20 @@ fn nikon_wb(t: &mut Tiff, exif: &Ifd) -> Option<(f64, f64)> {
     if len < 18 || t.bytes(pos, 6).ok()? != b"Nikon\0" {
         return None;
     }
-    let (mut note, first) = Tiff::open_at(t.f.try_clone().ok()?, t.base + pos + 10).ok()?;
+    let (mut note, first) = match &t.f {
+        Some(f) => Tiff::open_at(f.try_clone().ok()?, t.base + pos + 10).ok()?,
+        None => Tiff::in_memory(t.head.get(pos as usize + 10..)?.to_vec()).ok()?,
+    };
     let ifd = note.ifd(first).ok()?;
     let rb = note.rationals(&ifd, 0x000C, 2)?;
     (rb[0] > 0.0 && rb[1] > 0.0).then(|| (rb[0], rb[1]))
 }
 
-/// A JPEG file's EXIF, orientation and pixel size, from its first segments.
-pub fn jpeg_file_info(path: &Path) -> io::Result<(Exif, u32, Option<(u32, u32)>)> {
-    let head = jpeg::head(path)?;
-    let size = jpeg::size(&head);
-    let Some(r) = jpeg::app1(&head, b"Exif\0\0") else { return Ok((Exif::default(), 1, size)) };
-    let (mut t, first) = Tiff::open_at(File::open(path)?, r.start as u64)?;
+/// A JPEG's EXIF, orientation and pixel size, from its first segments (`jpeg::head`).
+pub fn jpeg_info(head: &[u8]) -> io::Result<(Exif, u32, Option<(u32, u32)>)> {
+    let size = jpeg::size(head);
+    let Some(r) = jpeg::app1(head, b"Exif\0\0") else { return Ok((Exif::default(), 1, size)) };
+    let (mut t, first) = Tiff::in_memory(head[r].to_vec())?;
     let ifd0 = t.ifd(first)?;
     Ok((exif(&mut t, &ifd0), ifd0.one(274).unwrap_or(1), size))
 }
@@ -388,7 +410,7 @@ mod tests {
         }) else {
             return eprintln!("skipped: no local JPEG in {}", dir.display());
         };
-        let (exif, orientation, size) = jpeg_file_info(&jpg).unwrap();
+        let (exif, orientation, size) = jpeg_info(&jpeg::head(&jpg).unwrap()).unwrap();
         assert!(exif.created.is_some() && exif.camera.is_some(), "{exif:?}");
         assert!((1..=8).contains(&orientation));
         assert!(size.is_some_and(|(w, h)| w > 100 && h > 100), "{size:?}");

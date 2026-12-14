@@ -110,10 +110,24 @@ interface AppState {
   queueDownloads: (paths: string[]) => void;
 }
 
+/** The new listing, with each file that didn't change kept as the object it was (and the old array itself when
+ * nothing did), so a reload re-renders only what changed. */
+export function unchanged(old: FileEntry[], listed: FileEntry[]): FileEntry[] {
+  const before = new Map(old.map((f) => [f.path, f]));
+  const files = listed.map((f) => {
+    const o = before.get(f.path);
+    return o && JSON.stringify(o) === JSON.stringify(f) ? o : f;
+  });
+  return files.length === old.length && files.every((f, i) => f === old[i]) ? old : files;
+}
+
 export const useApp = create<AppState>()(
   persist(
     (set, get) => {
+      let asked = 0; // listings asked for
+      let shown = 0; // the newest listing applied: an older one that arrives later is dropped
       async function load(path: string, history: Pick<AppState, "back" | "forward">) {
+        const n = ++asked;
         const same = path === get().folder;
         set({
           ...history,
@@ -131,8 +145,10 @@ export const useApp = create<AppState>()(
           .then((stacks) => get().folder === path && set({ stacks }))
           .catch((e) => get().folder === path && get().notify(String(e), true));
         try {
-          const [files, folders] = await Promise.all([api.listFiles(path), api.subfolders(path).catch(() => [] as Folder[])]);
-          if (get().folder !== path) return; // ignore answers for a folder already left
+          const [listed, folders] = await Promise.all([api.listFiles(path), api.subfolders(path).catch(() => [] as Folder[])]);
+          if (get().folder !== path || n < shown) return; // ignore answers for a folder already left, or outdated
+          shown = n;
+          const files = unchanged(get().files, listed);
           // A DNG whose preview Camera Raw rendered after the paste is up to date again.
           const pasted = { ...get().pasted };
           const renewed = files.filter((f) => pasted[f.path] && (f.preview?.date ?? 0) >= pasted[f.path]);

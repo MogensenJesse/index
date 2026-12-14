@@ -5,12 +5,12 @@ use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use serde::Serialize;
 
 use crate::dates::unix;
-use crate::{tiff, xmp};
+use crate::{jpeg, tiff, xmp};
 
 const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4; // FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
 /// Cloud placeholders (QSync, OneDrive, ...): the content lives elsewhere, and reading even one byte makes the sync
@@ -189,7 +189,13 @@ impl Default for Meta {
 /// reloads every time a file in it changes, and this keeps that from re-reading every photo. A download changes only
 /// the online-only flag, so it's part of the key.
 // ponytail: grows by one entry per photo seen this session; fine for browsing, bound it if memory ever shows up.
-pub type MetaCache = Mutex<HashMap<PathBuf, ((u64, u64, u64, bool), Meta, Option<Render>)>>;
+/// Files read at once when a folder lists photos it hasn't read before.
+const READERS: usize = 16;
+
+/// What a cached read is still good for: the file's write time (in 100 ns steps, so two edits within one second
+/// differ) and size, its sidecar's write time and size, and whether it's online-only.
+type Stamp = (u64, u64, Option<(u64, u64)>, bool);
+pub type MetaCache = Mutex<HashMap<PathBuf, (Stamp, Meta, Option<Render>)>>;
 
 pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
     let entries: Vec<(fs::DirEntry, fs::Metadata)> = fs::read_dir(path)?
@@ -197,16 +203,17 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
         .filter_map(|e| e.metadata().ok().map(|m| (e, m)))
         .filter(|(_, m)| m.is_file() && m.file_attributes() & HIDDEN_OR_SYSTEM == 0)
         .collect();
-    // Sidecars by lower-case stem: (modified, online-only). A raw file's rating and label live in its sidecar.
-    let sidecars: HashMap<String, (u64, bool)> = entries
+    // Sidecars by lower-case stem: (write time, size, online-only). A raw file's rating and label live in its sidecar.
+    let sidecars: HashMap<String, (u64, u64, bool)> = entries
         .iter()
         .filter_map(|(e, m)| {
             let lower = e.file_name().to_string_lossy().to_lowercase();
             let stem = lower.strip_suffix(".xmp")?.to_string();
-            Some((stem, (m.modified().map(unix).unwrap_or(0), online_only(m))))
+            Some((stem, (m.last_write_time(), m.len(), online_only(m))))
         })
         .collect();
     let mut files = Vec::new();
+    let mut todo = Vec::new(); // (index in files, stamp, extension, sidecar) of files the cache doesn't know
     for (entry, meta) in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         let lower = name.to_lowercase();
@@ -221,14 +228,13 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
         let raw = RAW_EXT.contains(&ext);
         let stem = lower.rsplit_once('.').map_or(lower.as_str(), |(s, _)| s);
         // A sidecar on this PC counts even when its raw file is online-only.
-        let sidecar = sidecars.get(stem).filter(|&&(_, off)| raw && !off).map(|&(t, _)| t);
-        let stamp = (modified, meta.len(), sidecar.unwrap_or(0), online);
+        let sidecar = sidecars.get(stem).filter(|&&(.., off)| raw && !off).map(|&(t, len, _)| (t, len));
+        let stamp = (meta.last_write_time(), meta.len(), sidecar, online);
         let known = cache.lock().unwrap().get(&path).filter(|c| c.0 == stamp).map(|c| (c.1.clone(), c.2));
-        let (m, preview) = known.unwrap_or_else(|| {
-            let read = read(&path, ext, raw, online, modified, sidecar.map(|_| path.with_extension("xmp")));
-            cache.lock().unwrap().insert(path.clone(), (stamp, read.0.clone(), read.1));
-            read
-        });
+        if known.is_none() {
+            todo.push((files.len(), stamp, ext.to_string(), sidecar.is_some()));
+        }
+        let (m, preview) = known.unwrap_or_default();
         files.push(FileEntry {
             name,
             path: path.to_string_lossy().into_owned(),
@@ -240,6 +246,29 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
             preview,
             meta: m,
         });
+    }
+    // New files are read several at once: each takes a few small reads, which wait on the disk (or the network)
+    // far longer than they take to parse.
+    let next = AtomicUsize::new(0);
+    let read: Vec<_> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..todo.len().min(READERS))
+            .map(|_| {
+                s.spawn(|| {
+                    let mut done = Vec::new();
+                    while let Some(&(i, stamp, ref ext, sidecar)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let (f, path) = (&files[i], Path::new(&files[i].path));
+                        done.push((i, stamp, read(path, ext, f.raw, f.online, f.modified, sidecar.then(|| path.with_extension("xmp")))));
+                    }
+                    done
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+    });
+    let mut cache = cache.lock().unwrap();
+    for (i, stamp, (m, preview)) in read {
+        cache.insert(PathBuf::from(&files[i].path), (stamp, m.clone(), preview));
+        (files[i].meta, files[i].preview) = (m, preview);
     }
     Ok(files)
 }
@@ -261,15 +290,20 @@ fn read(path: &Path, ext: &str, raw: bool, online: bool, modified: u64, sidecar:
             m.exif = i.exif;
         }
     } else if !online && matches!(ext, "jpg" | "jpeg") {
-        if let Ok((exif, orientation, size)) = tiff::jpeg_file_info(path) {
+        // One read for EXIF, size and XMP.
+        let head = jpeg::head(path).unwrap_or_default();
+        if let Ok((exif, orientation, size)) = tiff::jpeg_info(&head) {
             (m.exif, m.rotation) = (exif, orientation as i64);
             (m.width, m.height) = (size.map(|s| s.0 as i64), size.map(|s| s.1 as i64));
+        }
+        if let Some(x) = xmp::in_jpeg(&head) {
+            (m.rating, m.label) = xmp::rating_label(&x);
         }
         preview = Some(Render { date: modified, full: m.width.max(m.height).is_some_and(|e| e > 2048) });
     } else if !online && matches!(ext, "png" | "gif" | "webp" | "avif") {
         preview = Some(Render { date: modified, full: true });
     }
-    if !online && matches!(ext, "jpg" | "jpeg" | "tif" | "tiff") {
+    if !online && matches!(ext, "tif" | "tiff") {
         if let Some(x) = xmp::read(path).ok().flatten() {
             (m.rating, m.label) = xmp::rating_label(&x);
         }
@@ -339,6 +373,26 @@ mod tests {
         assert!(opens_in_camera_raw(Path::new("x.NEF")) && !opens_in_camera_raw(Path::new("x.mov")));
         assert!(is_raw(Path::new(r"C:\a\b.NEF")) && is_raw(Path::new("x.cr3")));
         assert!(!is_raw(Path::new("x.dng")) && !is_raw(Path::new("x.jpg")) && !is_raw(Path::new("nef")));
+    }
+
+    /// A second rating within the same second still shows: the cache knows the sidecar's time to 100 ns.
+    #[test]
+    fn quick_rerating_is_read_again() {
+        let dir = std::env::temp_dir().join(format!("index-rerate-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.nef"), b"x").unwrap();
+        let second = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let rate = |stars: u8, at: std::time::SystemTime| {
+            fs::write(dir.join("a.xmp"), format!(r#"<x xmp:Rating="{stars}"/>"#)).unwrap();
+            fs::File::options().write(true).open(dir.join("a.xmp")).unwrap().set_modified(at).unwrap();
+        };
+        let cache = MetaCache::default();
+        rate(1, second);
+        let first = list(&dir, &cache).unwrap()[0].meta.rating;
+        rate(2, second + Duration::from_millis(300));
+        let again = list(&dir, &cache).unwrap()[0].meta.rating;
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((first, again), (1, 2));
     }
 
     /// Index starts in the folder it showed last, or in the fallback (Pictures) once that folder is gone.

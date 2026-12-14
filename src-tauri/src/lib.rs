@@ -20,7 +20,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::http::{Response, StatusCode};
 use tauri::{Emitter, Manager, State};
@@ -40,6 +40,21 @@ struct AppState {
     clip: Mutex<Vec<xmp::Prop>>,
     /// The app's settings folder (the last folder shown is remembered there).
     config: PathBuf,
+    /// When the page was last told to reload the folder, and whether another reload waits for the poller.
+    reload: Mutex<(Option<Instant>, bool)>,
+}
+
+/// Asks the page to reload the open folder: at once, or within a second of the last time on the poller's next tick,
+/// so a run of downloads or conversions reloads it about once a second instead of once a file.
+pub(crate) fn folder_changed(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let mut reload = state.reload.lock().unwrap();
+    if reload.0.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+        *reload = (Some(Instant::now()), false);
+        let _ = app.emit("folder-changed", ());
+    } else {
+        reload.1 = true;
+    }
 }
 
 /// A file whose bytes aren't what its type promises.
@@ -141,16 +156,24 @@ struct Places {
     known: Vec<(PathBuf, &'static str)>,
 }
 
+// Folder reads run on the blocking pool: on a slow network drive they'd otherwise hold up the threads that answer
+// every other command.
 #[tauri::command]
 async fn subfolders(path: String) -> Result<Vec<fs::Folder>, String> {
-    fs::subfolders(Path::new(&path)).map_err(|e| e.to_string())
+    let run = move || fs::subfolders(Path::new(&path)).map_err(|e| e.to_string());
+    tauri::async_runtime::spawn_blocking(run).await.map_err(|e| e.to_string())?
 }
 
 /// The folder's files; a newly opened folder is also remembered for the next start.
 #[tauri::command]
-async fn list_files(path: String, state: State<'_, AppState>) -> Result<Vec<fs::FileEntry>, String> {
+async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileEntry>, String> {
     let path = PathBuf::from(path);
-    let files = fs::list(&path, &state.meta).map_err(|e| e.to_string())?;
+    let (handle, folder) = (app.clone(), path.clone());
+    let files = tauri::async_runtime::spawn_blocking(move || fs::list(&folder, &handle.state::<AppState>().meta))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    let state = app.state::<AppState>();
     let mut watched = state.watched.lock().unwrap();
     if *watched != path {
         fs::remember_folder(&state.config, &path);
@@ -160,9 +183,10 @@ async fn list_files(path: String, state: State<'_, AppState>) -> Result<Vec<fs::
 }
 
 /// The folder to start in: the last one shown while it still exists, else the user's Pictures folder.
+// Async (off the window's thread): checking a folder on a sleeping NAS can take seconds.
 #[tauri::command]
-fn start_folder(app: tauri::AppHandle, state: State<'_, AppState>) -> Option<PathBuf> {
-    fs::start_folder(&state.config, app.path().picture_dir().ok())
+async fn start_folder(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<PathBuf>, String> {
+    Ok(fs::start_folder(&state.config, app.path().picture_dir().ok()))
 }
 
 /// Converts raw files of one folder to DNG in the background, with `convert-progress` events; the originals move to
@@ -180,7 +204,7 @@ async fn convert_to_dng(paths: Vec<String>, app: tauri::AppHandle, state: State<
     std::thread::spawn(move || {
         convert::run(&exe, &files, |p| {
             let _ = app.emit("convert-progress", p);
-            let _ = app.emit("folder-changed", ()); // new DNGs in, originals out: the open folder reloads
+            folder_changed(&app); // new DNGs in, originals out: the open folder reloads
         });
         app.state::<AppState>().converting.store(false, Ordering::SeqCst);
     });
@@ -203,7 +227,7 @@ async fn export_photos(paths: Vec<String>, rows: Vec<export::Row>, dest: String,
         export::run(convert::converter().as_deref(), &files, &rows, Path::new(&dest), |p| {
             let _ = app.emit("export-progress", p);
             if p.finished {
-                let _ = app.emit("folder-changed", ()); // the Export folder may be new in the open folder
+                folder_changed(&app); // the Export folder may be new in the open folder
             }
         });
         app.state::<AppState>().exporting.store(false, Ordering::SeqCst);
@@ -295,13 +319,13 @@ async fn delete_files(paths: Vec<String>, permanent: bool, app: tauri::AppHandle
 
 /// Makes a new folder in `parent`; returns its path.
 #[tauri::command]
-fn new_folder(parent: String) -> Result<PathBuf, String> {
+async fn new_folder(parent: String) -> Result<PathBuf, String> {
     files::new_folder(Path::new(&parent))
 }
 
 /// Renames a folder, or a photo with its sidecar (`name` without the extension); returns the new path.
 #[tauri::command]
-fn rename_item(path: String, name: String) -> Result<PathBuf, String> {
+async fn rename_item(path: String, name: String) -> Result<PathBuf, String> {
     files::rename(Path::new(&path), &name)
 }
 
@@ -355,7 +379,10 @@ fn poll_changes(app: tauri::AppHandle) {
             settling = true;
         } else if settling {
             settling = false;
-            let _ = app.emit("folder-changed", ());
+            folder_changed(&app);
+        }
+        if std::mem::take(&mut state.reload.lock().unwrap().1) {
+            folder_changed(&app);
         }
         last = (folder, sig);
     }
@@ -388,6 +415,7 @@ pub fn run() {
                 exporting: AtomicBool::new(false),
                 clip: Mutex::default(),
                 config,
+                reload: Mutex::default(),
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || poll_changes(handle));

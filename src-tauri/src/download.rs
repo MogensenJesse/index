@@ -75,7 +75,7 @@ pub fn worker(app: AppHandle) {
             let _ = app.emit("download", event("done"));
         }
         queue.finished(&path);
-        let _ = app.emit("folder-changed", ()); // the open folder reloads and shows the file's previews
+        crate::folder_changed(&app); // the open folder reloads and shows the file's previews
     }
 }
 

@@ -43,11 +43,13 @@ pub fn read(path: &Path) -> Result<Option<String>, String> {
     Ok(match store(path)? {
         Store::Sidecar(side) => fs::read_to_string(&side).ok(),
         Store::Tiff => tiff::xmp(path).map_err(|e| e.to_string())?,
-        Store::Jpeg => {
-            let head = jpeg::head(path).map_err(|e| e.to_string())?;
-            jpeg::app1(&head, JPEG_XMP).map(|r| String::from_utf8_lossy(&head[r]).trim_end_matches('\0').to_string())
-        }
+        Store::Jpeg => in_jpeg(&jpeg::head(path).map_err(|e| e.to_string())?),
     })
+}
+
+/// The XMP in a JPEG's first segments (`jpeg::head`).
+pub fn in_jpeg(head: &[u8]) -> Option<String> {
+    jpeg::app1(head, JPEG_XMP).map(|r| String::from_utf8_lossy(&head[r]).trim_end_matches('\0').to_string())
 }
 
 /// Reads the photo's XMP (or an empty one), lets `change` rewrite it, and writes it back.
