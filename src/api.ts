@@ -67,7 +67,7 @@ export const api = {
   /** The folder to start in: the last one shown while it still exists, else Pictures. */
   startFolder: () => invoke<string | null>("start_folder"),
   /** Starts converting raw files of one folder to DNG; progress arrives through onConvertProgress. */
-  convertToDng: (paths: string[]) => invoke<void>("convert_to_dng", { paths }),
+  convertToDng: (paths: string[], compression: Compression) => invoke<void>("convert_to_dng", { paths, compression }),
   onConvertProgress: (handler: (p: ConvertProgress) => void) => listen<ConvertProgress>("convert-progress", (e) => handler(e.payload)),
   /** Starts exporting photos into `dest`, once per row; progress arrives through onExportProgress. */
   exportPhotos: (paths: string[], rows: ExportRowJob[], dest: string) => invoke<void>("export_photos", { paths, rows, dest }),
@@ -86,7 +86,7 @@ export const api = {
   namesIn: (folders: string[]) => invoke<string[][]>("names_in", { folders }),
   /** Copies [from, to] pairs, never over a file, then converts the raw files to DNG when `dng`; progress arrives
    * through onImportProgress. */
-  importFiles: (pairs: [string, string][], dng: boolean) => invoke<void>("import_files", { pairs, dng }),
+  importFiles: (pairs: [string, string][], dng: Compression | null) => invoke<void>("import_files", { pairs, dng }),
   /** Stops the import after the file being copied. */
   stopImport: () => invoke<void>("stop_import"),
   onImportProgress: (handler: (p: ImportProgress) => void) => listen<ImportProgress>("import-progress", (e) => handler(e.payload)),
@@ -151,6 +151,10 @@ export interface StyleProgress {
   done: number;
   total: number;
 }
+
+/** How DNGs are compressed (convert.rs): rounded under the noise then lossless JPEG XL, lossless JPEG XL, or the
+ * classic lossless JPEG older apps open. */
+export type Compression = "rounded" | "lossless" | "classic";
 
 export interface ImportProgress {
   total: number;

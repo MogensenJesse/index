@@ -3,12 +3,14 @@
 // the copying: import.rs.
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type FileEntry, type ImportProgress } from "../api";
+import { api, type Compression, type FileEntry, type ImportProgress } from "../api";
 import { taken } from "../arrange";
+import { COMPRESSIONS } from "../components/ConvertButton";
 import { Photo } from "../components/Photo";
 import { formatBytes, plural } from "../format";
+import { GLYPH, Icon } from "../icons";
 import { useApp } from "../store";
-import { foldersOf, importProblem, planImport, type ImportOptions } from "./importPlan";
+import { FOLDER_CHOICES, NAME_CHOICES, commonFolder, foldersOf, importProblem, planImport, type Choice, type ImportOptions } from "./importPlan";
 import { useDialog } from "./useDialog";
 
 const TILE = 128; // px, a tile with its name
@@ -39,7 +41,7 @@ export function ImportDialog() {
   const [files, setFiles] = useState<FileEntry[] | null>(null); // null while the card is read
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [progress, setProgress] = useState<ImportProgress | null>(null);
-  const goesTo = useRef<string | null>(null); // the first folder photos go to, opened afterwards
+  const goesTo = useRef<string | null>(null); // the folder that holds the photos, opened afterwards
   const running = !!progress && !progress.finished;
 
   // Opening: the cards that are in, the first one chosen.
@@ -73,7 +75,7 @@ export function ImportDialog() {
     return () => void off.then((unlisten) => unlisten());
   }, []);
 
-  // Done: the folder the photos went to opens, unless something needs reading first.
+  // Done: the photos' folder opens as chosen, unless something needs reading first.
   useEffect(() => {
     if (!progress?.finished) return;
     const s = useApp.getState();
@@ -81,7 +83,9 @@ export function ImportDialog() {
     if (progress.failed.length) return s.notify(`${plural(progress.failed.length, "problem")} getting photos${stopped}`, true);
     s.notify(`Got ${plural(progress.done, "file")}${stopped}`);
     close();
-    if (goesTo.current) s.open(goesTo.current);
+    const where = goesTo.current;
+    if (where && s.importOptions.after === "index") s.open(where);
+    if (where && s.importOptions.after === "explorer") api.reveal(where, true).catch((e) => s.notify(String(e), true));
   }, [progress?.finished]);
 
   const days = useMemo(() => byDay(files ?? []), [files]);
@@ -103,9 +107,9 @@ export function ImportDialog() {
       const names = await api.namesIn(folders);
       const existing = new Map(folders.map((f, i) => [f.toLowerCase(), new Set(names[i].map((n) => n.toLowerCase()))]));
       const final = planImport(chosen, options, existing);
-      goesTo.current = foldersOf(final)[0] ?? null;
+      goesTo.current = commonFolder(foldersOf(final));
       setProgress({ total: final.length, done: 0, bytes: 0, totalBytes: 0, converting: null, failed: [], finished: false });
-      await api.importFiles(final.map((c) => [c.from.path, c.to]), options.dng);
+      await api.importFiles(final.map((c) => [c.from.path, c.to]), options.dng ? s.dngCompression : null);
     } catch (e) {
       setProgress(null);
       s.notify(String(e), true);
@@ -143,9 +147,10 @@ export function ImportDialog() {
       <p className="dim">
         {files === null && source ? "Reading the card…" : files ? `${chosen.length} of ${plural(files.length, "photo")} ticked, ${formatBytes(size)}` : "Put a memory card in, or choose a folder."}
       </p>
-      <Grid days={days} picked={picked} toggle={toggle} />
-      <Options options={options} change={change} chooseDest={chooseDest} disabled={running} />
-      {plan[0] && <p className="dim first">First: {plan[0].to}</p>}
+      <div className="import-body">
+        <Grid days={days} picked={picked} toggle={toggle} />
+        <Options options={options} example={plan[0]?.to.slice(options.dest.replace(/[\\/]+$/, "").length + 1)} change={change} chooseDest={chooseDest} disabled={running} />
+      </div>
       {progress && <Progress p={progress} />}
       {why && <p className="error">{why}</p>}
       <div className="dialog-actions">
@@ -168,6 +173,13 @@ export function ImportDialog() {
 /** The photos by day, a tick box on each and on each day; only the rows in view are drawn. */
 function Grid({ days, picked, toggle }: { days: Day[]; picked: Set<string>; toggle: (paths: string[], on: boolean) => void }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const [folded, setFolded] = useState<Set<string>>(new Set()); // days shown as their heading only
+  const fold = (key: string) =>
+    setFolded((f) => {
+      const next = new Set(f);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = scroller.current;
@@ -178,8 +190,12 @@ function Grid({ days, picked, toggle }: { days: Day[]; picked: Set<string>; togg
   }, []);
   const cols = Math.max(1, Math.floor((width - 16 + GAP) / (TILE + GAP)));
   const rows = useMemo<Row[]>(
-    () => days.flatMap((day) => [{ day }, ...Array.from({ length: Math.ceil(day.files.length / cols) }, (_, i) => ({ files: day.files.slice(i * cols, (i + 1) * cols) }))]),
-    [days, cols],
+    () =>
+      days.flatMap((day) => [
+        { day },
+        ...(folded.has(day.key) ? [] : Array.from({ length: Math.ceil(day.files.length / cols) }, (_, i) => ({ files: day.files.slice(i * cols, (i + 1) * cols) }))),
+      ]),
+    [days, cols, folded],
   );
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -195,7 +211,7 @@ function Grid({ days, picked, toggle }: { days: Day[]; picked: Set<string>; togg
           const row = rows[v.index];
           return (
             <div key={v.key} className="import-row" style={{ transform: `translateY(${v.start}px)`, height: v.size }}>
-              {"day" in row ? <DayHead day={row.day} picked={picked} toggle={toggle} /> : row.files.map((f) => (
+              {"day" in row ? <DayHead day={row.day} picked={picked} toggle={toggle} open={!folded.has(row.day.key)} fold={() => fold(row.day.key)} /> : row.files.map((f) => (
                 <label key={f.path} className="pick" title={f.name}>
                   <span className="fit"><Photo file={f} sizes={["thumb"]} /></span>
                   <span className="pick-name">
@@ -212,56 +228,110 @@ function Grid({ days, picked, toggle }: { days: Day[]; picked: Set<string>; togg
   );
 }
 
-function DayHead({ day, picked, toggle }: { day: Day; picked: Set<string>; toggle: (paths: string[], on: boolean) => void }) {
+function DayHead({ day, picked, toggle, open, fold }: { day: Day; picked: Set<string>; toggle: (paths: string[], on: boolean) => void; open: boolean; fold: () => void }) {
   const on = day.files.filter((f) => picked.has(f.path)).length;
   return (
-    <label className="day">
-      <input
-        type="checkbox"
-        className="check"
-        checked={on === day.files.length}
-        ref={(el) => void (el && (el.indeterminate = on > 0 && on < day.files.length))}
-        onChange={(e) => toggle(day.files.map((f) => f.path), e.target.checked)}
-      />
-      <span>{day.label}</span>
-      <span className="dim">{on === day.files.length ? plural(on, "photo") : `${on} of ${day.files.length}`}</span>
-    </label>
+    <div className="day">
+      <button className="btn ghost icon sm" aria-expanded={open} title={open ? "Hide this day's photos" : "Show this day's photos"} onClick={fold}>
+        <Icon glyph={open ? GLYPH.chevronDown : GLYPH.chevronRight} />
+      </button>
+      <label>
+        <input
+          type="checkbox"
+          className="check"
+          checked={on === day.files.length}
+          ref={(el) => void (el && (el.indeterminate = on > 0 && on < day.files.length))}
+          onChange={(e) => toggle(day.files.map((f) => f.path), e.target.checked)}
+        />
+        <span>{day.label}</span>
+        <span className="dim">{on === day.files.length ? plural(on, "photo") : `${on} of ${day.files.length}`}</span>
+      </label>
+    </div>
   );
 }
 
-function Options({ options: o, change, chooseDest, disabled }: { options: ImportOptions; change: (o: Partial<ImportOptions>) => void; chooseDest: () => void; disabled: boolean }) {
-  const text = (key: "folderTemplate" | "name" | "template", label: string, off = false) => (
-    <input type="text" aria-label={label} placeholder={label} className="field grow" value={o[key]} disabled={disabled || off} spellCheck={false} onChange={(e) => change({ [key]: e.target.value })} />
-  );
+/** Where the photos go and what they're called, as Bridge's Save options: one dropdown per choice, and under it a field
+ * only for what that choice needs. */
+function Options({ options: o, example, change, chooseDest, disabled }: { options: ImportOptions; example?: string; change: (o: Partial<ImportOptions>) => void; chooseDest: () => void; disabled: boolean }) {
+  const compression = useApp((s) => s.dngCompression);
+  const custom = <input type="text" aria-label="Custom name" placeholder="Custom name" className="field name" value={o.name} spellCheck={false} onChange={(e) => change({ name: e.target.value })} />;
+  const named = o.rename && o.template.includes("{shoot}");
+  const numbered = o.rename && o.template.includes("{n}");
   return (
     <fieldset className="import-options" disabled={disabled}>
+      <h3>Save options</h3>
+      <span className="opt">Location</span>
       <div className="row">
-        <span className="opt">Location</span>
-        <span className="field grow path" title={o.dest}>{o.dest || "Not chosen"}</span>
+        <span className="grow path" title={o.dest}>{o.dest.replace(/\\/g, "\\\u200b") || "Not chosen"}</span>
         <button className="btn" onClick={chooseDest}>Choose…</button>
       </div>
-      <div className="row">
-        <label className="opt"><input type="checkbox" className="check" checked={o.subfolders} onChange={(e) => change({ subfolders: e.target.checked })} /> Subfolders</label>
-        {text("folderTemplate", "{yyyy} {mm} {dd} {name}", !o.subfolders)}
-        {text("name", "Name", !o.subfolders)}
-      </div>
-      <div className="row">
-        <label className="opt"><input type="checkbox" className="check" checked={o.rename} onChange={(e) => change({ rename: e.target.checked })} /> Rename</label>
-        {text("template", "{name} {date} {time} {n}", !o.rename)}
-        <label>
-          {"{n}"} from
-          <input type="number" min={0} className="field" value={o.start} disabled={!o.rename} onChange={(e) => change({ start: Math.max(0, Number(e.target.value)) })} />
-        </label>
-        <label>
-          digits
-          <input type="number" min={1} max={8} className="field" value={o.digits} disabled={!o.rename} onChange={(e) => change({ digits: Math.min(8, Math.max(1, Number(e.target.value))) })} />
-        </label>
-      </div>
-      <div className="row">
-        <label className="opt"><input type="checkbox" className="check" checked={o.dng} onChange={(e) => change({ dng: e.target.checked })} /> Convert raw files to DNG</label>
-        <span className="dim">half size, originals into an Originals folder, as the Convert button does</span>
-      </div>
+      <span className="opt">Create subfolders</span>
+      <Templates label="Create subfolders" none="None" choices={FOLDER_CHOICES} on={o.subfolders} template={o.folderTemplate} tokens="{yyyy} {mm} {dd} {shoot}" set={(on, t) => change({ subfolders: on, folderTemplate: t ?? o.folderTemplate })} />
+      {o.subfolders && o.folderTemplate.includes("{shoot}") && custom}
+      <span className="opt">Rename files</span>
+      <Templates label="Rename files" none="Do not rename" choices={NAME_CHOICES} on={o.rename} template={o.template} tokens="{name} {date} {time} {n} {shoot}" set={(on, t) => change({ rename: on, template: t ?? o.template })} />
+      {(named || numbered) && (
+        <div className="row">
+          {named && !(o.subfolders && o.folderTemplate.includes("{shoot}")) && custom}
+          {named && o.subfolders && o.folderTemplate.includes("{shoot}") && <span className="grow dim">The subfolder's custom name</span>}
+          {named && numbered && <span>+</span>}
+          {numbered && (
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label="First number"
+              title="The first number; as many digits as you type here"
+              className="field number"
+              value={String(o.start).padStart(o.digits, "0")}
+              onChange={(e) => /^\d{1,8}$/.test(e.target.value) && change({ start: Number(e.target.value), digits: e.target.value.length })}
+            />
+          )}
+        </div>
+      )}
+      {example && <span className="dim">Example: {example}</span>}
+      <span className="opt">Convert raw files to DNG</span>
+      <select
+        className="field"
+        aria-label="Convert raw files to DNG"
+        value={o.dng ? compression : "none"}
+        onChange={(e) => (e.target.value === "none" ? change({ dng: false }) : (change({ dng: true }), useApp.setState({ dngCompression: e.target.value as Compression })))}
+      >
+        <option value="none">Don't convert</option>
+        {COMPRESSIONS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+      </select>
+      <span className="dim">{o.dng ? `${COMPRESSIONS.find((c) => c.id === compression)?.hint} The raw files go into an Originals subfolder.` : "Raw files are copied as they are."}</span>
+      <span className="opt">When done</span>
+      <select className="field" aria-label="When done" value={o.after} onChange={(e) => change({ after: e.target.value as ImportOptions["after"] })}>
+        <option value="index">Open the photos' folder here</option>
+        <option value="explorer">Open the photos' folder in Explorer</option>
+        <option value="stay">Stay where I am</option>
+      </select>
     </fieldset>
+  );
+}
+
+/** A dropdown of named templates; Advanced… shows the template itself to edit. */
+function Templates({ label, none, choices, on, template, tokens, set }: { label: string; none: string; choices: Choice[]; on: boolean; template: string; tokens: string; set: (on: boolean, template?: string) => void }) {
+  const [own, setOwn] = useState(() => !choices.some((c) => c.template === template));
+  const value = !on ? "none" : own || !choices.some((c) => c.template === template) ? "advanced" : template;
+  return (
+    <>
+      <select
+        className="field"
+        aria-label={label}
+        value={value}
+        onChange={(e) => {
+          const v = e.target.value;
+          setOwn(v === "advanced");
+          set(v !== "none", v === "none" || v === "advanced" ? undefined : v);
+        }}
+      >
+        <option value="none">{none}</option>
+        {choices.map((c) => <option key={c.template} value={c.template}>{c.label}</option>)}
+        <option value="advanced">Advanced…</option>
+      </select>
+      {value === "advanced" && <input type="text" aria-label={`${label}: template`} placeholder={tokens} className="field" value={template} spellCheck={false} onChange={(e) => set(true, e.target.value)} />}
+    </>
   );
 }
 

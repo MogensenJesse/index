@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { file } from "../testing";
-import { IMPORT_DEFAULTS, folderOf, foldersOf, importProblem, planImport } from "./importPlan";
+import { FOLDER_CHOICES, IMPORT_DEFAULTS, NAME_CHOICES, commonFolder, folderOf, foldersOf, importProblem, nameOf, planImport } from "./importPlan";
 
 describe("getting photos from a card", () => {
   const card = (name: string, created: string, folder = "100NIKON") => ({ ...file(name, { created }), path: `E:\\DCIM\\${folder}\\${name}` });
@@ -15,6 +15,26 @@ describe("getting photos from a card", () => {
     expect(folderOf(nef, { ...o, name: "" })).toBe("D:\\Photos\\2026 08\\_RAW");
     expect(folderOf(nef, { ...o, folderTemplate: "{yyyy}/{mm}-{dd}" })).toBe("D:\\Photos\\2026\\08-18");
     expect(folderOf(nef, { ...o, subfolders: false })).toBe("D:\\Photos");
+  });
+
+  test("afterwards, the folder that holds all the photos opens", () => {
+    expect(commonFolder(["D:\\Photos\\2026 08 Schotland\\_RAW"])).toBe("D:\\Photos\\2026 08 Schotland\\_RAW");
+    expect(commonFolder(["D:\\Photos\\2026 08 Schotland\\_RAW", "D:\\photos\\2026 09 Schotland\\_RAW"])).toBe("D:\\Photos");
+    expect(commonFolder(["D:\\2026-08-18", "D:\\2026-08-19"])).toBe("D:\\");
+    expect([commonFolder(["C:\\A", "D:\\A"]), commonFolder([])]).toEqual([null, null]);
+  });
+
+  test("each choice makes what its label says, the custom name in folders and file names", () => {
+    const folders = FOLDER_CHOICES.map((c) => folderOf(nef, { ...o, folderTemplate: c.template }).slice("D:\\Photos\\".length));
+    expect(folders).toEqual(["Schotland", "20260818", "2026-08-18", "2026\\2026-08-18", "2026\\08", "2026 08 Schotland", "2026 08 Schotland\\_RAW"]);
+    expect(NAME_CHOICES.map((c) => nameOf(nef, { ...o, template: c.template }, 7))).toEqual([
+      "20260818_0007",
+      `20260818_${nameOf(nef, { ...o, template: "{time}" }, 7)}`,
+      "Schotland_0007",
+      "20260818_Schotland_0007",
+      "20260818_DSC_0001",
+    ]);
+    expect(importProblem(planImport([nef], o), { ...o, name: "", template: "{shoot}_{n}" })).toBe("Type a custom name: the file names use it");
   });
 
   test("a RAW+JPEG pair shares one new name; the same camera name in another card folder doesn't", () => {

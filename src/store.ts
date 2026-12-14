@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { api, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
+import { api, type Compression, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
 import { IMPORT_DEFAULTS, type ImportOptions } from "./dialogs/importPlan";
 
@@ -86,6 +86,8 @@ interface AppState {
   notify: (text: string, error?: boolean, action?: Notice["action"]) => void;
   /** Get photos' choices (see importPlan.ts), remembered. */
   importOptions: ImportOptions;
+  /** How the Convert button and Get photos compress DNGs. */
+  dngCompression: Compression;
   /** Rating and/or label on these files: shown at once, written to their XMP, put back if that fails. */
   setMeta: (paths: string[], change: { rating?: number; label?: string | null }) => Promise<void>;
   goBack: () => void;
@@ -140,6 +142,9 @@ export function filledIn(files: FileEntry[], read: Map<string, FileEntry>): File
     return r && r.modified === f.modified && r.bytes === f.bytes ? r : f;
   });
 }
+
+/** The settings remembered between runs. */
+const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression });
 
 export const useApp = create<AppState>()(
   persist(
@@ -230,6 +235,7 @@ export const useApp = create<AppState>()(
         fetchedFor: null,
         notice: null,
         importOptions: IMPORT_DEFAULTS,
+        dngCompression: "rounded",
         menu: null,
         dialog: null,
         clip: null,
@@ -382,7 +388,19 @@ export const useApp = create<AppState>()(
     {
       name: "index",
       // The folder is remembered by the app itself (see startFolder), not here.
-      partialize: (s) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions }),
+      partialize: kept,
+      // 1: Get photos converts to DNG unless you say not to, and its custom name is {shoot} (it was {name} in folders).
+      version: 1,
+      // A Get photos choice added since the settings were saved starts at its default.
+      merge: (saved, current) => {
+        const s = saved as Partial<ReturnType<typeof kept>>;
+        return { ...current, ...s, importOptions: { ...current.importOptions, ...s.importOptions } };
+      },
+      migrate: (saved, version) => {
+        const s = saved as ReturnType<typeof kept>;
+        const o = s.importOptions;
+        return version < 1 && o ? { ...s, importOptions: { ...o, dng: true, folderTemplate: o.folderTemplate.split("{name}").join("{shoot}") } } : s;
+      },
     },
   ),
 );

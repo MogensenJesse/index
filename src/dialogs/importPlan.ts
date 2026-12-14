@@ -9,29 +9,62 @@ export interface ImportOptions {
   /** The folder the photos go to (or their dated subfolders in it). */
   dest: string;
   subfolders: boolean;
-  /** {yyyy} {mm} {dd} from each photo's shot date and {name} for `name`; \ makes a folder in a folder. */
+  /** {yyyy} {mm} {dd} from each photo's shot date and {shoot}, the custom name; \ makes a folder in a folder. */
   folderTemplate: string;
+  /** The custom name: {shoot} in both templates. */
   name: string;
   rename: boolean;
-  /** As Batch rename: {name} (the camera's), {date}, {time} and {n}, from `start` with `digits` digits. */
+  /** As Batch rename: {name} (the camera's), {date}, {time} and {n}, from `start` with `digits` digits; and {shoot}. */
   template: string;
   start: number;
   digits: number;
   /** Raw files become DNGs after copying (originals into Originals\). */
   dng: boolean;
+  /** When the photos are in: open their folder in Index or in Explorer, or neither. */
+  after: "index" | "explorer" | "stay";
 }
 
 export const IMPORT_DEFAULTS: ImportOptions = {
   dest: "",
   subfolders: true,
-  folderTemplate: "{yyyy} {mm} {name}\\_RAW",
+  folderTemplate: "{yyyy} {mm} {shoot}\\_RAW",
   name: "",
   rename: true,
   template: "{date}_{n}",
   start: 1,
   digits: 4,
-  dng: false,
+  dng: true,
+  after: "index",
 };
+
+/** A template under a name that says what it makes, as Bridge's Photo Downloader names them. */
+export interface Choice {
+  label: string;
+  template: string;
+}
+
+/** The subfolder choices; Advanced… (the template itself) is the dialog's. */
+export const FOLDER_CHOICES: Choice[] = [
+  { label: "Custom name", template: "{shoot}" },
+  { label: "Shot date (yyyymmdd)", template: "{yyyy}{mm}{dd}" },
+  { label: "Shot date (yyyy-mm-dd)", template: "{yyyy}-{mm}-{dd}" },
+  { label: "Shot year\\shot date (yyyy\\yyyy-mm-dd)", template: "{yyyy}\\{yyyy}-{mm}-{dd}" },
+  { label: "Shot year\\month (yyyy\\mm)", template: "{yyyy}\\{mm}" },
+  { label: "Shot month + custom name", template: "{yyyy} {mm} {shoot}" },
+  { label: "Shot month + custom name\\_RAW", template: "{yyyy} {mm} {shoot}\\_RAW" },
+];
+
+/** The file name choices; Advanced… (the template itself) is the dialog's. */
+export const NAME_CHOICES: Choice[] = [
+  { label: "Shot date + number (yyyymmdd_0001)", template: "{date}_{n}" },
+  { label: "Shot date and time (yyyymmdd_hhmmss)", template: "{date}_{time}" },
+  { label: "Custom name + number", template: "{shoot}_{n}" },
+  { label: "Shot date + custom name + number", template: "{date}_{shoot}_{n}" },
+  { label: "Shot date + camera's name", template: "{date}_{name}" },
+];
+
+/** A photo's new name (without its extension) from the file name template. */
+export const nameOf = (f: FileEntry, o: ImportOptions, n: number) => fill(o.template.split("{shoot}").join(o.name), f, n, o.digits);
 
 /** One file to copy: from the card to its full new path. */
 export interface Copy {
@@ -43,7 +76,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const base = (o: ImportOptions) => o.dest.replace(/[\\/]+$/, "");
 const dirOf = (path: string) => path.slice(0, path.lastIndexOf("\\"));
 
-/** The folder a photo goes to: the destination, or its dated subfolder there. Spaces left by an empty {name} go. */
+/** The folder a photo goes to: the destination, or its dated subfolder there. Spaces left by an empty {shoot} go. */
 export function folderOf(f: FileEntry, o: ImportOptions) {
   if (!o.subfolders) return base(o);
   const t = new Date(taken(f) * 1000);
@@ -51,7 +84,7 @@ export function folderOf(f: FileEntry, o: ImportOptions) {
     .split("{yyyy}").join(String(t.getFullYear()))
     .split("{mm}").join(pad(t.getMonth() + 1))
     .split("{dd}").join(pad(t.getDate()))
-    .split("{name}").join(o.name);
+    .split("{shoot}").join(o.name);
   const parts = rel.split(/[\\/]/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
   return [base(o), ...parts].join("\\");
 }
@@ -82,10 +115,10 @@ export function planImport(files: FileEntry[], o: ImportOptions, existing = new 
     const free = (stem: string) => group.every((f) => !there.has((stem + ext(f)).toLowerCase()));
     let stem: string;
     if (o.rename && o.template.includes("{n}")) {
-      while (!free((stem = fill(o.template, group[0], n, o.digits)))) n++;
+      while (!free((stem = nameOf(group[0], o, n)))) n++;
       n++;
     } else {
-      const wanted = o.rename ? fill(o.template, group[0], n, o.digits) : withoutExt(group[0].name);
+      const wanted = o.rename ? nameOf(group[0], o, n) : withoutExt(group[0].name);
       stem = wanted;
       for (let k = 2; !free(stem); k++) stem = `${wanted}_${k}`;
     }
@@ -97,9 +130,11 @@ export function planImport(files: FileEntry[], o: ImportOptions, existing = new 
   return out;
 }
 
-/** Why the import can't start, or null: no destination, or a folder or file name Windows refuses. */
+/** Why the import can't start, or null: no destination, no custom name for file names that use one, or a folder or
+ * file name Windows refuses. */
 export function importProblem(plan: Copy[], o: ImportOptions): string | null {
   if (!base(o)) return "Choose where the photos go";
+  if (o.rename && o.template.includes("{shoot}") && !o.name.trim()) return "Type a custom name: the file names use it";
   for (const c of plan) {
     for (const part of c.to.slice(base(o).length + 1).split("\\")) {
       const why = invalid(part);
@@ -107,6 +142,20 @@ export function importProblem(plan: Copy[], o: ImportOptions): string | null {
     }
   }
   return null;
+}
+
+/** The folder that holds all of these: the one folder, or the nearest folder they're all in; null on several drives. */
+export function commonFolder(folders: string[]) {
+  const [first, ...rest] = folders.map((f) => f.split("\\"));
+  if (!first) return null;
+  let n = first.length;
+  for (const p of rest) {
+    let i = 0;
+    while (i < n && i < p.length && p[i].toLowerCase() === first[i].toLowerCase()) i++;
+    n = i;
+  }
+  const path = first.slice(0, n).join("\\");
+  return /^[a-z]:$/i.test(path) ? `${path}\\` : path || null;
 }
 
 /** The folders a plan copies into, each once. */

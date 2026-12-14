@@ -138,18 +138,23 @@ html, body, #root { margin: 0; height: 100%; overflow: clip; }
 .dialog.import[open] { display: flex; flex-direction: column; }
 .import-head { margin: 0 0 6px; }
 .import-head h2 { margin: 0; }
-.import-grid { flex: 1; min-height: 160px; overflow: auto; margin: 0 -6px; padding: 0 6px; }
+.import-body { flex: 1; min-height: 0; display: flex; gap: 20px; }
+.import-grid { flex: 1; min-width: 0; overflow: auto; margin: 0 -6px; padding: 0 6px; }
 .import-row { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 8px; }
-.import-row .day { align-self: end; gap: 10px; padding-bottom: 6px; font-weight: 600; font-size: var(--text-small); }
+.import-row .day { display: flex; align-items: center; gap: 6px; align-self: end; padding-bottom: 6px; margin-left: -4px; font-weight: 600; font-size: var(--text-small); }
+.import-row .day label { gap: 10px; }
 .dialog label.pick { width: 128px; height: 128px; display: grid; grid-template-rows: 1fr auto; gap: 4px; align-items: stretch; }
 .pick .fit { min-height: 0; }
 .pick:has(.check:not(:checked)) .fit { opacity: 0.35; }
 .pick-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-small); }
 .pick-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.import-options { margin: 12px 0 0; padding: 0; border: 0; }
-.import-options .row { margin-top: 8px; }
-.import-options .opt { width: 120px; flex: none; }
-.import-options input[type="number"] { width: 64px; }
-.import-options .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
-.dialog p.first { margin: 10px 0 0; overflow-wrap: anywhere; }
+/* Save options: a column beside the photos, a label over each choice. */
+.import-options { width: 340px; flex: none; display: flex; flex-direction: column; gap: 6px; overflow: auto; margin: 0; padding: 0 0 0 20px; border: 0; border-left: 1px solid var(--line); min-width: 0; }
+.import-options h3 { margin: 0; font-size: var(--text-small); font-weight: 600; color: var(--text-1); }
+.import-options .opt { margin-top: 10px; font-size: var(--text-small); color: var(--text-2); }
+.import-options .row { margin-top: 0; gap: 8px; }
+.import-options .number { width: 72px; flex: none; }
+.import-options .row .name { flex: 1; min-width: 0; }
+.import-options .path { overflow-wrap: anywhere; font-size: var(--text-small); color: var(--text-1); }
+.import-options .dim { font-size: var(--text-small); color: var(--text-2); overflow-wrap: anywhere; }
 .import-progress { display: grid; gap: 6px; margin-top: 12px; font-size: var(--text-small); }

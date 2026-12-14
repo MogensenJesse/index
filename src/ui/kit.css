@@ -181,6 +181,9 @@ button.pill:hover { filter: brightness(1.12); }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); outline: none; }
 .menu-item:disabled { opacity: 0.4; }
 .menu-item .tick { width: 14px; color: var(--accent); }
+/* Split button: an action and a ▾ for its options, side by side. */
+.split { display: inline-flex; align-items: center; }
+.split > .btn.icon { margin-left: -6px; }
 .menu-label { padding: 8px 10px 4px; font-size: var(--text-caption); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
 .menu-sep { height: 1px; margin: 4px 6px; border: 0; background: var(--line-2); }
 .menu-note { max-width: 300px; margin: 6px 10px; color: var(--text-2); font-size: var(--text-small); line-height: 1.5; }

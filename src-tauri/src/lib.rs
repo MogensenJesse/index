@@ -250,11 +250,14 @@ async fn names_in(folders: Vec<String>) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Copies (source, target) pairs in the background, then converts the raw files to DNG when `dng` is set, with
+/// Copies (source, target) pairs in the background, then converts the raw files to DNG with `dng`'s compression, with
 /// `import-progress` events. Never overwrites (see import.rs).
 #[tauri::command]
-async fn import_files(pairs: Vec<(String, String)>, dng: bool, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    let exe = if dng { Some(convert::converter().ok_or("Adobe DNG Converter wasn't found. Install it (free, from adobe.com), or untick Convert to DNG.")?) } else { None };
+async fn import_files(pairs: Vec<(String, String)>, dng: Option<convert::Compression>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let exe = match dng {
+        Some(c) => Some((convert::converter().ok_or("Adobe DNG Converter wasn't found. Install it (free, from adobe.com), or untick Convert to DNG.")?, c)),
+        None => None,
+    };
     let pairs: Vec<(PathBuf, PathBuf)> = pairs.into_iter().map(|(s, t)| (PathBuf::from(s), PathBuf::from(t))).collect();
     if pairs.iter().any(|(s, t)| !s.is_file() || !t.is_absolute()) {
         return Err("Some photos are no longer on the card.".into());
@@ -268,7 +271,7 @@ async fn import_files(pairs: Vec<(String, String)>, dng: bool, app: tauri::AppHa
         if exe.is_some() {
             state.converting.store(true, Ordering::SeqCst);
         }
-        import::run(&pairs, exe.as_deref(), &state.stop_import, |p| {
+        import::run(&pairs, exe.as_ref().map(|(e, c)| (e.as_path(), *c)), &state.stop_import, |p| {
             let _ = app.emit("import-progress", p);
         });
         folder_changed(&app); // the open folder may be one the photos went to
@@ -287,7 +290,7 @@ fn stop_import(state: State<'_, AppState>) {
 /// Converts raw files of one folder to DNG in the background, with `convert-progress` events; the originals move to
 /// an Originals subfolder. Only runs after the user confirmed in the app.
 #[tauri::command]
-async fn convert_to_dng(paths: Vec<String>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+async fn convert_to_dng(paths: Vec<String>, compression: convert::Compression, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let exe = convert::converter().ok_or("Adobe DNG Converter wasn't found. Install it (free, from adobe.com), then try again.")?;
     let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| fs::is_raw(p) && p.is_file()).collect();
     if files.iter().any(|f| f.parent() != files[0].parent()) {
@@ -297,7 +300,7 @@ async fn convert_to_dng(paths: Vec<String>, app: tauri::AppHandle, state: State<
         return Err("A conversion is already running.".into());
     }
     std::thread::spawn(move || {
-        convert::run(&exe, &files, |p| {
+        convert::run(&exe, &files, compression, |p| {
             let _ = app.emit("convert-progress", p);
             folder_changed(&app); // new DNGs in, originals out: the open folder reloads
         });

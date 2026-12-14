@@ -41,8 +41,8 @@ pub struct Progress {
 }
 
 /// Copies each (source, target) in turn, until `cancel` is set; then converts the copied raw files with `dng` (DNG
-/// Converter), per folder. `report` hears after every file.
-pub fn run(pairs: &[(PathBuf, PathBuf)], dng: Option<&Path>, cancel: &AtomicBool, report: impl Fn(&Progress)) {
+/// Converter and the compression), per folder. `report` hears after every file.
+pub fn run(pairs: &[(PathBuf, PathBuf)], dng: Option<(&Path, convert::Compression)>, cancel: &AtomicBool, report: impl Fn(&Progress)) {
     let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
     let mut p = Progress { total: pairs.len(), total_bytes: pairs.iter().map(|(s, _)| size(s)).sum(), ..Progress::default() };
     report(&p);
@@ -63,12 +63,12 @@ pub fn run(pairs: &[(PathBuf, PathBuf)], dng: Option<&Path>, cancel: &AtomicBool
         p.done += 1;
         report(&p);
     }
-    if let Some(exe) = dng.filter(|_| !cancel.load(Ordering::SeqCst) && !raws.is_empty()) {
+    if let Some((exe, compression)) = dng.filter(|_| !cancel.load(Ordering::SeqCst) && !raws.is_empty()) {
         raws.sort(); // grouped by folder
         let mut converted = 0;
         for group in raws.chunk_by(|a, b| a.parent() == b.parent()) {
             let failed = std::cell::RefCell::new(Vec::new());
-            convert::run(exe, group, |c| {
+            convert::run(exe, group, compression, |c| {
                 let mut now = Progress { converting: Some((converted + c.done, raws.len())), ..p.clone() };
                 now.failed.extend(c.failed.iter().cloned());
                 if c.finished {
