@@ -29,13 +29,16 @@ Point the build output somewhere short first: `$env:CARGO_TARGET_DIR = 'C:\build
 
 The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`src/`) shows them.
 
-- `fs.rs`: drives, folders and files on disk, with what each photo says about itself (cached in memory per file), the
+- `fs.rs`: drives, folders and files on disk, with what each photo says about itself (cached per file, and per folder
+  in the app's cache folder, so a folder opened before lists without reading its photos again), the
   file-type table, safe writes (temp file renamed over) and the last open folder. Never opens an online-only file
   (QSync/OneDrive placeholder): one read would download it first. Sidecars (`.xmp`, `.acr`) are never listed.
 - `tiff.rs`: the TIFF reader for DNG and raw files: previews (JPEG, JPEG XL tiles, Nikon's camera JPEGs) and EXIF,
   also EXIF inside JPEG files. `jpeg.rs`: JPEG segments, size, scaling and encoding. `dates.rs`: EXIF/XMP dates.
 - `preview.rs`: the `preview` image protocol (`thumb`, `medium`, `large`, `full`). Grid thumbnails and the 2,048 px
   pictures Preview and the loupe show are made once and kept in the app's cache folder; `full` is only for zooming.
+  Requests are served newest first (lib.rs), four at a time for a network share, so after a scroll the tiles in view
+  load first.
 - `xmp.rs`: ratings, labels and Camera Raw settings written straight into XMP: the `.xmp` sidecar for raw files,
   inside DNG/TIFF (new packet appended, tag repointed) and JPEG. Previews only show new settings once Camera Raw saves
   the photo.
@@ -61,7 +64,8 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   Pixels come from the file itself (read by libvips), a DNG's Camera Raw preview, or for a raw file a DNG Converter
   render in a temp folder (so .xmp edits are in). Every name is picked before writing starts and never overwrites: a
   clash gets " (2)".
-- `lib.rs`: the commands, and a 1-second poller that reloads the open folder when its files change.
+- `lib.rs`: the commands, and a poller that reloads the open folder when its files change: every second, every few
+  for a folder that takes long to list (a big one on a network share).
 
 In `src/`:
 

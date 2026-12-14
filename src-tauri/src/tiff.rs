@@ -7,8 +7,9 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+use crate::jpeg::{open_random, read_up_to};
 use crate::{bad, dates, jpeg, xmp};
 
 /// Raw files' camera JPEGs: offset and length in tags 513/514, the size only in the JPEG itself.
@@ -51,12 +52,11 @@ impl Ifd {
 impl Tiff {
     /// Opens a TIFF/DNG and returns it with the offset of its first IFD.
     fn open(path: &Path) -> io::Result<(Tiff, u64)> {
-        Self::open_at(File::open(path)?, 0)
+        Self::open_at(open_random(path)?, 0)
     }
     fn open_at(mut f: File, base: u64) -> io::Result<(Tiff, u64)> {
-        let mut head = Vec::new();
         f.seek(SeekFrom::Start(base))?;
-        (&mut f).take(HEAD).read_to_end(&mut head)?;
+        let head = read_up_to(&mut f, HEAD as usize)?;
         Self::start(Tiff { f: Some(f), head, le: true, base })
     }
     /// A TIFF structure that is all in `bytes`.
@@ -156,7 +156,7 @@ impl Tiff {
 }
 
 /// What the camera recorded, as the Metadata panel shows it.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Exif {
     pub camera: Option<String>,

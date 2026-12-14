@@ -113,7 +113,7 @@ mod tests {
     }
 
     /// Times listing and serving the folder in INDEX_BENCH (read only; thumbnails go to a temporary folder):
-    /// `cargo test --release --lib bench_folder -- --ignored --nocapture`.
+    /// `cargo test --release --lib bench_folder -- --ignored --nocapture`; with `$INDEX_BENCH_LIST` set, the listing only.
     #[test]
     #[ignore]
     fn bench_folder() {
@@ -127,6 +127,17 @@ mod tests {
         fs::list(&folder, &cache).unwrap();
         eprintln!("list: {} files, {cold:.2?} first, {:.2?} again", files.len(), t.elapsed());
         eprintln!("list checksum: {:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), serde_json::to_string(&files).unwrap()));
+        let t = Instant::now();
+        fs::signature(&folder);
+        eprintln!("change check: {:.2?}", t.elapsed());
+        if let Some(parent) = folder.parent() {
+            let t = Instant::now();
+            let n = fs::subfolders(parent).map_or(0, |f| f.len());
+            eprintln!("folder tree, parent's {n} subfolders: {:.2?}", t.elapsed());
+        }
+        if std::env::var_os("INDEX_BENCH_LIST").is_some() {
+            return; // the listing only
+        }
         let dir = std::env::temp_dir().join(format!("index-bench-{}", std::process::id()));
         let url = |size: &str, path: &str| format!("/{size}/{}", percent_encoding::utf8_percent_encode(path, percent_encoding::NON_ALPHANUMERIC));
         for ext in ["nef", "dng", "jpg"] {
@@ -141,7 +152,6 @@ mod tests {
                 eprintln!("{ext} {size}: {each:.2?} and {} KB each ({} files)", bytes / some.len() / 1024, some.len());
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

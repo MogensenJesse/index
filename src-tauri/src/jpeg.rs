@@ -8,9 +8,28 @@ use crate::bad;
 
 /// The first 256 KB of a JPEG file: enough for its EXIF (with thumbnail), XMP and frame header.
 pub fn head(path: &Path) -> io::Result<Vec<u8>> {
-    let mut head = Vec::new();
-    File::open(path)?.take(256 << 10).read_to_end(&mut head)?;
-    Ok(head)
+    read_up_to(&mut open_random(path)?, 256 << 10)
+}
+
+/// A file opened for a few small reads, without read-ahead: on a network share that pulls several times what's asked.
+/// Reading a NEF's listing details over Wi-Fi from a NAS: 840 KB a photo with read-ahead, 145 KB without (3x faster).
+pub fn open_random(path: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_RANDOM_ACCESS).open(path)
+}
+
+/// Up to `n` bytes from where `f` is, asked for in one read: on a network share each read waits a round trip.
+pub fn read_up_to(f: &mut File, n: usize) -> io::Result<Vec<u8>> {
+    let mut buf = vec![0; n];
+    let mut got = 0;
+    while got < n {
+        match f.read(&mut buf[got..])? {
+            0 => break,
+            k => got += k,
+        }
+    }
+    buf.truncate(got);
+    Ok(buf)
 }
 
 /// (marker, payload range) of each segment before the image data.

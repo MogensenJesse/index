@@ -19,7 +19,7 @@ mod xmp;
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -169,16 +169,16 @@ async fn subfolders(path: String) -> Result<Vec<fs::Folder>, String> {
 #[tauri::command]
 async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileEntry>, String> {
     let path = PathBuf::from(path);
+    // Watched from the start: a slow folder's listing can finish after the one opened next.
+    let opened = std::mem::replace(&mut *app.state::<AppState>().watched.lock().unwrap(), path.clone()) != path;
     let (handle, folder) = (app.clone(), path.clone());
     let files = tauri::async_runtime::spawn_blocking(move || fs::list(&folder, &handle.state::<AppState>().meta))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
     let state = app.state::<AppState>();
-    let mut watched = state.watched.lock().unwrap();
-    if *watched != path {
+    if opened && *state.watched.lock().unwrap() == path {
         fs::remember_folder(&state.config, &path);
-        *watched = path;
     }
     Ok(files)
 }
@@ -350,6 +350,35 @@ async fn download(paths: Vec<String>, queue: State<'_, download::Queue>) -> Resu
     Ok(())
 }
 
+/// Preview requests waiting, newest last. Workers take the newest first: after a scroll the tiles in view load before
+/// the ones scrolled past. Files on this PC get a worker per core; ones on a network share four, which move as much over
+/// Wi-Fi as more would, so fewer requests scrolled past are already on their way when you stop.
+struct Previews {
+    waiting: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    added: Condvar,
+}
+
+/// On this PC, on a network share.
+static PREVIEWS: [Previews; 2] = [Previews::new(), Previews::new()];
+
+impl Previews {
+    const fn new() -> Previews {
+        Previews { waiting: Mutex::new(Vec::new()), added: Condvar::new() }
+    }
+    fn add(&self, job: impl FnOnce() + Send + 'static) {
+        self.waiting.lock().unwrap().push(Box::new(job));
+        self.added.notify_one();
+    }
+    fn work(&self) {
+        loop {
+            let mut waiting = self.added.wait_while(self.waiting.lock().unwrap(), |w| w.is_empty()).unwrap();
+            let job = waiting.pop().unwrap();
+            drop(waiting);
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)); // a bad file fails its request only
+        }
+    }
+}
+
 /// `http://preview.localhost/<thumb|medium|full>/<encoded path>?v=<date>`: a photo's preview (see preview.rs).
 fn image(state: &AppState, path: &str) -> Response<Vec<u8>> {
     match preview::serve(&state.thumbs, path) {
@@ -363,26 +392,33 @@ fn image(state: &AppState, path: &str) -> Response<Vec<u8>> {
     .unwrap()
 }
 
-/// Once a second, tells the page when the folder on screen changes: a photo edited elsewhere (Camera Raw
-/// re-renders a DNG's previews), added or removed. Reported once the folder has been still for a second, so a file
-/// still being written isn't read half-way.
-// ponytail: one directory listing a second; on a slow network share, poll less often if it gets noticed.
+/// Once a second (every few for a slow network folder), tells the page when the folder on screen changes: a photo
+/// edited elsewhere (Camera Raw re-renders a DNG's previews), added or removed. Reported once the folder has been still
+/// from one check to the next, so a file still being written isn't read half-way.
 fn poll_changes(app: tauri::AppHandle) {
     let state = app.state::<AppState>();
-    let (mut last, mut settling) = ((PathBuf::new(), 0), false);
+    let (mut last, mut settling, mut skip) = ((PathBuf::new(), 0), false, 0);
     loop {
         std::thread::sleep(Duration::from_secs(1));
+        if std::mem::take(&mut state.reload.lock().unwrap().1) {
+            folder_changed(&app);
+        }
         let folder = state.watched.lock().unwrap().clone();
+        if folder == last.0 && skip > 0 {
+            skip -= 1;
+            continue;
+        }
+        let t = Instant::now();
         let sig = fs::signature(&folder);
+        // A folder that takes long to list (2,000 photos on a NAS over Wi-Fi: 0.9 s) is listed every few seconds, so
+        // watching it never keeps the share busy.
+        skip = (t.elapsed().as_secs_f64() * 3.0) as u32;
         if folder != last.0 {
             settling = false;
         } else if sig != last.1 {
             settling = true;
         } else if settling {
             settling = false;
-            folder_changed(&app);
-        }
-        if std::mem::take(&mut state.reload.lock().unwrap().1) {
             folder_changed(&app);
         }
         last = (folder, sig);
@@ -394,7 +430,9 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("preview", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
-            tauri::async_runtime::spawn_blocking(move || responder.respond(image(&app.state::<AppState>(), &path)));
+            let file = path.trim_start_matches('/').split_once('/').map(|(_, f)| percent_encoding::percent_decode_str(f).decode_utf8_lossy().into_owned());
+            let queue = &PREVIEWS[file.is_some_and(|f| fs::on_network(Path::new(&f))) as usize];
+            queue.add(move || responder.respond(image(&app.state::<AppState>(), &path)));
         })
         .plugin(tauri_plugin_dialog::init())
         // The window opens where, as big as and maximized as it closed. It starts hidden (tauri.conf.json): the plugin
@@ -406,11 +444,12 @@ pub fn run() {
         })
         .manage(download::Queue::default())
         .setup(|app| {
-            let thumbs = app.path().app_cache_dir().map(|d| d.join("thumbs")).unwrap_or_else(|_| std::env::temp_dir().join("index-thumbs"));
+            let cache = app.path().app_cache_dir().unwrap_or_else(|_| std::env::temp_dir().join("index-cache"));
+            let thumbs = cache.join("thumbs");
             let config = app.path().app_config_dir().unwrap_or_else(|_| std::env::temp_dir().join("index"));
             app.manage(AppState {
                 watched: Mutex::default(),
-                meta: fs::MetaCache::default(),
+                meta: fs::MetaCache::saved_in(cache.join("meta")),
                 thumbs,
                 converting: AtomicBool::new(false),
                 exporting: AtomicBool::new(false),
@@ -420,6 +459,10 @@ pub fn run() {
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || poll_changes(handle));
+            let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+            for (queue, workers) in PREVIEWS.iter().zip([cores, 4]) {
+                (0..workers).for_each(|_| drop(std::thread::spawn(move || queue.work())));
+            }
             for _ in 0..download::PARALLEL {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || download::worker(handle));
@@ -456,4 +499,25 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Requests that wait are served newest first, and a crashing one leaves its worker running.
+    #[test]
+    fn previews_newest_first() {
+        let previews: &'static Previews = Box::leak(Box::new(Previews::new()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        for n in 1..=3 {
+            let tx = tx.clone();
+            previews.add(move || tx.send(n).unwrap());
+        }
+        previews.add(|| panic!("a bad file"));
+        previews.add(move || tx.send(4).unwrap());
+        std::thread::spawn(|| previews.work());
+        let order: Vec<i32> = rx.iter().take(4).collect();
+        assert_eq!(order, [4, 3, 2, 1]);
+    }
 }

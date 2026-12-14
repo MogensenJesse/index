@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::dates::unix;
 use crate::{jpeg, tiff, xmp};
@@ -24,6 +24,18 @@ pub fn online_only(meta: &fs::Metadata) -> bool {
 /// The file is on this PC (exists and isn't an online-only placeholder), so reading it downloads nothing.
 pub fn is_local(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| !online_only(&m))
+}
+
+/// On a network share: a UNC path, or a drive letter mapped to one.
+pub fn on_network(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    let Some(Component::Prefix(p)) = path.components().next() else { return false };
+    match p.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+        Prefix::Disk(d) | Prefix::VerbatimDisk(d) => unsafe { GetDriveTypeW(crate::win::wide(format!("{}:\\", d as char)).as_ptr()) == 4 },
+        _ => false,
+    }
 }
 
 /// Raw formats Adobe DNG Converter turns into DNG.
@@ -123,6 +135,9 @@ fn is_visible_dir(e: &fs::DirEntry) -> bool {
 }
 
 pub fn subfolders(path: &Path) -> std::io::Result<Vec<Folder>> {
+    // On a network share looking inside costs a second for a folder of 2,000 photos (over Wi-Fi), so its folders show
+    // a chevron until opened, as in Explorer.
+    let remote = on_network(path);
     let mut out: Vec<Folder> = fs::read_dir(path)?
         .flatten()
         .filter(is_visible_dir)
@@ -130,7 +145,7 @@ pub fn subfolders(path: &Path) -> std::io::Result<Vec<Folder>> {
             name: e.file_name().to_string_lossy().into_owned(),
             path: e.path().to_string_lossy().into_owned(),
             // Stops at the first subfolder; a folder that can't be read just shows no chevron.
-            has_children: fs::read_dir(e.path()).is_ok_and(|mut d| d.any(|c| c.as_ref().is_ok_and(is_visible_dir))),
+            has_children: remote || fs::read_dir(e.path()).is_ok_and(|mut d| d.any(|c| c.as_ref().is_ok_and(is_visible_dir))),
         })
         .collect();
     out.sort_by_key(|f| f.name.to_lowercase());
@@ -157,7 +172,7 @@ pub struct FileEntry {
     pub meta: Meta,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct Render {
     /// Versions the image URL: a DNG's render time (Camera Raw rewrites it), else the file's modified time.
     pub date: u64,
@@ -166,7 +181,7 @@ pub struct Render {
 }
 
 /// What the grid, the filters and the Metadata panel know about a photo, all read from the photo and its sidecar.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Meta {
     pub rating: i64,
@@ -185,19 +200,69 @@ impl Default for Meta {
     }
 }
 
-/// What was read per file, with the (modified, size, sidecar modified, online-only) it was read at: the folder
-/// reloads every time a file in it changes, and this keeps that from re-reading every photo. A download changes only
-/// the online-only flag, so it's part of the key.
-// ponytail: grows by one entry per photo seen this session; fine for browsing, bound it if memory ever shows up.
 /// Files read at once when a folder lists photos it hasn't read before.
 const READERS: usize = 16;
 
 /// What a cached read is still good for: the file's write time (in 100 ns steps, so two edits within one second
 /// differ) and size, its sidecar's write time and size, and whether it's online-only.
 type Stamp = (u64, u64, Option<(u64, u64)>, bool);
-pub type MetaCache = Mutex<HashMap<PathBuf, (Stamp, Meta, Option<Render>)>>;
+type Read = (Stamp, Meta, Option<Render>);
+
+/// What was read per file, with the (modified, size, sidecar modified, online-only) it was read at: the folder
+/// reloads every time a file in it changes, and this keeps that from re-reading every photo. A download changes only
+/// the online-only flag, so it's part of the key. Each folder's reads are also saved in `dir`, so a folder opened before
+/// lists from its directory alone after a restart: on a NAS, 2,064 photos took 191 s to read and 1.2 s from the cache.
+// ponytail: memory grows by one entry per photo seen this session; fine for browsing, bound it if memory shows up.
+#[derive(Default)]
+pub struct MetaCache {
+    files: Mutex<HashMap<PathBuf, Read>>,
+    /// Folders whose saved reads were loaded this session.
+    loaded: Mutex<std::collections::HashSet<PathBuf>>,
+    /// Where each folder's reads are saved, by name; None keeps them in memory only.
+    pub dir: Option<PathBuf>,
+}
+
+impl MetaCache {
+    pub fn saved_in(dir: PathBuf) -> MetaCache {
+        MetaCache { dir: Some(dir), ..MetaCache::default() }
+    }
+
+    fn file(&self, folder: &Path) -> Option<PathBuf> {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new(); // fixed keys: the same folder maps to the same file every run
+        folder.to_string_lossy().to_lowercase().hash(&mut h);
+        Some(self.dir.as_ref()?.join(format!("{:016x}.json", h.finish())))
+    }
+
+    /// The folder's saved reads into memory, once a session; ones already in memory are newer.
+    fn load(&self, folder: &Path) {
+        let Some(file) = self.file(folder) else { return };
+        if !self.loaded.lock().unwrap().insert(folder.to_path_buf()) {
+            return;
+        }
+        let saved: HashMap<String, Read> = fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut files = self.files.lock().unwrap();
+        for (name, read) in saved {
+            files.entry(folder.join(name)).or_insert(read);
+        }
+    }
+
+    /// Saves the reads of the files `listed` in `folder`, so files since deleted drop out.
+    fn save(&self, folder: &Path, listed: &[FileEntry]) {
+        let Some(file) = self.file(folder) else { return };
+        let json = {
+            let files = self.files.lock().unwrap();
+            let mine: HashMap<&str, &Read> = listed.iter().filter_map(|f| Some((f.name.as_str(), files.get(Path::new(&f.path))?))).collect();
+            serde_json::to_vec(&mine)
+        };
+        if let (Ok(json), Some(dir)) = (json, file.parent()) {
+            let _ = fs::create_dir_all(dir).and_then(|_| save_atomic(&file, |tmp| fs::write(tmp, &json)));
+        }
+    }
+}
 
 pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
+    cache.load(path);
     let entries: Vec<(fs::DirEntry, fs::Metadata)> = fs::read_dir(path)?
         .flatten()
         .filter_map(|e| e.metadata().ok().map(|m| (e, m)))
@@ -230,7 +295,7 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
         // A sidecar on this PC counts even when its raw file is online-only.
         let sidecar = sidecars.get(stem).filter(|&&(.., off)| raw && !off).map(|&(t, len, _)| (t, len));
         let stamp = (meta.last_write_time(), meta.len(), sidecar, online);
-        let known = cache.lock().unwrap().get(&path).filter(|c| c.0 == stamp).map(|c| (c.1.clone(), c.2));
+        let known = cache.files.lock().unwrap().get(&path).filter(|c| c.0 == stamp).map(|c| (c.1.clone(), c.2));
         if known.is_none() {
             todo.push((files.len(), stamp, ext.to_string(), sidecar.is_some()));
         }
@@ -265,10 +330,14 @@ pub fn list(path: &Path, cache: &MetaCache) -> std::io::Result<Vec<FileEntry>> {
             .collect();
         workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
     });
-    let mut cache = cache.lock().unwrap();
-    for (i, stamp, (m, preview)) in read {
-        cache.insert(PathBuf::from(&files[i].path), (stamp, m.clone(), preview));
-        (files[i].meta, files[i].preview) = (m, preview);
+    if !read.is_empty() {
+        let mut known = cache.files.lock().unwrap();
+        for (i, stamp, (m, preview)) in read {
+            known.insert(PathBuf::from(&files[i].path), (stamp, m.clone(), preview));
+            (files[i].meta, files[i].preview) = (m, preview);
+        }
+        drop(known);
+        cache.save(path, &files);
     }
     Ok(files)
 }
@@ -393,6 +462,36 @@ mod tests {
         let again = list(&dir, &cache).unwrap()[0].meta.rating;
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!((first, again), (1, 2));
+    }
+
+    /// After a restart (a new cache on the same folder) a folder lists from what was saved: a sidecar rewritten with
+    /// the same time and size isn't read again; one with a new time is.
+    #[test]
+    fn saved_reads_outlive_a_restart() {
+        let dir = std::env::temp_dir().join(format!("index-saved-{}", std::process::id()));
+        let (photos, saved) = (dir.join("photos"), dir.join("cache"));
+        fs::create_dir_all(&photos).unwrap();
+        fs::write(photos.join("a.nef"), b"x").unwrap();
+        let at = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let rate = |stars: u8, at: std::time::SystemTime| {
+            fs::write(photos.join("a.xmp"), format!(r#"<x xmp:Rating="{stars}"/>"#)).unwrap();
+            fs::File::options().write(true).open(photos.join("a.xmp")).unwrap().set_modified(at).unwrap();
+        };
+        let rating = || list(&photos, &MetaCache::saved_in(saved.clone())).unwrap()[0].meta.rating;
+        rate(1, at);
+        let first = rating();
+        rate(2, at); // same time and size: only a cache that wasn't saved would see it
+        let restarted = rating();
+        rate(3, at + Duration::from_secs(1));
+        let changed = rating();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((first, restarted, changed), (1, 1, 3));
+    }
+
+    #[test]
+    fn network_paths() {
+        assert!(on_network(Path::new(r"\\nas\home\Photos")) && on_network(Path::new(r"\\?\UNC\nas\home")));
+        assert!(!on_network(&std::env::temp_dir()) && !on_network(Path::new("relative")));
     }
 
     /// Index starts in the folder it showed last, or in the fallback (Pictures) once that folder is gone.
