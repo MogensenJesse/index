@@ -1,22 +1,32 @@
-<!-- @dsCard group="Containers" height=330 -->
+<!-- @dsCard group="Containers" height=360 -->
 <div class="dialog wide" role="dialog" aria-labelledby="kit-paste">
   <h2 id="kit-paste">Paste Camera Raw settings</h2>
   <p>From 20250710_0005-HDR.dng onto 3 photos. Ticked settings replace the photos' own; the rest stays as it is.</p>
+  <div class="row">
+    <select class="field select" aria-label="Preset"><option>Portraits</option><option>Studio</option></select>
+    <button class="btn">Save as preset…</button>
+  </div>
   <div class="checks tree">
     <div class="check-group">
-      <label><input class="check" type="checkbox" checked /> White balance</label>
+      <div class="check-head">
+        <button class="twisty leaf" tabindex="-1"><span class="icon" aria-hidden>&#xE76C;</span></button>
+        <label><input class="check" type="checkbox" checked /> White balance</label>
+      </div>
     </div>
     <div class="check-group">
-      <label><input class="check" type="checkbox" data-indeterminate /> Light</label>
+      <div class="check-head">
+        <button class="twisty" tabindex="-1" aria-label="Fold Light"><span class="icon" aria-hidden>&#xE70D;</span></button>
+        <label><input class="check" type="checkbox" data-indeterminate /> Light (2/3)</label>
+      </div>
       <div><label><input class="check" type="checkbox" checked /> Exposure</label></div>
       <div><label><input class="check" type="checkbox" checked /> Contrast</label></div>
       <div><label><input class="check" type="checkbox" /> Highlights</label></div>
     </div>
     <div class="check-group">
-      <label><input class="check" type="checkbox" /> Crop</label>
-    </div>
-    <div class="check-group">
-      <label><input class="check" type="checkbox" /> Masks</label>
+      <div class="check-head">
+        <button class="twisty" tabindex="-1" aria-label="Unfold Masks"><span class="icon" aria-hidden>&#xE76C;</span></button>
+        <label><input class="check" type="checkbox" /> Masks (0/2)</label>
+      </div>
     </div>
   </div>
   <div class="dialog-actions">

@@ -351,6 +351,8 @@ const PARTS: &[(&str, &str, bool, &[&str])] = &[
     ("Detail", "Sharpening", true, &["Sharpen", "Sharpness"]),
     ("Detail", "Noise reduction", true, &["LuminanceSmoothing", "LuminanceNoise"]),
     ("Detail", "Color noise reduction", true, &["ColorNoise"]),
+    // Camera Raw's Enhance filters (AI Denoise, Raw Details, Super Resolution), worked out per photo.
+    ("Detail", "AI Denoise and Enhance", false, &["FilterList", "AllowFilters"]),
     ("Optics", "Lens corrections", true, &["LensProfile", "LensManual"]),
     ("Optics", "Chromatic aberration", true, &["AutoLateralCA", "ChromaticAberration", "Defringe"]),
     ("Optics", "Lens vignetting", true, &["Vignette"]),
@@ -358,10 +360,12 @@ const PARTS: &[(&str, &str, bool, &[&str])] = &[
     ("Geometry", "Transform", false, &["Perspective"]),
     ("Effects", "Post-crop vignetting", true, &["PostCropVignette"]),
     ("Effects", "Grain", true, &["Grain"]),
+    ("Effects", "Glow", true, &["Glow"]),
     ("Calibration", "Calibration", true, &["ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation"]),
     ("Crop", "Crop", false, &["Crop", "HasCrop"]),
     ("Spot removal", "Spot removal", false, &["Retouch"]),
-    ("Masks", "Masks", false, &["MaskGroup", "PaintBased", "GradientBased", "CircularGradient"]),
+    ("Masks", "Masks", false, &["MaskGroup"]), // one part per mask: see `masks`
+    ("Masks", "Older local adjustments", false, &["PaintBased", "GradientBased", "CircularGradient"]),
     ("Lens blur", "Lens blur", false, &["LensBlur"]),
 ];
 const OTHER: (&str, &str, bool, &[&str]) = ("Other", "Other", false, &[]);
@@ -382,20 +386,99 @@ pub fn develop(xmp: &str) -> Result<Vec<Prop>, String> {
     props(xmp, |n| n.starts_with("crs:") && !OWN.contains(&n))
 }
 
-/// The settings these properties make up, in panel order: (group, setting, pasted by default).
-pub fn parts(settings: &[Prop]) -> Vec<(&'static str, &'static str, bool)> {
-    PARTS.iter().chain([&OTHER]).filter(|p| settings.iter().any(|s| part(s.name()).1 == p.1)).map(|p| (p.0, p.1, p.2)).collect()
+/// Camera Raw's masks (version 14 on): an `rdf:Seq` with one `rdf:li` per mask, named by its CorrectionName.
+const MASKS: &str = "crs:MaskGroupBasedCorrections";
+
+/// Each mask in a MaskGroupBasedCorrections element, as (its part's name, its whole `rdf:li`). The part is named
+/// `Mask “Sky”` (an unnamed one `Mask 2`), so a mask can't share a name with a setting; a repeat gets " (2)".
+fn masks(xml: &str) -> Result<Vec<(String, &str)>, String> {
+    let mut reader = Reader::from_reader(xml.as_bytes());
+    let (mut depth, mut start, mut items) = (0, 0, Vec::new());
+    loop {
+        let before = reader.buffer_position() as usize;
+        match reader.read_event().map_err(|e| format!("unreadable XMP: {e}"))? {
+            Event::Start(e) => {
+                depth += 1;
+                if depth == 3 && e.name().as_ref() == "rdf:li" {
+                    start = before;
+                }
+            }
+            Event::End(e) => {
+                if depth == 3 && e.name().as_ref() == "rdf:li" {
+                    items.push(&xml[start..reader.buffer_position() as usize]);
+                }
+                depth -= 1;
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    let mut out: Vec<(String, &str)> = Vec::new();
+    for (i, li) in items.into_iter().enumerate() {
+        let name = value(li, "crs:CorrectionName").filter(|n| !n.is_empty());
+        let name = name.map_or(format!("Mask {}", i + 1), |n| format!("Mask “{}”", quick_xml::escape::unescape(n).map_or(n.into(), |n| n.into_owned())));
+        let repeats = out.iter().filter(|(n, _)| *n == name || n.starts_with(&format!("{name} ("))).count();
+        out.push((if repeats > 0 { format!("{name} ({})", repeats + 1) } else { name }, li));
+    }
+    Ok(out)
+}
+
+/// Data a setting points to by its digest (AI Denoise's, a creative profile's): never a setting of its own, it goes
+/// along with the settings that point to it.
+fn is_table(name: &str) -> bool {
+    name.starts_with("crs:Table_")
+}
+
+/// The settings these properties make up, in panel order: (group, setting, pasted by default); masks one by one.
+pub fn parts(settings: &[Prop]) -> Vec<(&'static str, String, bool)> {
+    let mut out = Vec::new();
+    for p in PARTS.iter().chain([&OTHER]).filter(|p| settings.iter().any(|s| !is_table(s.name()) && part(s.name()).1 == p.1)) {
+        match settings.iter().find(|s| s.name() == MASKS) {
+            Some(Prop::Elem(_, xml)) if p.1 == "Masks" => out.extend(masks(xml).unwrap_or_default().into_iter().map(|(n, _)| (p.0, n, p.2))),
+            _ => out.push((p.0, p.1.to_string(), p.2)),
+        }
+    }
+    out
 }
 
 /// Replaces the target's settings in `chosen` (setting names, as `parts` gives them) with `settings`' (one the source
-/// lacks resets to default), keeps everything else, and marks the photo as edited.
+/// lacks resets to default), keeps everything else, and marks the photo as edited. Chosen masks join the target's
+/// own, each in place of one of the same name.
 pub fn paste(xmp: &str, settings: &[Prop], chosen: &[String]) -> Result<String, String> {
-    let chosen = |n: &str| n.starts_with("crs:") && !OWN.contains(&n) && chosen.iter().any(|c| c == part(n).1);
-    let mut add: Vec<Prop> = settings.iter().filter(|p| chosen(p.name())).cloned().collect();
+    let picked = |n: &str| n.starts_with("crs:") && !OWN.contains(&n) && !is_table(n) && chosen.iter().any(|c| c == part(n).1);
+    let mut add: Vec<Prop> = settings.iter().filter(|p| picked(p.name())).cloned().collect();
+    let source = settings.iter().find_map(|p| match p {
+        Prop::Elem(n, xml) if n == MASKS => Some(xml.as_str()),
+        _ => None,
+    });
+    let pasted: Vec<_> = source.map(masks).transpose()?.unwrap_or_default().into_iter().filter(|(n, _)| chosen.contains(n)).collect();
+    if !pasted.is_empty() {
+        let own = props(xmp, |n| n == MASKS)?;
+        let own = match own.first() {
+            Some(Prop::Elem(_, xml)) => masks(xml)?,
+            _ => Vec::new(),
+        };
+        let kept = own.iter().filter(|(n, _)| !pasted.iter().any(|(p, _)| p == n));
+        let items: Vec<&str> = kept.chain(&pasted).map(|(_, li)| *li).collect();
+        add.push(Prop::Elem(MASKS.into(), format!("<{MASKS}>\n    <rdf:Seq>\n     {}\n    </rdf:Seq>\n   </{MASKS}>", items.join("\n     "))));
+    }
+    let text = |p: &Prop| match p {
+        Prop::Attr(_, v) | Prop::Elem(_, v) => v.clone(),
+    };
+    let pointed: Vec<String> = add.iter().map(text).collect();
+    let tables: Vec<Prop> = settings
+        .iter()
+        .filter(|t| t.name().strip_prefix("crs:Table_").is_some_and(|digest| pointed.iter().any(|x| x.contains(digest))))
+        .cloned()
+        .collect();
+    let table_names: Vec<String> = tables.iter().map(|t| t.name().to_string()).collect();
+    add.extend(tables);
     add.push(Prop::Attr("crs:HasSettings".into(), "True".into()));
     add.push(Prop::Attr("xmp:MetadataDate".into(), dates::now_iso()));
-    let edited = edit(xmp, |n| chosen(n) || n == "crs:HasSettings" || n == "xmp:MetadataDate", &add, &[NS_CRS, NS_XMP])?;
-    Ok(edited)
+    let dropped = |n: &str| {
+        picked(n) || (n == MASKS && !pasted.is_empty()) || table_names.iter().any(|t| t == n) || n == "crs:HasSettings" || n == "xmp:MetadataDate"
+    };
+    edit(xmp, dropped, &add, &[NS_CRS, NS_XMP])
 }
 
 #[cfg(test)]
@@ -450,7 +533,9 @@ pub(crate) mod tests {
         let source = develop(SIDECAR).unwrap();
         let names: Vec<_> = source.iter().map(Prop::name).collect();
         assert_eq!(names, ["crs:Exposure2012", "crs:CropTop", "crs:HasCrop", "crs:ToneCurvePV2012"]);
-        assert_eq!(parts(&source), [("Light", "Exposure", true), ("Tone curve", "Tone curve", true), ("Crop", "Crop", false)], "panel order");
+        let named = |p: Vec<(&str, String, bool)>| p.into_iter().map(|(g, n, d)| (g.to_string(), n, d)).collect::<Vec<_>>();
+        let expect = |v: &[(&str, &str, bool)]| v.iter().map(|(g, n, d)| (g.to_string(), n.to_string(), *d)).collect::<Vec<_>>();
+        assert_eq!(named(parts(&source)), expect(&[("Light", "Exposure", true), ("Tone curve", "Tone curve", true), ("Crop", "Crop", false)]), "panel order");
         let of = |n: &str| part(n).1;
         assert_eq!([of("crs:Exposure2012"), of("crs:CropTop"), of("crs:HasCrop"), of("crs:PostCropVignetteAmount"), of("crs:VignetteAmount")], ["Exposure", "Crop", "Crop", "Post-crop vignetting", "Lens vignetting"]);
         assert_eq!([of("crs:SaturationAdjustmentRed"), of("crs:Saturation"), of("crs:PerspectiveUpright"), of("crs:PerspectiveVertical")], ["Color mixer", "Saturation", "Upright", "Transform"]);
@@ -465,6 +550,48 @@ pub(crate) mod tests {
         assert!(out.contains("crs:CropTop=\"0.3\""), "crop wasn't ticked, so the target keeps its own");
         assert!(out.contains("crs:RawFileName=\"a.NEF\"") && out.contains("xmp:Rating=\"2\"") && out.contains("crs:HasSettings=\"True\""));
         assert_eq!(develop(&out).unwrap().len(), source.len(), "no duplicates: {out}");
+    }
+
+    /// Masks as (attribute or element) CorrectionName: listed one by one, and pasted into the target's own.
+    #[test]
+    fn masks_paste_one_by_one() {
+        let mask = |name: &str, amount: &str| format!(r#"<rdf:li><rdf:Description crs:What="Correction" crs:CorrectionName="{name}" crs:CorrectionAmount="{amount}"><crs:CorrectionMasks><rdf:Seq><rdf:li crs:What="Mask/Paint" crs:MaskName="Brush 1"/></rdf:Seq></crs:CorrectionMasks></rdf:Description></rdf:li>"#);
+        let group = |items: &[String]| format!("<crs:MaskGroupBasedCorrections><rdf:Seq>{}</rdf:Seq></crs:MaskGroupBasedCorrections>", items.concat());
+        let unnamed = r#"<rdf:li><rdf:Description crs:What="Correction"><crs:CorrectionName>Sky &amp; sea</crs:CorrectionName></rdf:Description></rdf:li><rdf:li><rdf:Description crs:What="Correction"/></rdf:li>"#;
+        let source_xmp = SIDECAR.replace("<dc:subject>", &format!("{}\n   <dc:subject>", group(&[mask("Vignette", "0.5"), mask("Clarity", "1"), mask("Vignette", "0.9"), unnamed.into()])));
+        let source = develop(&source_xmp).unwrap();
+        let names: Vec<_> = parts(&source).into_iter().filter(|p| p.0 == "Masks").map(|p| (p.1, p.2)).collect();
+        let off = |n: &str| (n.to_string(), false);
+        assert_eq!(names, [off("Mask “Vignette”"), off("Mask “Clarity”"), off("Mask “Vignette” (2)"), off("Mask “Sky & sea”"), off("Mask 5")]);
+
+        // The target has its own Clarity and a Sky mask: Clarity is replaced, Sky kept, Vignette added.
+        let target = SIDECAR.replace("<dc:subject>", &format!("{}\n   <dc:subject>", group(&[mask("Clarity", "0.1"), mask("Sky", "0.2")])));
+        let out = paste(&target, &source, &["Mask “Clarity”".into(), "Mask “Vignette”".into()]).unwrap();
+        let got: Vec<_> = props(&out, |n| n == MASKS).unwrap().iter().flat_map(|p| masks(match p { Prop::Elem(_, x) => x, _ => "" }).unwrap().into_iter().map(|(n, li)| (n, value(li, "crs:CorrectionAmount").unwrap_or("").to_string())).collect::<Vec<_>>()).collect();
+        let m = |n: &str, a: &str| (format!("Mask “{n}”"), a.to_string());
+        assert_eq!(got, [m("Sky", "0.2"), m("Vignette", "0.5"), m("Clarity", "1")]);
+        assert!(out.contains("crs:Exposure2012=\"+0.50\""), "Exposure wasn't chosen: the target's own stays");
+        // No mask chosen: the target's masks stay as they are.
+        assert!(paste(&target, &source, &["Exposure".into()]).unwrap().contains("crs:CorrectionAmount=\"0.1\""));
+    }
+
+    /// AI Denoise's data table goes along with it, an unrelated table doesn't, and neither is a setting of its own.
+    #[test]
+    fn tables_go_with_what_points_to_them() {
+        let filters = r#"<crs:FilterList rdf:parseType="Resource"><crs:Filters><rdf:Seq><rdf:li><rdf:Description crs:Name="Enhance" crs:CompressedSettings="ABC123"/></rdf:li></rdf:Seq></crs:Filters></crs:FilterList>"#;
+        let source_xmp = SIDECAR
+            .replace("crs:HasCrop=\"True\">", "crs:HasCrop=\"True\" crs:AllowFilters=\"1\" crs:Table_ABC123=\"T500a\" crs:Table_DEF456=\"T500b\" crs:Glow=\"12\">")
+            .replace("<dc:subject>", &format!("{filters}\n   <dc:subject>"));
+        let source = develop(&source_xmp).unwrap();
+        let listed: Vec<_> = parts(&source).into_iter().map(|p| p.1).collect();
+        assert_eq!(listed, ["Exposure", "Tone curve", "AI Denoise and Enhance", "Glow", "Crop"], "no Other for the tables");
+
+        let target = SIDECAR.replace("crs:HasCrop=\"True\">", "crs:HasCrop=\"True\" crs:Table_ABC123=\"old\">");
+        let out = paste(&target, &source, &["AI Denoise and Enhance".into()]).unwrap();
+        assert!(out.contains("crs:Table_ABC123=\"T500a\"") && !out.contains("\"old\"") && !out.contains("Table_DEF456"), "{out}");
+        assert!(out.contains("crs:Name=\"Enhance\"") && out.contains("crs:AllowFilters=\"1\""));
+        let out = paste(&target, &source, &["Glow".into()]).unwrap();
+        assert!(out.contains("crs:Glow=\"12\"") && out.contains("crs:Table_ABC123=\"old\""), "the target's own table stays: {out}");
     }
 
     #[test]

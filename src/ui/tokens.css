@@ -118,6 +118,9 @@
   --radius-md: 12px;
   --radius-lg: 18px;
   --radius-xl: 24px;
+  /* A menu or select list rounds like its items: with only 5px of padding and border between, a rounder frame reads
+     too round. */
+  --radius-menu: var(--radius-sm);
   --radius-pill: 999px;
 
   /* Control heights: buttons and fields, and their .sm size. */

@@ -95,7 +95,7 @@ async fn set_meta(paths: Vec<String>, rating: Option<i64>, label: Option<String>
 
 /// Copies the photo's Camera Raw settings; returns the settings found as (group, setting, pasted by default).
 #[tauri::command]
-async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(&'static str, &'static str, bool)>, String> {
+async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(&'static str, String, bool)>, String> {
     let settings = blocking(move || {
         let xmp = xmp::read(Path::new(&path))?.unwrap_or_default();
         if xmp.is_empty() { Ok(Vec::new()) } else { xmp::develop(&xmp) }

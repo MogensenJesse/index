@@ -103,7 +103,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .select { display: flex; align-items: center; gap: var(--space-8); padding-right: var(--space-8); }
 .select::picker-icon { content: "\E70D"; font-family: var(--font-icon); font-size: var(--icon-sm); color: var(--text-2); }
 .select::picker(select) {
-  margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--bg-3);
+  margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--line-2); border-radius: var(--radius-menu); background: var(--bg-3);
   box-shadow: var(--shadow-lg); color: var(--text-1);
 }
 .select option { display: flex; align-items: center; gap: var(--space-10); min-height: 28px; padding: 0 var(--space-10); border-radius: var(--radius-sm); white-space: nowrap; }
@@ -203,7 +203,7 @@ button.pill:hover { filter: brightness(1.12); }
    while aria-checked. */
 .menu {
   min-width: 200px; padding: var(--space-4); color: var(--text-1);
-  border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--bg-3); box-shadow: var(--shadow-lg);
+  border: 1px solid var(--line-2); border-radius: var(--radius-menu); background: var(--bg-3); box-shadow: var(--shadow-lg);
 }
 .menu[popover] { margin: var(--space-6) 0 0; inset: auto; position-area: bottom span-left; }
 .menu.context { position: fixed; z-index: var(--z-menu); min-width: 240px; max-height: calc(100vh - 8px); overflow-y: auto; }
@@ -237,10 +237,19 @@ button.pill:hover { filter: brightness(1.12); }
 .dialog label + p { margin-top: var(--space-12); }
 .dialog .row { display: flex; align-items: center; gap: var(--space-10); margin-top: var(--space-12); }
 .dialog .checks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8) var(--space-16); margin: 0 0 var(--space-6); }
-/* Checkboxes in groups: a group's box ticks its own, indented below it (under its label); groups flow down 3 columns. */
-.dialog .checks.tree { display: block; columns: 3; column-gap: var(--space-16); }
-.check-group { display: grid; gap: var(--space-6); padding-bottom: var(--space-12); break-inside: avoid; }
-.check-group > div { padding-left: var(--space-24); color: var(--text-2); }
+/* Checkboxes in groups: a group's box ticks its own, which unfold (twisty) indented below it, under its box. Groups sit
+   in 3 fixed columns in a box of fixed height, so unfolding one moves nothing but what is below it, and the dialog
+   keeps its size: what doesn't fit scrolls. */
+.dialog .checks.tree {
+  display: grid; grid-template-columns: repeat(3, 1fr); align-items: start; gap: 0 var(--space-16);
+  height: 340px; overflow-y: auto; /* 6 folded groups a column, and one of 6 settings unfolded */
+  margin-top: var(--space-20); /* apart from the row above, as the actions are below */
+}
+.check-column { display: grid; }
+.check-group { display: grid; gap: var(--space-6); padding-bottom: var(--space-12); }
+.check-head { display: flex; align-items: center; gap: var(--space-4); margin-left: calc(-1 * var(--space-4)); }
+.check-group > div:not(.check-head) { padding-left: var(--space-20); color: var(--text-2); }
+.dialog .row > form.row { margin: 0; }
 .dialog-actions { display: flex; align-items: center; gap: var(--space-8); margin-top: var(--space-20); }
 .dialog .note.error { margin-top: var(--space-10); }
 

@@ -50,8 +50,9 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   load first.
 - `xmp.rs`: ratings, labels and Camera Raw settings written straight into XMP: the `.xmp` sidecar for raw files,
   inside DNG/TIFF (new packet appended, tag repointed) and JPEG. Previews only show new settings once Camera Raw saves
-  the photo. Copy/paste settings goes by Camera Raw's own settings, in its panel groups; what belongs to
-  one photo (crop, spot removal, masks, lens blur, geometry) only pastes when ticked.
+  the photo. Copy/paste settings goes by Camera Raw's own settings, in its panel groups, and masks one by
+  one by name (they join the target's own); what belongs to one photo (crop, spot removal, masks, lens blur, geometry,
+  AI Denoise) only pastes when ticked; the data tables a setting points to go with it. Presets save a set of ticks.
 - `convert.rs`: raw to DNG with Adobe DNG Converter; the original and its sidecars (`.xmp`, `.acr`, and the `.xmp.bak`
   My Style keeps) move to `Originals\`. Three
   compressions, picked in the Convert button's ▾ and in Get photos: rounded (`quantize.rs` rounds the raw values to

@@ -80,8 +80,9 @@ interface AppState {
   /** The file or folder whose name is being edited in the grid (F2, New folder). */
   renaming: string | null;
   /** Camera Raw setting groups left unticked the last time settings were pasted. */
-  /** Paste settings ticked or unticked by hand, by name; the rest follow Part's default. */
-  pasteChoice: Partial<Record<string, boolean>>;
+  pasteChoice: PasteChoice;
+  /** Named sets of paste choices, saved from the paste dialog. */
+  pastePresets: Record<string, PasteChoice>;
 
   open: (path: string) => Promise<void>;
   /** Replaces the folder's stacks and saves them into the folder. */
@@ -98,7 +99,8 @@ interface AppState {
   /** The Export rows, from the ones there now (so a row changes without re-rendering every row). */
   setExportRows: (change: (rows: ExportRow[]) => ExportRow[]) => void;
   setExportDest: (dest: string | null) => void;
-  setPasteChoice: (choice: AppState["pasteChoice"]) => void;
+  setPasteChoice: (choice: PasteChoice) => void;
+  setPastePresets: (presets: Record<string, PasteChoice>) => void;
   /** Rating and/or label on these files: shown at once, written to their XMP, put back if that fails. */
   setMeta: (paths: string[], change: { rating?: number; label?: string | null }) => Promise<void>;
   goBack: () => void;
@@ -155,7 +157,10 @@ export function filledIn(files: FileEntry[], read: Map<string, FileEntry>): File
 }
 
 /** The settings remembered between runs. */
-const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, pasteChoice: s.pasteChoice });
+/** Paste settings ticked (true) or unticked by hand, by name; one that isn't here follows its default. */
+export type PasteChoice = Partial<Record<string, boolean>>;
+
+const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, pasteChoice: s.pasteChoice, pastePresets: s.pastePresets });
 type Kept = ReturnType<typeof kept>;
 
 /** localStorage, written only when a remembered setting changed: zustand saves after every change to the store (each
@@ -286,6 +291,7 @@ export const useApp = create<AppState>()(
         fetchedFor: null,
         notice: null,
         pasteChoice: {},
+        pastePresets: {},
         importOptions: IMPORT_DEFAULTS,
         dngCompression: "rounded",
         menu: null,
@@ -368,6 +374,7 @@ export const useApp = create<AppState>()(
         setExportRows: (change) => set({ exportRows: change(get().exportRows) }),
         setExportDest: (exportDest) => set({ exportDest }),
         setPasteChoice: (pasteChoice) => set({ pasteChoice }),
+        setPastePresets: (pastePresets) => set({ pastePresets }),
         dismissNotice: () => set({ notice: null }),
         setTheme: (theme) => set({ theme }),
         setGreyAccent: (greyAccent) => set({ greyAccent }),
