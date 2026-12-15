@@ -1,10 +1,12 @@
-// Full-screen loupe on the lead photo: ← → browse the grid's order, click or Z toggles 100 %, Esc closes.
+// Full-screen loupe on the lead photo: ← → browse the grid's order, click or Z toggles 100 % (Space plays a video), Esc
+// closes.
 import { useEffect } from "react";
 import { previewUrl } from "../api";
 import { nextIndex } from "../arrange";
 import { GLYPH, Icon } from "../icons";
 import { useApp, useLead, useVisible } from "../store";
 import { usePrefetch } from "./Photo";
+import { togglePlay } from "./Player";
 import { Zoomable } from "./Zoom";
 
 export default function Loupe() {
@@ -20,7 +22,9 @@ export default function Loupe() {
     const keys = (e: KeyboardEvent) => {
       const s = useApp.getState();
       if (s.dialog || s.menu) return; // a dialog or menu over the loupe keeps its own keys
+      const video = document.querySelector<HTMLVideoElement>(".loupe video");
       if (e.key === "Escape" && s.zoom) s.setZoom(false); // Esc first goes back to fit
+      else if (e.key === " " && video) togglePlay(video);
       else if (e.key === "Escape" || e.key === " " || e.key === "Enter") s.setLoupe(false);
       else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         // Read the lead from the store: with key repeat, presses come faster than React re-renders.
@@ -47,7 +51,7 @@ export default function Loupe() {
         </span>
         <span className="grow" />
         <span className="dim">
-          ← → browse · {full ? (zoom ? "click or Z: fit · drag to pan" : "click or Z: 100 %") : "no full-size preview"} · Esc close
+          ← → browse · {lead.video ? "Space: play or pause" : full ? (zoom ? "click or Z: fit · drag to pan" : "click or Z: 100 %") : "no full-size preview"} · Esc close
         </span>
         <button className="btn ghost icon" title="Close (Esc)" onClick={close}>
           <Icon glyph={GLYPH.close} />

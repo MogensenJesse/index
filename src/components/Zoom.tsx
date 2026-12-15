@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { previewUrl, type FileEntry, type Size } from "../api";
 import { useApp } from "../store";
 import { Photo } from "./Photo";
+import { Player } from "./Player";
 
 const TURN: Record<number, number> = { 3: 180, 6: 90, 8: -90 }; // EXIF orientation → degrees
 
@@ -26,7 +27,7 @@ export function Zoomable({ file, sizes, zoom, onZoom, onDoubleClick }: Props) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   if (zoom && full) return <Actual key={file.path} file={file} src={full} spot={spot.current} onExit={() => onZoom(false)} />;
-  if (file.video && file.preview) return <div className="fit"><Movie key={file.path} file={file} /></div>;
+  if (file.video && file.preview) return <div className="fit"><Player key={file.path} file={file} onDoubleClick={onDoubleClick} /></div>;
   return (
     <div
       className={full ? "fit zoomable" : "fit"}
@@ -50,23 +51,6 @@ export function Zoomable({ file, sizes, zoom, onZoom, onDoubleClick }: Props) {
     >
       <Photo key={file.path} file={file} sizes={sizes} />
     </div>
-  );
-}
-
-/** A video to play, its first frame showing until it does. The grid keeps the keyboard: the arrow keys move between
- * photos, as they do for a photo, rather than seek. */
-function Movie({ file }: { file: FileEntry }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return <span className="none">Can't play this here. Enter opens it in its app.</span>;
-  return (
-    <video
-      src={previewUrl(file, "video")}
-      poster={previewUrl(file, "large")}
-      controls
-      preload="metadata"
-      onFocus={() => document.querySelector<HTMLElement>(".content .grid")?.focus()}
-      onError={() => setFailed(true)}
-    />
   );
 }
 

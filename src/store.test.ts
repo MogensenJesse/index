@@ -83,13 +83,18 @@ describe("saved settings", () => {
     expect(now.importOptions.folderTemplate).toBe("{yyyy} {mm} {shoot}\\_RAW");
   });
 
+  test("paste choices per group, from before version 2, give way to the safe default", () => {
+    const now = migrateSaved({ thumbSize: 200, pasteOff: ["Crop"] }, 1);
+    expect(now).toEqual({ thumbSize: 200 });
+  });
+
   test("a choice added since the settings were saved starts at its default; saved ones are kept", () => {
     const current = useApp.getState();
-    const saved = { thumbSize: 200, importOptions: { dest: "D:\\Photos" }, pasteOff: ["Crop"] };
+    const saved = { thumbSize: 200, importOptions: { dest: "D:\\Photos" }, pasteChoice: { Crop: true } };
     const merged = mergeSaved(saved, current);
     expect(merged.thumbSize).toBe(200);
     expect(merged.importOptions).toEqual({ ...IMPORT_DEFAULTS, dest: "D:\\Photos" });
-    expect(merged.pasteOff).toEqual(["Crop"]);
-    expect(mergeSaved({}, current).pasteOff).toEqual([]);
+    expect(merged.pasteChoice).toEqual({ Crop: true });
+    expect(mergeSaved({}, current).pasteChoice).toEqual({});
   });
 });

@@ -325,34 +325,56 @@ pub(crate) fn value<'a>(xmp: &'a str, key: &str) -> Option<&'a str> {
 /// Settings that belong to one photo and never travel: its raw file's name, whether they're baked in.
 pub(crate) const OWN: &[&str] = &["crs:RawFileName", "crs:AlreadyApplied", "crs:HasSettings"];
 
-/// Camera Raw's copy/paste groups, matched on the start of the property name (first match wins).
-const GROUPS: &[(&str, &[&str])] = &[
-    ("Crop", &["Crop", "HasCrop"]),
-    ("Spot removal", &["Retouch"]),
-    ("Masks", &["MaskGroup", "PaintBased", "GradientBased", "CircularGradient"]),
-    ("Lens blur", &["LensBlur"]),
-    ("Effects", &["PostCropVignette", "Grain"]),
-    ("Color mixer", &["HueAdjustment", "SaturationAdjustment", "LuminanceAdjustment", "GrayMixer", "PointColors"]),
-    ("Color grading", &["ColorGrade", "SplitToning"]),
-    ("Detail", &["Sharpen", "Sharpness", "LuminanceSmoothing", "LuminanceNoise", "ColorNoise", "NoiseReduction"]),
-    ("Calibration", &["ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation"]),
-    ("Optics", &["Lens", "AutoLateralCA", "ChromaticAberration", "Defringe", "Vignette"]),
-    ("Geometry", &["Perspective", "Upright"]),
-    ("Tone curve", &["ToneCurve", "Parametric", "CurveRefine"]),
-    ("White balance", &["WhiteBalance", "Temperature", "Tint", "IncrementalTemperature", "IncrementalTint"]),
-    (
-        "Basic tone",
-        &["Exposure", "Contrast", "Highlights", "Shadows", "Whites", "Blacks", "Texture", "Clarity", "Dehaze", "Vibrance",
-          "Saturation", "Brightness", "FillLight", "HighlightRecovery", "AutoTone"],
-    ),
-    ("Profile & process", &["ProcessVersion", "Version", "CameraProfile", "Look", "ConvertToGrayscale", "Treatment"]),
+/// What Copy settings can paste, in Camera Raw's panel order: (group, setting, pasted unless unticked, the property names
+/// it starts). Off by default: what belongs to one photo's framing and content, and settings Index doesn't know.
+const PARTS: &[(&str, &str, bool, &[&str])] = &[
+    ("Profile & process", "Process version", true, &["ProcessVersion", "Version", "CompatibleVersion"]),
+    ("Profile & process", "Profile", true, &["CameraProfile", "Look", "OverrideLookVignette"]),
+    ("Profile & process", "Black & white", true, &["ConvertToGrayscale", "Treatment"]),
+    ("Profile & process", "HDR", true, &["HDR", "SDR"]),
+    ("White balance", "White balance", true, &["WhiteBalance", "Temperature", "Tint", "IncrementalTemperature", "IncrementalTint"]),
+    ("Light", "Exposure", true, &["Exposure", "Brightness"]),
+    ("Light", "Contrast", true, &["Contrast"]),
+    ("Light", "Highlights", true, &["Highlights", "HighlightRecovery"]),
+    ("Light", "Shadows", true, &["Shadows", "FillLight"]),
+    ("Light", "Whites", true, &["Whites"]),
+    ("Light", "Blacks", true, &["Blacks"]),
+    ("Presence", "Texture", true, &["Texture"]),
+    ("Presence", "Clarity", true, &["Clarity"]),
+    ("Presence", "Dehaze", true, &["Dehaze"]),
+    ("Presence", "Vibrance", true, &["Vibrance"]),
+    ("Presence", "Saturation", true, &["Saturation"]),
+    ("Tone curve", "Tone curve", true, &["ToneCurve", "Parametric", "CurveRefine"]),
+    ("Color", "Color mixer", true, &["HueAdjustment", "SaturationAdjustment", "LuminanceAdjustment", "GrayMixer"]),
+    ("Color", "Point color", true, &["PointColors", "ColorVariance"]),
+    ("Color", "Color grading", true, &["ColorGrade", "SplitToning"]),
+    ("Detail", "Sharpening", true, &["Sharpen", "Sharpness"]),
+    ("Detail", "Noise reduction", true, &["LuminanceSmoothing", "LuminanceNoise"]),
+    ("Detail", "Color noise reduction", true, &["ColorNoise"]),
+    ("Optics", "Lens corrections", true, &["LensProfile", "LensManual"]),
+    ("Optics", "Chromatic aberration", true, &["AutoLateralCA", "ChromaticAberration", "Defringe"]),
+    ("Optics", "Lens vignetting", true, &["Vignette"]),
+    ("Geometry", "Upright", false, &["PerspectiveUpright", "Upright"]),
+    ("Geometry", "Transform", false, &["Perspective"]),
+    ("Effects", "Post-crop vignetting", true, &["PostCropVignette"]),
+    ("Effects", "Grain", true, &["Grain"]),
+    ("Calibration", "Calibration", true, &["ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation"]),
+    ("Crop", "Crop", false, &["Crop", "HasCrop"]),
+    ("Spot removal", "Spot removal", false, &["Retouch"]),
+    ("Masks", "Masks", false, &["MaskGroup", "PaintBased", "GradientBased", "CircularGradient"]),
+    ("Lens blur", "Lens blur", false, &["LensBlur"]),
 ];
-const OTHER: &str = "Other";
+const OTHER: (&str, &str, bool, &[&str]) = ("Other", "Other", false, &[]);
 
-/// The paste dialog's group for a `crs:` property.
-pub fn group(name: &str) -> &'static str {
+/// The setting a `crs:` property belongs to: the longest matching start wins (SaturationAdjustmentRed is Color mixer,
+/// not Saturation).
+fn part(name: &str) -> &'static (&'static str, &'static str, bool, &'static [&'static str]) {
     let local = name.strip_prefix("crs:").unwrap_or(name);
-    GROUPS.iter().find(|(_, starts)| starts.iter().any(|s| local.starts_with(s))).map_or(OTHER, |(g, _)| g)
+    PARTS
+        .iter()
+        .flat_map(|p| p.3.iter().filter(|s| local.starts_with(**s)).map(move |s| (s.len(), p)))
+        .max_by_key(|(n, _)| *n)
+        .map_or(&OTHER, |(_, p)| p)
 }
 
 /// The photo's Camera Raw settings that can travel to another photo.
@@ -360,22 +382,15 @@ pub fn develop(xmp: &str) -> Result<Vec<Prop>, String> {
     props(xmp, |n| n.starts_with("crs:") && !OWN.contains(&n))
 }
 
-/// The groups these settings fall in, in order of first appearance, with how many settings each has.
-pub fn groups(settings: &[Prop]) -> Vec<(String, usize)> {
-    let mut groups: Vec<(String, usize)> = Vec::new();
-    for p in settings {
-        match groups.iter_mut().find(|(g, _)| g == group(p.name())) {
-            Some((_, n)) => *n += 1,
-            None => groups.push((group(p.name()).to_string(), 1)),
-        }
-    }
-    groups
+/// The settings these properties make up, in panel order: (group, setting, pasted by default).
+pub fn parts(settings: &[Prop]) -> Vec<(&'static str, &'static str, bool)> {
+    PARTS.iter().chain([&OTHER]).filter(|p| settings.iter().any(|s| part(s.name()).1 == p.1)).map(|p| (p.0, p.1, p.2)).collect()
 }
 
-/// Replaces the target's settings in `groups` with `settings`' (a group the source lacks resets to default), keeps
-/// everything else, and marks the photo as edited.
-pub fn paste(xmp: &str, settings: &[Prop], groups: &[String]) -> Result<String, String> {
-    let chosen = |n: &str| n.starts_with("crs:") && !OWN.contains(&n) && groups.iter().any(|g| g == group(n));
+/// Replaces the target's settings in `chosen` (setting names, as `parts` gives them) with `settings`' (one the source
+/// lacks resets to default), keeps everything else, and marks the photo as edited.
+pub fn paste(xmp: &str, settings: &[Prop], chosen: &[String]) -> Result<String, String> {
+    let chosen = |n: &str| n.starts_with("crs:") && !OWN.contains(&n) && chosen.iter().any(|c| c == part(n).1);
     let mut add: Vec<Prop> = settings.iter().filter(|p| chosen(p.name())).cloned().collect();
     add.push(Prop::Attr("crs:HasSettings".into(), "True".into()));
     add.push(Prop::Attr("xmp:MetadataDate".into(), dates::now_iso()));
@@ -431,18 +446,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn develop_settings_paste_by_group() {
+    fn develop_settings_paste_by_setting() {
         let source = develop(SIDECAR).unwrap();
         let names: Vec<_> = source.iter().map(Prop::name).collect();
         assert_eq!(names, ["crs:Exposure2012", "crs:CropTop", "crs:HasCrop", "crs:ToneCurvePV2012"]);
-        let counted = groups(&source);
-        assert_eq!((counted[0].clone(), counted.iter().map(|g| g.1).sum::<usize>()), (("Basic tone".to_string(), 1), 4));
-        assert_eq!((group("crs:Exposure2012"), group("crs:CropTop"), group("crs:PostCropVignetteAmount")), ("Basic tone", "Crop", "Effects"));
-        assert_eq!((group("crs:SaturationAdjustmentRed"), group("crs:Saturation"), group("crs:Whatever")), ("Color mixer", "Basic tone", OTHER));
+        assert_eq!(parts(&source), [("Light", "Exposure", true), ("Tone curve", "Tone curve", true), ("Crop", "Crop", false)], "panel order");
+        let of = |n: &str| part(n).1;
+        assert_eq!([of("crs:Exposure2012"), of("crs:CropTop"), of("crs:HasCrop"), of("crs:PostCropVignetteAmount"), of("crs:VignetteAmount")], ["Exposure", "Crop", "Crop", "Post-crop vignetting", "Lens vignetting"]);
+        assert_eq!([of("crs:SaturationAdjustmentRed"), of("crs:Saturation"), of("crs:PerspectiveUpright"), of("crs:PerspectiveVertical")], ["Color mixer", "Saturation", "Upright", "Transform"]);
+        assert_eq!([of("crs:LensBlurActive"), of("crs:LensProfileEnable"), of("crs:ShadowTint"), of("crs:Shadows2012")], ["Lens blur", "Lens corrections", "Calibration", "Shadows"]);
+        assert_eq!(part("crs:Whatever"), &OTHER);
+        assert!(!part("crs:Whatever").2 && !part("crs:RetouchAreas").2 && !part("crs:MaskGroupBasedCorrections").2, "off by default");
 
         let target = SIDECAR.replace("+0.50", "-1.00").replace("0.1", "0.3").replace("<rdf:li>0, 0</rdf:li>", "<rdf:li>9, 9</rdf:li>");
-        let groups = vec!["Basic tone".to_string(), "Tone curve".to_string()];
-        let out = paste(&target, &source, &groups).unwrap();
+        let chosen = vec!["Exposure".to_string(), "Tone curve".to_string()];
+        let out = paste(&target, &source, &chosen).unwrap();
         assert!(out.contains("crs:Exposure2012=\"+0.50\"") && out.contains("<rdf:li>0, 0</rdf:li>"), "pasted: {out}");
         assert!(out.contains("crs:CropTop=\"0.3\""), "crop wasn't ticked, so the target keeps its own");
         assert!(out.contains("crs:RawFileName=\"a.NEF\"") && out.contains("xmp:Rating=\"2\"") && out.contains("crs:HasSettings=\"True\""));

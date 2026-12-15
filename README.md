@@ -41,7 +41,8 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
 - `tiff.rs`: the TIFF reader for DNG and raw files: previews (JPEG, JPEG XL tiles, Nikon's camera JPEGs) and EXIF,
   also EXIF inside JPEG files. `jpeg.rs`: JPEG segments, size, scaling and encoding. `dates.rs`: EXIF/XMP dates.
 - `video.rs`: `.mp4`/`.mov` length, frame rate, size, camera and capture date from the `moov` box (a Nikon's own tags
-  and a phone's keys give local time; otherwise UTC turned local), and a frame made by Windows, as Explorer makes it.
+  and a phone's keys give local time; otherwise UTC turned local), and its first frame, decoded upright by Windows'
+  Media Foundation (Explorer's own thumbnail is a frame some seconds in).
 - `preview.rs`: the `preview` image protocol (`thumb`, `medium`, `large`, `full`, and `video`, a video in ranges
   for the player). Grid thumbnails and the 2,048 px
   pictures Preview and the loupe show are made once and kept in the app's cache folder; `full` is only for zooming.
@@ -49,7 +50,8 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   load first.
 - `xmp.rs`: ratings, labels and Camera Raw settings written straight into XMP: the `.xmp` sidecar for raw files,
   inside DNG/TIFF (new packet appended, tag repointed) and JPEG. Previews only show new settings once Camera Raw saves
-  the photo.
+  the photo. Copy/paste settings goes by Camera Raw's own settings, in its panel groups; what belongs to
+  one photo (crop, spot removal, masks, lens blur, geometry) only pastes when ticked.
 - `convert.rs`: raw to DNG with Adobe DNG Converter; the original and its sidecars (`.xmp`, `.acr`, and the `.xmp.bak`
   My Style keeps) move to `Originals\`. Three
   compressions, picked in the Convert button's ▾ and in Get photos: rounded (`quantize.rs` rounds the raw values to

@@ -17,6 +17,10 @@
 }
 
 :root {
+  /* Over a photo or video, the same in every theme: light marks on a dark scrim. */
+  --on-media: #f5f5f6;
+  --on-media-2: rgba(245, 245, 246, 0.75);
+  --media-scrim: rgba(0, 0, 0, 0.6);
   color-scheme: dark;
 
   /* Surfaces, darkest first: window, panels, controls and hover, menus and dialogs. */

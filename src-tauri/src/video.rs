@@ -167,60 +167,90 @@ fn be(b: &[u8], at: usize, n: usize) -> Option<u64> {
     Some(b.get(at..at.checked_add(n)?)?.iter().fold(0, |v, &x| v << 8 | x as u64))
 }
 
-/// A frame as Explorer shows it, as a JPEG that fits `edge`. Windows decodes it with its own codecs (HEVC through its
-/// extension); a video it can't decode has no picture.
-pub fn picture(path: &Path, edge: u32) -> io::Result<Vec<u8>> {
-    use windows::Win32::Foundation::SIZE;
-    use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW,
-    };
-    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY};
-    use windows::core::PCWSTR;
+/// The video's first frame, full size, as a JPEG. Explorer's thumbnail is a frame some seconds in, so this asks Media
+/// Foundation for frame 0: Windows' own codecs (HEVC through its extension), so a video Windows can't decode has no
+/// picture.
+pub fn picture(path: &Path) -> io::Result<Vec<u8>> {
+    let (rgb, w, h) = first_frame(path)?;
+    jpeg::encode(&rgb, w as u16, h as u16, 92)
+}
 
-    let name = crate::win::wide(path.as_os_str().to_string_lossy().replace('/', "\\")); // the shell parses only backslashes
-    let edge = edge.min(2560) as i32; // Windows' largest thumbnail
-    // SAFETY: COM is set up and torn down on this thread; the GDI objects are freed, and `bgra` is as big as GetDIBits writes.
-    let (bgra, w, h) = unsafe {
-        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let made = (|| -> windows::core::Result<(Vec<u8>, i32, i32)> {
-            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
-            let bitmap = factory.GetImage(SIZE { cx: edge, cy: edge }, SIIGBF_THUMBNAILONLY)?;
-            let mut bm = BITMAP::default();
-            GetObjectW(bitmap.into(), size_of::<BITMAP>() as i32, Some(&mut bm as *mut BITMAP as _));
-            let (w, h) = (bm.bmWidth, bm.bmHeight);
-            let header = BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // top row first
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            };
-            let mut info = BITMAPINFO { bmiHeader: header, ..Default::default() };
-            let mut bgra = vec![0u8; (w.max(0) * h.max(0) * 4) as usize];
-            let dc = CreateCompatibleDC(None);
-            let lines = GetDIBits(dc, bitmap, 0, h as u32, Some(bgra.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
-            let _ = DeleteDC(dc);
-            let _ = DeleteObject(bitmap.into());
-            if lines != h || w <= 0 {
-                return Err(windows::core::Error::from_thread());
+/// The first frame as upright RGB, cropped to what shows (H.264 decodes 1080 rows as 1088).
+fn first_frame(path: &Path) -> io::Result<(Vec<u8>, usize, usize)> {
+    use windows::Win32::Media::MediaFoundation::*;
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::core::HSTRING;
+
+    let stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+    // SAFETY: COM and Media Foundation start and stop on this thread, around objects that are all dropped inside;
+    // the sample's bytes are copied while its buffer is locked; MFVideoArea is plain data, filled as bytes.
+    let (bgrx, w, h, stride, area) = unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let mf = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+        let made = (|| -> windows::core::Result<_> {
+            let mut attrs = None;
+            MFCreateAttributes(&mut attrs, 1)?;
+            let attrs = attrs.ok_or_else(windows::core::Error::empty)?;
+            // Any codec's output as upright RGB32: the advanced processor turns a phone's portrait video and reads the
+            // video's range (cameras record 0-255).
+            attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
+            let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path.as_os_str()), &attrs)?;
+            let rgb32 = MFCreateMediaType()?;
+            rgb32.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+            rgb32.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
+            reader.SetCurrentMediaType(stream, None, &rgb32)?;
+            let out = reader.GetCurrentMediaType(stream)?;
+            let size = out.GetUINT64(&MF_MT_FRAME_SIZE)?;
+            let (w, h) = ((size >> 32) as usize, (size & 0xFFFF_FFFF) as usize);
+            let stride = out.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(w as i32 * 4, |s| s as i32);
+            let mut area = MFVideoArea::default();
+            let bytes = std::slice::from_raw_parts_mut((&raw mut area).cast::<u8>(), size_of::<MFVideoArea>());
+            let area = out.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, bytes, None).ok().map(|_| area);
+            loop {
+                let (mut flags, mut sample) = (0u32, None);
+                reader.ReadSample(stream, 0, None, Some(&mut flags), None, Some(&mut sample))?;
+                if let Some(sample) = sample {
+                    let buffer = sample.ConvertToContiguousBuffer()?;
+                    let (mut data, mut len) = (std::ptr::null_mut(), 0u32);
+                    buffer.Lock(&mut data, None, Some(&mut len))?;
+                    let bgrx = std::slice::from_raw_parts(data, len as usize).to_vec();
+                    buffer.Unlock()?;
+                    return Ok((bgrx, w, h, stride, area));
+                }
+                if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                    return Err(windows::core::Error::empty());
+                }
             }
-            Ok((bgra, w, h))
         })();
-        if init.is_ok() {
+        if mf.is_ok() {
+            let _ = MFShutdown();
+        }
+        if com.is_ok() {
             CoUninitialize();
         }
         made.map_err(io::Error::other)?
     };
-    let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
-    jpeg::encode(&rgb, w as u16, h as u16, 90)
+    // The part that shows, as (left, top, width, height) within the decoded frame.
+    let (x0, y0, cw, ch) = area.map_or((0, 0, w, h), |a| {
+        let (x, y) = (a.OffsetX.value.max(0) as usize, a.OffsetY.value.max(0) as usize);
+        (x.min(w), y.min(h), (a.Area.cx.max(0) as usize).min(w - x.min(w)), (a.Area.cy.max(0) as usize).min(h - y.min(h)))
+    });
+    let row_bytes = stride.unsigned_abs() as usize;
+    if cw == 0 || ch == 0 || bgrx.len() < row_bytes * h || row_bytes < w * 4 {
+        return Err(io::Error::other("the frame is smaller than its size says"));
+    }
+    let mut rgb = Vec::with_capacity(cw * ch * 3);
+    for y in y0..y0 + ch {
+        let row = if stride < 0 { h - 1 - y } else { y } * row_bytes; // a negative stride: bottom row first
+        rgb.extend(bgrx[row + x0 * 4..row + (x0 + cw) * 4].chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]));
+    }
+    Ok((rgb, cw, ch))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
 
     /// A box: size, type, contents.
     fn bx(kind: &[u8], body: &[u8]) -> Vec<u8> {
@@ -299,7 +329,7 @@ mod tests {
             let v = info(&file);
             let read = t.elapsed();
             let t = std::time::Instant::now();
-            let pic = picture(&file, 512);
+            let pic = picture(&file);
             println!(
                 "{:?}: {v:?} in {read:?}; picture {:?} in {:?}",
                 file.file_name().unwrap(),

@@ -113,10 +113,10 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
         return Some((std::fs::read(&file).ok()?, mime));
     }
     match (ext.as_str(), size) {
-        // A frame, made by Windows (see video.rs) once per size.
+        // The first frame (see video.rs), kept once per size.
         ("mp4" | "mov", "thumb" | "medium" | "large") => {
             let edge = match size { "thumb" => EDGE, "medium" => 1024, _ => LARGE };
-            jpeg(cached(thumbs, &file, &meta, edge, || video::picture(&file, edge))?)
+            jpeg(cached(thumbs, &file, &meta, edge, || video::picture(&file))?)
         }
         // A JPEG preview is sent as it is (faster than shrinking it); a JPEG XL one is decoded once and kept.
         ("dng", "thumb" | "medium") => {
@@ -195,6 +195,9 @@ fn cached(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32, source: 
 fn cache_file(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32) -> std::path::PathBuf {
     let mut h = std::hash::DefaultHasher::new(); // fixed keys: the same file maps to the same name every run
     (file.to_string_lossy().to_lowercase(), meta.len(), meta.modified().ok()).hash(&mut h);
+    if fs::is_video(file) {
+        "first frame".hash(&mut h); // a video's picture was Explorer's, a frame some seconds in: made anew
+    }
     // Thumbnails keep the names they had before other sizes were cached.
     dir.join(if edge == EDGE { format!("{:016x}.jpg", h.finish()) } else { format!("{:016x}-{edge}.jpg", h.finish()) })
 }

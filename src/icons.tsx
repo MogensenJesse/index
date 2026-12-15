@@ -38,6 +38,10 @@ export const GLYPH = {
   pictures: "\uE8B9",
   music: "\uE8D6",
   videos: "\uE714",
+  play: "\uE768",
+  pause: "\uE769",
+  volume: "\uE767",
+  muted: "\uE74F",
 };
 
 /** Each kind of drive or known folder's glyph and colour token (tokens.css, Places). */

@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
-import { api, type Compression, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
+import { api, type Compression, type Part, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
 import { IMPORT_DEFAULTS, type ImportOptions } from "./dialogs/importPlan";
 import { dirname } from "./format";
@@ -64,7 +64,7 @@ interface AppState {
    * settings copied (source name, groups with counts). */
   menu: Menu | null;
   dialog: Dialog | null;
-  clip: { from: string; groups: [string, number][] } | null;
+  clip: { from: string; parts: Part[] } | null;
   /** The folder's stacks as lower-case name stems (saved in the folder); expanded: stack keys shown open. */
   stacks: string[][];
   expanded: Set<string>;
@@ -80,7 +80,8 @@ interface AppState {
   /** The file or folder whose name is being edited in the grid (F2, New folder). */
   renaming: string | null;
   /** Camera Raw setting groups left unticked the last time settings were pasted. */
-  pasteOff: string[];
+  /** Paste settings ticked or unticked by hand, by name; the rest follow Part's default. */
+  pasteChoice: Partial<Record<string, boolean>>;
 
   open: (path: string) => Promise<void>;
   /** Replaces the folder's stacks and saves them into the folder. */
@@ -97,7 +98,7 @@ interface AppState {
   /** The Export rows, from the ones there now (so a row changes without re-rendering every row). */
   setExportRows: (change: (rows: ExportRow[]) => ExportRow[]) => void;
   setExportDest: (dest: string | null) => void;
-  setPasteOff: (groups: string[]) => void;
+  setPasteChoice: (choice: AppState["pasteChoice"]) => void;
   /** Rating and/or label on these files: shown at once, written to their XMP, put back if that fails. */
   setMeta: (paths: string[], change: { rating?: number; label?: string | null }) => Promise<void>;
   goBack: () => void;
@@ -154,7 +155,7 @@ export function filledIn(files: FileEntry[], read: Map<string, FileEntry>): File
 }
 
 /** The settings remembered between runs. */
-const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, pasteOff: s.pasteOff });
+const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, pasteChoice: s.pasteChoice });
 type Kept = ReturnType<typeof kept>;
 
 /** localStorage, written only when a remembered setting changed: zustand saves after every change to the store (each
@@ -176,16 +177,17 @@ function savedWhenChanged(): PersistStorage<Kept> | undefined {
 /** The saved settings over the defaults: a Get photos choice added since they were saved starts at its default. */
 export function mergeSaved<T extends Kept>(saved: unknown, current: T): T {
   const s = saved as Partial<Kept>;
-  // Before pasteOff was a setting it had a localStorage entry of its own.
-  const pasteOff = s.pasteOff ?? JSON.parse(globalThis.localStorage?.getItem("paste-groups-off") ?? "[]");
-  return { ...current, ...s, pasteOff, importOptions: { ...current.importOptions, ...s.importOptions } };
+  return { ...current, ...s, importOptions: { ...current.importOptions, ...s.importOptions } };
 }
 
-/** Settings saved by an older version, brought up to `version` 1. */
+/** Settings saved by an older version, brought up to version 2. */
 export function migrateSaved(saved: unknown, version: number) {
-  const s = saved as Kept;
+  // Paste choices were per group before 2 (pasteOff, once a localStorage entry of its own): start at the safe default.
+  const { pasteOff: _, ...s } = saved as Kept & { pasteOff?: string[] };
+  globalThis.localStorage?.removeItem("paste-groups-off");
   const o = s.importOptions;
-  return version < 1 && o ? { ...s, importOptions: { ...o, dng: true, folderTemplate: o.folderTemplate.split("{name}").join("{shoot}") } } : s;
+  if (version < 1 && o) s.importOptions = { ...o, dng: true, folderTemplate: o.folderTemplate.split("{name}").join("{shoot}") };
+  return s;
 }
 
 export const useApp = create<AppState>()(
@@ -283,7 +285,7 @@ export const useApp = create<AppState>()(
         fetching: {},
         fetchedFor: null,
         notice: null,
-        pasteOff: [],
+        pasteChoice: {},
         importOptions: IMPORT_DEFAULTS,
         dngCompression: "rounded",
         menu: null,
@@ -365,7 +367,7 @@ export const useApp = create<AppState>()(
         setDngCompression: (dngCompression) => set({ dngCompression }),
         setExportRows: (change) => set({ exportRows: change(get().exportRows) }),
         setExportDest: (exportDest) => set({ exportDest }),
-        setPasteOff: (pasteOff) => set({ pasteOff }),
+        setPasteChoice: (pasteChoice) => set({ pasteChoice }),
         dismissNotice: () => set({ notice: null }),
         setTheme: (theme) => set({ theme }),
         setGreyAccent: (greyAccent) => set({ greyAccent }),
@@ -448,7 +450,8 @@ export const useApp = create<AppState>()(
       // The folder is remembered by the app itself (see startFolder), not here.
       partialize: kept,
       // 1: Get photos converts to DNG unless you say not to, and its custom name is {shoot} (it was {name} in folders).
-      version: 1,
+      // 2: paste choices are per setting, not per group.
+      version: 2,
       storage: savedWhenChanged(),
       merge: mergeSaved,
       migrate: migrateSaved,

@@ -7,4 +7,7 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
+  // One chunk on purpose: Tauri serves it from inside the app, not over a network, and dockview (half of it) and
+  // react-dom are needed before the first paint, so splitting would load nothing later. Warn if it grows past this.
+  build: { chunkSizeWarningLimit: 900 },
 });

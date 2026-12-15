@@ -93,9 +93,9 @@ async fn set_meta(paths: Vec<String>, rating: Option<i64>, label: Option<String>
     blocking(move || each(&paths, |p| xmp::update(p, |x| xmp::set_values(x, &values)))).await
 }
 
-/// Copies the photo's Camera Raw settings; returns each group found with its number of settings.
+/// Copies the photo's Camera Raw settings; returns the settings found as (group, setting, pasted by default).
 #[tauri::command]
-async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(String, usize)>, String> {
+async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(&'static str, &'static str, bool)>, String> {
     let settings = blocking(move || {
         let xmp = xmp::read(Path::new(&path))?.unwrap_or_default();
         if xmp.is_empty() { Ok(Vec::new()) } else { xmp::develop(&xmp) }
@@ -104,9 +104,9 @@ async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(S
     if settings.is_empty() {
         return Err("this photo has no Camera Raw settings to copy".into());
     }
-    let groups = xmp::groups(&settings);
+    let parts = xmp::parts(&settings);
     *state.clip.lock().unwrap() = settings;
-    Ok(groups)
+    Ok(parts)
 }
 
 /// Renames by name stem (each `(old, new)`), sidecars and same-name files along.
@@ -138,15 +138,15 @@ async fn save_stacks(folder: String, stacks: Vec<Vec<String>>) -> Result<(), Str
     blocking(move || if folder.is_dir() { stacks::save(&folder, &stacks) } else { Err("folder not found".into()) }).await?
 }
 
-/// Pastes the copied settings of the chosen groups onto each file. Previews keep the old look until Camera Raw
+/// Pastes the chosen copied settings onto each file. Previews keep the old look until Camera Raw
 /// re-renders them (the page marks those DNGs as outdated).
 #[tauri::command]
-async fn paste_develop(paths: Vec<String>, groups: Vec<String>, state: State<'_, AppState>) -> Result<Vec<String>, String> {
+async fn paste_develop(paths: Vec<String>, chosen: Vec<String>, state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let settings = state.clip.lock().unwrap().clone();
     if settings.is_empty() {
         return Err("Copy settings from a photo first (Ctrl+Alt+C)".into());
     }
-    blocking(move || each(&paths, |p| xmp::update(p, |x| xmp::paste(x, &settings, &groups)))).await
+    blocking(move || each(&paths, |p| xmp::update(p, |x| xmp::paste(x, &settings, &chosen)))).await
 }
 
 #[tauri::command]

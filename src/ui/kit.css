@@ -237,6 +237,10 @@ button.pill:hover { filter: brightness(1.12); }
 .dialog label + p { margin-top: var(--space-12); }
 .dialog .row { display: flex; align-items: center; gap: var(--space-10); margin-top: var(--space-12); }
 .dialog .checks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8) var(--space-16); margin: 0 0 var(--space-6); }
+/* Checkboxes in groups: a group's box ticks its own, indented below it (under its label); groups flow down 3 columns. */
+.dialog .checks.tree { display: block; columns: 3; column-gap: var(--space-16); }
+.check-group { display: grid; gap: var(--space-6); padding-bottom: var(--space-12); break-inside: avoid; }
+.check-group > div { padding-left: var(--space-24); color: var(--text-2); }
 .dialog-actions { display: flex; align-items: center; gap: var(--space-8); margin-top: var(--space-20); }
 .dialog .note.error { margin-top: var(--space-10); }
 
@@ -358,6 +362,20 @@ img { image-orientation: none; }
 .fit img { grid-area: 1 / 1; max-width: 100cqw; max-height: 100cqh; border-radius: 4px; }
 .fit img.arriving { opacity: 0; }
 .fit video { max-width: 100cqw; max-height: 100cqh; border-radius: 4px; background: #000; }
+/* Player: a video with its controls on a bar over its foot, shown while paused or under the pointer. The bar's marks
+   stay light on the video in every theme. */
+.player { position: relative; display: grid; border-radius: 4px; overflow: hidden; }
+.player-bar {
+  --text-1: var(--on-media); --text-2: var(--on-media-2); --hover: rgba(255, 255, 255, 0.12); --press: rgba(255, 255, 255, 0.2);
+  --bg-3: rgba(255, 255, 255, 0.25); --bg-0: var(--media-scrim);
+  position: absolute; inset: auto 0 0; display: flex; align-items: center; gap: var(--space-8);
+  padding: var(--space-24) var(--space-8) var(--space-6); background: linear-gradient(transparent, var(--media-scrim));
+  color: var(--text-1); font-size: var(--text-small); font-variant-numeric: tabular-nums; transition: opacity var(--dur) var(--ease);
+}
+.player.playing:not(:hover) .player-bar { opacity: 0; }
+.player-bar .slider { flex: 1; width: auto; }
+.player-bar .btn.ghost { --ink: var(--text-1); }
+.player-bar .time { flex: none; }
 .fit img.o6, .fit img.o8 { max-width: 100cqh; max-height: 100cqw; }
 /* A photo not read yet (a folder new to Index, on a slow share): its place, until it is. */
 .fit .reading { width: min(100cqw, 150cqh); aspect-ratio: 3 / 2; border-radius: 4px; background: var(--press); }

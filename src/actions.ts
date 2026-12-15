@@ -26,7 +26,7 @@ export async function copySettings() {
   const { lead, files } = s;
   if (!lead || !files.some((f) => f.path === lead)) return; // a folder has no settings
   try {
-    s.setClip({ from: basename(lead), groups: await api.copyDevelop(lead) });
+    s.setClip({ from: basename(lead), parts: await api.copyDevelop(lead) });
     s.notify(`Copied Camera Raw settings from ${basename(lead)}`);
   } catch (e) {
     fail(e);

@@ -62,6 +62,10 @@ export interface Places {
   known: [string, KnownKind][];
 }
 
+/** A copied Camera Raw setting: its panel group, its name, and whether it pastes unless unticked (off: what belongs to
+ * one photo, like its crop or masks). */
+export type Part = [group: string, setting: string, byDefault: boolean];
+
 export const api = {
   /** The drives with their kind, and the user's known folders (home, Desktop, Documents, ...). */
   places: () => invoke<Places>("places"),
@@ -125,8 +129,8 @@ export const api = {
   clipboardText: () => invoke<string | null>("clipboard_text"),
   /** Writes rating (-1..5) and/or label ("" removes it) into each file's XMP; returns "name: reason" failures. */
   setMeta: (paths: string[], rating?: number, label?: string) => invoke<string[]>("set_meta", { paths, rating, label }),
-  /** Copies a photo's Camera Raw settings; returns [group, count] pairs for the paste dialog. */
-  copyDevelop: (path: string) => invoke<[string, number][]>("copy_develop", { path }),
+  /** Copies a photo's Camera Raw settings; returns the settings found, in Camera Raw's panel order. */
+  copyDevelop: (path: string) => invoke<Part[]>("copy_develop", { path }),
   /** Renames by name stem ([old, new] pairs); sidecars and same-name files move along. */
   renameFiles: (folder: string, pairs: [string, string][]) => invoke<void>("rename_files", { folder, pairs }),
   loadStacks: (folder: string) => invoke<string[][]>("load_stacks", { folder }),
@@ -134,8 +138,8 @@ export const api = {
   /** The folder's filters as last left (saved in the folder), ticked values per facet. */
   loadFilters: (folder: string) => invoke<Record<string, string[]>>("load_filters", { folder }),
   saveFilters: (folder: string, filters: Record<string, string[]>) => invoke<void>("save_filters", { folder, filters }),
-  /** Pastes the copied settings of the ticked groups; returns failures. */
-  pasteDevelop: (paths: string[], groups: string[]) => invoke<string[]>("paste_develop", { paths, groups }),
+  /** Pastes the chosen copied settings (by name, as in Part); returns failures. */
+  pasteDevelop: (paths: string[], chosen: string[]) => invoke<string[]>("paste_develop", { paths, chosen }),
   onDownload: (handler: (e: DownloadEvent) => void) => listen<DownloadEvent>("download", (e) => handler(e.payload)),
   /** Fires when the open folder's files change (an edit elsewhere, a conversion, a download). */
   onFolderChanged: (handler: () => void) => listen("folder-changed", handler),
