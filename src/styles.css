@@ -111,3 +111,13 @@ html, body, #root { margin: 0; height: 100%; overflow: clip; }
 .import-options .row .name { flex: 1; min-width: 0; }
 .import-options .path { overflow-wrap: anywhere; font-size: var(--text-small); color: var(--text-1); }
 .dialog.import > .progress-group { margin-top: var(--space-12); }
+
+/* The update dialog: each version's notes under its number, scrolling when they're long. */
+.dialog.update { width: 520px; }
+.release-notes { max-height: 340px; overflow-y: auto; margin-top: var(--space-16); }
+.release-notes section + section { margin-top: var(--space-16); }
+.release-notes h3 { margin: 0; font-size: var(--text-body); font-weight: 600; }
+.release-notes h4 { margin: var(--space-8) 0 var(--space-4); font-size: var(--text-caption); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.release-notes ul { display: grid; gap: var(--space-4); margin: 0; padding-left: var(--space-16); color: var(--text-2); line-height: 1.5; }
+.release-notes strong { color: var(--text-1); font-weight: 600; }
+.dialog.update > .progress { margin-top: var(--space-12); }

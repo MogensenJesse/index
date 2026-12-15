@@ -1,8 +1,9 @@
-// The title bar's ⋯ menu: which panels show, Reset layout, and the theme.
+// The title bar's ⋯ menu: which panels show, Reset layout, the theme, and updates.
 import { useReducer } from "react";
 import { GLYPH, Icon } from "../icons";
 import { PANEL_LIST, isOpen, resetLayout, togglePanel } from "../layout";
 import { useApp, type Theme } from "../store";
+import { checkForUpdate, useUpdates } from "../updates";
 import { TickItem } from "./Menu";
 
 export function LayoutMenu() {
@@ -19,7 +20,24 @@ export function LayoutMenu() {
         <button className="menu-item" onClick={() => (resetLayout(), rerender())}>Reset layout</button>
         <hr className="menu-sep" />
         <ThemeItems />
+        <hr className="menu-sep" />
+        <UpdateItems />
       </div>
+    </>
+  );
+}
+
+/** This copy's version, and a check for a newer one (or the newer one, once found). */
+function UpdateItems() {
+  const { version, update, checking } = useUpdates();
+  return (
+    <>
+      <div className="menu-label">Index {version}</div>
+      {update ? (
+        <button className="menu-item" onClick={() => useApp.getState().setDialog("update")}>Update to {update.version}…</button>
+      ) : (
+        <button className="menu-item" disabled={checking} onClick={() => checkForUpdate(false)}>{checking ? "Looking for updates…" : "Check for updates"}</button>
+      )}
     </>
   );
 }

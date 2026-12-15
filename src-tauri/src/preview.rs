@@ -253,9 +253,9 @@ mod tests {
 
     /// A camera JPEG from a NEF becomes a small thumbnail once, then comes from the cache; skipped where absent.
     #[test]
-    #[ignore = "needs the QSync test photos"]
+    #[ignore = "needs the test photos (INDEX_TEST_RAW)"]
     fn raw_thumbnails_are_made_once() {
-        let nef = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\raw\20260420_0139.NEF");
+        let nef = crate::test_photos("INDEX_TEST_RAW").join("20260420_0139.NEF");
         if !fs::is_local(&nef) {
             return eprintln!("skipped: {} not on this PC", nef.display());
         }

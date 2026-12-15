@@ -410,9 +410,9 @@ mod tests {
 
     /// A NEF's two camera JPEGs (no size tags: read from the JPEG) and its EXIF; skipped where it isn't on this PC.
     #[test]
-    #[ignore = "needs the QSync test photos"]
+    #[ignore = "needs the test photos (INDEX_TEST_RAW)"]
     fn raw_camera_jpegs_and_exif() {
-        let nef = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\raw\20260420_0139.NEF");
+        let nef = crate::test_photos("INDEX_TEST_RAW").join("20260420_0139.NEF");
         if !crate::fs::is_local(&nef) {
             return eprintln!("skipped: {} not on this PC", nef.display());
         }
@@ -429,9 +429,9 @@ mod tests {
 
     /// EXIF inside a JPEG file (an APP1 segment holding a TIFF structure); skipped where the folder is absent.
     #[test]
-    #[ignore = "needs the QSync test photos"]
+    #[ignore = "needs a folder of JPEGs (INDEX_TEST_JPEG)"]
     fn jpeg_file_exif() {
-        let dir = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\jpeg");
+        let dir = crate::test_photos("INDEX_TEST_JPEG");
         let Some(jpg) = std::fs::read_dir(&dir).ok().and_then(|d| {
             d.flatten().map(|e| e.path()).find(|p| {
                 p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jpg"))
@@ -446,11 +446,11 @@ mod tests {
         assert!(size.is_some_and(|(w, h)| w > 100 && h > 100), "{size:?}");
     }
 
-    /// Runs against the HDR merges in Downloads\test (Camera Raw 17, JPEG XL previews); skipped where they're absent.
+    /// Runs against an HDR merge from Camera Raw 17 (JPEG XL previews); skipped where they're absent.
     #[test]
-    #[ignore = "needs the Downloads test DNG"]
+    #[ignore = "needs an HDR DNG (INDEX_TEST_HDR_DNG)"]
     fn previews_decode_from_a_camera_raw_dng() {
-        let dng = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Downloads\test\20250710_0005-HDR.dng");
+        let dng = crate::test_photos("INDEX_TEST_HDR_DNG");
         if !dng.exists() {
             return eprintln!("skipped: {} not found", dng.display());
         }

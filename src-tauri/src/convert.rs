@@ -161,10 +161,10 @@ mod tests {
     /// Converts copies of up to two edited raw files from the user's photo folder in a temp folder; skipped when
     /// DNG Converter or the photos aren't there. Never touches the originals.
     #[test]
-    #[ignore = "needs DNG Converter and the QSync test photos"]
+    #[ignore = "needs DNG Converter and the test photos (INDEX_TEST_RAW)"]
     fn converts_and_moves_originals_aside() {
         let Some(exe) = converter() else { return eprintln!("skipped: no DNG Converter") };
-        let src = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\raw");
+        let src = crate::test_photos("INDEX_TEST_RAW");
         let raws: Vec<PathBuf> = ["20260420_0139", "20260419_0233"].iter().map(|n| src.join(format!("{n}.NEF"))).collect();
         if !raws.iter().all(|r| r.is_file()) {
             return eprintln!("skipped: test photos not found");

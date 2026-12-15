@@ -464,6 +464,7 @@ pub fn run() {
     tauri::Builder::default()
         .register_asynchronous_uri_scheme_protocol("preview", preview::protocol)
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // The window opens where, as big as and maximized as it closed. It starts hidden (tauri.conf.json): the plugin
         // shows it once restored, so it never flashes at the default size first.
         .plugin({
@@ -544,4 +545,11 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// The real photos the #[ignore]d tests need: the folder or file in environment variable `var`, set in
+/// src-tauri/.cargo/config.toml (git ignores it, so the paths stay on this PC). Unset, the test skips.
+#[cfg(test)]
+pub(crate) fn test_photos(var: &str) -> std::path::PathBuf {
+    std::env::var_os(var).unwrap_or_default().into()
 }

@@ -608,14 +608,13 @@ pub(crate) mod tests {
 
     /// Rating, label and a pasted setting round-trip through copies of real files; skipped where they're absent.
     #[test]
-    #[ignore = "needs the QSync and Downloads test photos"]
+    #[ignore = "needs the test photos (INDEX_TEST_RAW, INDEX_TEST_HDR_DNG, INDEX_TEST_JPEG)"]
     fn writes_into_copies_of_real_files() {
-        let home = Path::new(&std::env::var("USERPROFILE").unwrap()).to_path_buf();
         let dir = std::env::temp_dir().join(format!("index-xmp-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let raw = home.join(r"Pictures\test\raw\20260420_0139.NEF");
-        let dng = home.join(r"Downloads\test\20250710_0005-HDR.dng");
-        let jpg = fs::read_dir(home.join(r"Pictures\test\jpeg")).ok().and_then(|d| {
+        let raw = crate::test_photos("INDEX_TEST_RAW").join("20260420_0139.NEF");
+        let dng = crate::test_photos("INDEX_TEST_HDR_DNG");
+        let jpg = fs::read_dir(crate::test_photos("INDEX_TEST_JPEG")).ok().and_then(|d| {
             d.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jpg")))
         });
         let mut tried = 0;

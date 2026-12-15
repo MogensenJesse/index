@@ -20,7 +20,7 @@ export type MenuEntry = { label: string; keys?: string; run: () => void; disable
  *  AVIF) and color profile (sRGB when missing, as in rows saved before there was a choice). */
 export type ExportRow = { size: string; format: ExportFormat; suffix: string; quality: number; profile?: ExportProfile };
 export type Menu = { x: number; y: number; here?: boolean; items?: MenuEntry[] };
-export type Dialog = "paste" | "rename" | "stack" | "import";
+export type Dialog = "paste" | "rename" | "stack" | "import" | "update";
 
 /** A passing message (done, or what went wrong), with a button when there's something to do about it. */
 export interface Notice {

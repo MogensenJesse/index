@@ -16,8 +16,10 @@ pnpm tauri build    # NSIS installer in src-tauri\target\release\bundle\nsis\
 cargo test --manifest-path src-tauri\Cargo.toml
 ```
 
-Rust tests that need the QSync photos, DNG Converter or the image model are `#[ignore]`d with the reason; on a PC that
+Rust tests that need real photos, DNG Converter or the image model are `#[ignore]`d with the reason; on a PC that
 has them, run one by name: `cargo test --manifest-path src-tauri\Cargo.toml -- --ignored raw_camera_jpegs`. The
+photos' paths come from the `INDEX_TEST_*` variables its reason names, kept in `src-tauri\.cargo\config.toml` under
+`[env]` (git ignores that file); a test whose photos aren't set skips. The
 benchmarks are ignored tests too; each says how to run it.
 
 Export runs on libvips through the `vips-pipeline` crate, shared with Image Optimizer: the build expects that
@@ -25,6 +27,9 @@ repository at `D:\image-optimizer` (next to this one, on a branch that has `crat
 extracted to its `vendor\libvips-native` (see the crate's `build.rs`), or `VIPS_DIR` pointing at a libvips folder.
 `build.rs` copies the libvips DLLs into `src-tauri\native-dlls\` for the installer, whose hook
 (`windows\hooks.nsh`) puts them next to `index.exe`; debug builds get them next to the exe directly.
+
+Releases are built on GitHub from a version tag (`.github/workflows/release.yml`), and installed copies update
+themselves from them: `CLAUDE.md`, Releases, says how to make one.
 
 If the project sits in a deeply nested folder, the Rust build can hit Windows' 260-character path limit (`LNK1104`).
 Point the build output somewhere short first: `$env:CARGO_TARGET_DIR = 'C:\build\index'`.

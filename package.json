@@ -1,17 +1,21 @@
 {
   "name": "index",
   "private": true,
+  "packageManager": "pnpm@12.23.0",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "test": "vitest run",
+    "preversion": "node scripts/release.mjs check",
+    "version": "node scripts/release.mjs apply",
     "tauri": "tauri"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.32",
     "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "dockview-react": "^8.11.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

@@ -8,3 +8,5 @@ src-tauri/gen/schemas/
 .claude/
 # libvips DLLs copied by build.rs for the installer
 src-tauri/native-dlls/
+# Paths to this PC's test photos (README, Tests)
+src-tauri/.cargo/

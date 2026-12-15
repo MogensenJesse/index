@@ -1,0 +1,109 @@
+# Pushing a tag like v0.2.0 builds the Windows installer, signed for the updater, and opens a DRAFT release with that
+# version's CHANGELOG.md section as its notes, the installer, and latest.json (what installed copies look for).
+# Installed copies only see the release once the draft is published. CLAUDE.md, Releases, says how to make one.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  # The vips-pipeline crate (src-tauri/Cargo.toml: ../../image-optimizer/crates/vips-pipeline), checked out next to
+  # Index at this commit: move it when Index needs a newer crate
+  IMAGE_OPTIMIZER: f3b9ab2112a1471d561695f7cecbbeac59b24949
+  VIPS_VERSION: 8.18.7
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: index
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: index
+
+      - uses: actions/checkout@v5
+        with:
+          repository: MogensenJesse/image-optimizer
+          ref: ${{ env.IMAGE_OPTIMIZER }}
+          path: image-optimizer
+
+      - name: Check the tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json version v$version"; exit 1; }
+
+      # Without it an installed copy can't check an update's signature, so it could never update itself
+      - name: Check the updater's public key is set
+        run: node -e "if (!require('./src-tauri/tauri.conf.json').plugins.updater.pubkey) { console.error('tauri.conf.json has no updater pubkey'); process.exit(1) }"
+
+      # Everything under "## vX.Y.Z" up to the next "## v" heading
+      - name: Read the release notes from CHANGELOG.md
+        id: notes
+        run: |
+          body=$(awk -v tag="## $GITHUB_REF_NAME" 'index($0, tag) == 1 { found = 1; next } found && /^## v/ { exit } found' CHANGELOG.md)
+          [ -n "$body" ] || { echo "CHANGELOG.md has no section starting with '## $GITHUB_REF_NAME'"; exit 1; }
+          { echo 'body<<CHANGELOG_EOF'; echo "$body"; echo 'CHANGELOG_EOF'; } >> "$GITHUB_OUTPUT"
+
+      # libvips for Windows, where vips-pipeline's build.rs looks for it (image-optimizer/vendor/libvips-native)
+      - name: Cache libvips
+        id: vips
+        uses: actions/cache@v5
+        with:
+          path: image-optimizer/vendor/libvips-native
+          key: libvips-win64-${{ env.VIPS_VERSION }}
+
+      - name: Download libvips
+        if: steps.vips.outputs.cache-hit != 'true'
+        shell: pwsh
+        working-directory: image-optimizer
+        run: |
+          $url = "https://github.com/libvips/build-win64-mxe/releases/download/v$env:VIPS_VERSION/vips-dev-x64-web-$env:VIPS_VERSION.zip"
+          Invoke-WebRequest -Uri $url -OutFile vips.zip
+          Expand-Archive vips.zip -DestinationPath vips-extract
+          New-Item -ItemType Directory -Force vendor | Out-Null
+          Move-Item vips-extract\vips-dev-* vendor\libvips-native
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: index/package.json
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: index/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: index/src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm test
+
+      # The updater's files (the installer's signature and latest.json) are made for releases only, so a local build
+      # needs no signing key
+      - name: Make the updater's files too
+        run: node -e "const fs = require('fs'), f = 'src-tauri/tauri.conf.json', c = JSON.parse(fs.readFileSync(f)); c.bundle.createUpdaterArtifacts = true; fs.writeFileSync(f, JSON.stringify(c, null, 2))"
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: index
+          tauriScript: pnpm tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: Index ${{ github.ref_name }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: true

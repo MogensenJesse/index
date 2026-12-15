@@ -5,12 +5,11 @@ use super::*;
 /// Learn, Apply, Clean and Reset on copies of a real DNG (with its raw original) and raw file, with the image model;
 /// skipped where any is missing.
 #[test]
-#[ignore = "needs the image model and the QSync test photos"]
+#[ignore = "needs the image model and the test photos (INDEX_TEST_DNG, INDEX_TEST_RAW)"]
 fn learns_applies_and_forgets_on_copies() {
-    let home = PathBuf::from(std::env::var("USERPROFILE").unwrap());
-    let raw = home.join(r"Pictures\test\dng");
+    let raw = crate::test_photos("INDEX_TEST_DNG");
     let (dng, original) = (raw.join("20260818_0018.dng"), raw.join(r"Originals\20260818_0018.NEF"));
-    let nef = home.join(r"Pictures\test\raw\20260420_0139.NEF");
+    let nef = crate::test_photos("INDEX_TEST_RAW").join("20260420_0139.NEF");
     let dir = std::env::temp_dir().join(format!("index-style-{}", std::process::id()));
     let dirs = Dirs { memory: dir.join("settings").join("style.json"), models: dir.join("models") };
     if clip::find(&dirs.models).is_none() || ![&dng, &original, &nef].iter().all(|p| p.is_file() && fs::is_local(p)) {

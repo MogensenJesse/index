@@ -803,9 +803,9 @@ mod tests {
     /// Skipped where the folder isn't on this PC, or where its DNGs aren't all online-only (so a broken check can
     /// never make this test download anything).
     #[test]
-    #[ignore = "needs a QSync folder of online-only DNGs"]
+    #[ignore = "needs a QSync folder of online-only DNGs (INDEX_TEST_ONLINE)"]
     fn online_only_files_are_listed_without_reading() {
-        let dir = Path::new(&std::env::var("USERPROFILE").unwrap()).join(r"Pictures\test\online");
+        let dir = crate::test_photos("INDEX_TEST_ONLINE");
         let Ok(entries) = fs::read_dir(&dir) else { return eprintln!("skipped: {} not found", dir.display()) };
         let is_dng = |p: &Path| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dng"));
         let dngs: Vec<_> = entries.flatten().filter(|e| is_dng(&e.path())).collect();

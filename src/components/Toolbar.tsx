@@ -4,6 +4,7 @@ import logo from "../../src-tauri/icons/128x128.png?no-inline"; // the CSP block
 import { awaitsDownload, matches, nextMatch } from "../arrange";
 import { GLYPH, Icon } from "../icons";
 import { useApp, useGridItems } from "../store";
+import { useUpdates } from "../updates";
 import { ConvertButton } from "./ConvertButton";
 import { LayoutMenu } from "./LayoutMenu";
 import { PathBar } from "./PathBar";
@@ -55,6 +56,17 @@ function Search() {
   );
 }
 
+/** Shows once a newer version is found; opens the update dialog. */
+function UpdateButton() {
+  const update = useUpdates((s) => s.update);
+  if (!update) return null;
+  return (
+    <button className="btn ghost accent" title={`Index ${update.version} is out: see what's new`} onClick={() => useApp.getState().setDialog("update")}>
+      <Icon glyph={GLYPH.sync} /> Update
+    </button>
+  );
+}
+
 export default function Toolbar() {
   const canBack = useApp((s) => s.back.length > 0);
   const canForward = useApp((s) => s.forward.length > 0);
@@ -77,6 +89,7 @@ export default function Toolbar() {
       </button>
       <ConvertButton />
       <DownloadToggle />
+      <UpdateButton />
       <LayoutMenu />
       <WindowButtons />
     </header>

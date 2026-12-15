@@ -11,6 +11,7 @@ import { PasteDialog } from "./dialogs/PasteDialog";
 import { RenameDialog } from "./dialogs/RenameDialog";
 import { ImportDialog } from "./dialogs/ImportDialog";
 import { StackDialog } from "./dialogs/StackDialog";
+import { UpdateDialog } from "./dialogs/UpdateDialog";
 import { installShortcuts } from "./keys";
 import { initLayout, tabMenu, toggleMaximize } from "./layout";
 import Content from "./panels/Content";
@@ -22,6 +23,7 @@ import Metadata from "./panels/Metadata";
 import Preview from "./panels/Preview";
 import Style from "./panels/Style";
 import { connect, useApp } from "./store";
+import { checkForUpdate } from "./updates";
 
 /** A crash in one panel shows in that panel, instead of blanking the whole window. */
 class PanelBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -82,7 +84,9 @@ export default function App() {
   const loupe = useApp((s) => s.loupe);
   useEffect(() => {
     const [offKeys, off] = [installShortcuts(), connect()];
-    return () => (offKeys(), off());
+    // A while after start, out of the way of the first folder; never in a dev build, which a release must not replace
+    const later = import.meta.env.DEV ? undefined : setTimeout(() => checkForUpdate(true), 5000);
+    return () => (offKeys(), off(), clearTimeout(later));
   }, []);
 
   return (
@@ -104,6 +108,7 @@ export default function App() {
       <RenameDialog />
       <StackDialog />
       <ImportDialog />
+      <UpdateDialog />
       <Notice />
       <Tooltip />
     </div>
