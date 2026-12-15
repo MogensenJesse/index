@@ -3,7 +3,10 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, SetFileAttributesW};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, GetFileVersionInfoSizeW, GetFileVersionInfoW, SetFileAttributesW, VS_FIXEDFILEINFO,
+    VerQueryValueW,
+};
 use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
 
 use crate::fs;
@@ -11,6 +14,34 @@ use crate::fs;
 /// A NUL-terminated UTF-16 string, as Win32 calls take them.
 pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
+}
+
+/// A program's or DLL's version as its Properties show it ("19.0.1.21").
+pub fn file_version(path: &Path) -> Option<String> {
+    let name = wide(path);
+    // SAFETY: the name is NUL-terminated; the buffer is as long as Windows asked for, and VerQueryValueW points into it.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(name.as_ptr(), std::ptr::null_mut());
+        let mut data = vec![0u8; size as usize];
+        if size == 0 || GetFileVersionInfoW(name.as_ptr(), 0, size, data.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let (mut info, mut len) = (std::ptr::null_mut(), 0);
+        if VerQueryValueW(data.as_ptr().cast(), wide("\\").as_ptr(), &mut info, &mut len) == 0 || info.is_null() {
+            return None;
+        }
+        let v = &*(info as *const VS_FIXEDFILEINFO);
+        Some(format!("{}.{}.{}.{}", v.dwFileVersionMS >> 16, v.dwFileVersionMS & 0xffff, v.dwFileVersionLS >> 16, v.dwFileVersionLS & 0xffff))
+    }
+}
+
+/// Windows' version as `ver` says it ("10.0.26300.7309"). Index itself is told 6.2: it doesn't declare it knows newer
+/// Windows. The number is the last word in the brackets, whatever the language.
+pub fn windows_version() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("cmd").args(["/c", "ver"]).creation_flags(0x0800_0000).output().ok()?; // no window
+    let text = String::from_utf8_lossy(&out.stdout);
+    Some(text.split('[').nth(1)?.split(']').next()?.split_whitespace().last()?.to_string())
 }
 
 /// ShellExecute's "open" on a program or file; false when Windows can't.

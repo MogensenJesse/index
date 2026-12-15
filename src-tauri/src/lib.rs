@@ -423,6 +423,44 @@ async fn gpu_on() -> Result<usize, String> {
     blocking(gpu_watch::clear).await?
 }
 
+/// What Diagnostics shows: versions, the folders Index keeps its data in, Camera Raw and its fresh previews.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Diagnostics {
+    version: String,
+    windows: Option<String>,
+    webview: Option<String>,
+    settings: String,
+    data: String,
+    thumbs: String,
+    camera_raw: camera_raw::Status,
+    gpu_off: Vec<String>,
+}
+
+#[tauri::command]
+async fn diagnostics(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Diagnostics, String> {
+    let (config, thumbs) = (state.config.clone(), state.thumbs.clone());
+    let data = app.path().app_local_data_dir().unwrap_or_default();
+    let version = app.package_info().version.to_string();
+    blocking(move || Diagnostics {
+        version,
+        windows: win::windows_version(),
+        webview: tauri::webview_version().ok(),
+        settings: config.display().to_string(),
+        data: data.display().to_string(),
+        thumbs: thumbs.display().to_string(),
+        camera_raw: camera_raw::status(),
+        gpu_off: gpu_watch::apps(),
+    })
+    .await
+}
+
+/// Starts a Camera Raw helper to see that it answers; how long it took.
+#[tauri::command]
+async fn check_helper() -> Result<f32, String> {
+    blocking(camera_raw::check).await?
+}
+
 /// What Index wrote into photos, newest first (see history.rs).
 #[tauri::command]
 async fn history_list() -> Result<Vec<history::Entry>, String> {
@@ -633,6 +671,8 @@ pub fn run() {
             run_style,
             ai_updated,
             history_list,
+            diagnostics,
+            check_helper,
             undo_target,
             undo,
             reset_develop,

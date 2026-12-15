@@ -1,4 +1,4 @@
-// The title bar's ⋯ menu: which panels show, Reset layout, the theme, and updates.
+// The title bar's ⋯ menu: which panels show, Reset layout, the theme, updates and Diagnostics.
 import { useReducer } from "react";
 import { GLYPH, Icon } from "../icons";
 import { PANEL_LIST, isOpen, resetLayout, togglePanel } from "../layout";
@@ -38,6 +38,7 @@ function UpdateItems() {
       ) : (
         <button className="menu-item" disabled={checking} onClick={() => checkForUpdate(false)}>{checking ? "Looking for updates…" : "Check for updates"}</button>
       )}
+      <button className="menu-item" onClick={() => useApp.getState().setDialog("diagnostics")}>Diagnostics…</button>
     </>
   );
 }

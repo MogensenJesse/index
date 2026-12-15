@@ -13,11 +13,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Condvar, LazyLock, Mutex, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use tauri::{AppHandle, Emitter};
 
-use crate::{dates, fs, gpu_watch, jpeg, tiff, xmp};
+use crate::{dates, fs, gpu_watch, jpeg, tiff, win, xmp};
 
 const PLUGIN: &str = r"Adobe\Plug-Ins\CC\File Formats\Camera Raw.8bi";
 /// Renders are about this long; the grid's and Preview's sizes are made from them.
@@ -46,6 +46,76 @@ static RENDERED: LazyLock<Mutex<HashSet<u64>>> = LazyLock::new(|| {
     let names = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
     Mutex::new(names.filter_map(|n| u64::from_str_radix(n.get(..16)?, 16).ok()).collect())
 });
+
+/// How renders went since Index started; Diagnostics shows it.
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Renders {
+    done: u32,
+    failed: u32,
+    /// The last one: when it ended (unix seconds), how long the helper took, and why it failed.
+    last_at: u64,
+    last_secs: f32,
+    last_error: Option<String>,
+}
+static RENDERS: Mutex<Renders> = Mutex::new(Renders { done: 0, failed: 0, last_at: 0, last_secs: 0.0, last_error: None });
+
+fn count(clock: Instant, error: Option<String>) {
+    let mut r = RENDERS.lock().unwrap();
+    *if error.is_some() { &mut r.failed } else { &mut r.done } += 1;
+    (r.last_at, r.last_secs, r.last_error) = (dates::unix(SystemTime::now()), clock.elapsed().as_secs_f32(), error);
+}
+
+/// What Diagnostics shows about fresh previews.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    helper: String,
+    /// The helper's file time (unix seconds); none when it isn't there.
+    helper_date: Option<u64>,
+    plugin: Option<String>,
+    plugin_version: Option<String>,
+    /// Helper and plug-in were both there when Index started, so photos render (one installed since: after a restart).
+    active: bool,
+    waiting: usize,
+    kept: usize,
+    renders: Renders,
+}
+
+pub fn status() -> Status {
+    let helper = SETUP.get().map(|s| s.helper.clone()).unwrap_or_default();
+    let plugin = plugin();
+    let waiting = QUEUE.lock().unwrap().0.len();
+    Status {
+        helper_date: std::fs::metadata(&helper).and_then(|m| m.modified()).ok().map(dates::unix),
+        helper: helper.display().to_string(),
+        plugin_version: plugin.as_deref().and_then(win::file_version),
+        plugin: plugin.map(|p| p.display().to_string()),
+        active: *AVAILABLE,
+        waiting,
+        kept: RENDERED.lock().unwrap().len(),
+        renders: RENDERS.lock().unwrap().clone(),
+    }
+}
+
+/// Starts a helper and asks it for a photo that isn't there: its answer shows that it starts, loads Camera Raw's
+/// plug-in and answers. Returns how long that took. (Camera Raw itself only runs in a real render: see `Renders`.)
+pub fn check() -> Result<f32, String> {
+    if !SETUP.get().is_some_and(|s| s.helper.is_file()) {
+        return Err("the helper isn't installed".into());
+    }
+    let clock = Instant::now();
+    let mut helper = Helper::start()?;
+    match helper.render(&std::env::temp_dir().join("index-helper-check.dng")) {
+        Ok(Ok(_)) => Ok(clock.elapsed().as_secs_f32()),
+        Ok(Err(e)) if e == "can't open the file" => Ok(clock.elapsed().as_secs_f32()),
+        Ok(Err(e)) => Err(e),
+        Err(()) => {
+            let _ = helper.child.kill(); // Camera Raw didn't start: no GPU marker to clear
+            Err("the helper didn't answer".into())
+        }
+    }
+}
 
 pub fn init(cache: &Path, local_data: &Path, app: AppHandle) {
     let helper = std::env::var_os("INDEX_ACR_HOST").map_or_else(|| local_data.join("acr-host.exe"), PathBuf::from);
@@ -155,12 +225,14 @@ fn work() {
 fn render(helper: &mut Helper, photo: &Path) -> Result<(), ()> {
     let Some(setup) = SETUP.get() else { return Ok(()) };
     let Some(settings) = settings_key(photo) else { return Ok(()) };
-    let started = SystemTime::now();
+    let (started, clock) = (SystemTime::now(), Instant::now());
     let Ok(answer) = helper.render(photo) else {
         let _ = helper.child.kill();
         gpu_watch::clear_since(started); // cut off as Camera Raw started on the GPU, it would turn the GPU off
+        count(clock, Some("the helper hung or quit".into()));
         return Err(());
     };
+    count(clock, answer.as_ref().err().map(|e| format!("{e}: {}", fs::name(photo))));
     // Camera Raw couldn't open it, or its settings changed meanwhile (whoever changed them queued it again)
     let Ok((w, h, rgb)) = answer else { return Ok(()) };
     if settings_key(photo) != Some(settings) {

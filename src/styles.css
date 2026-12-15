@@ -124,3 +124,9 @@ html, body, #root { margin: 0; height: 100%; overflow: clip; }
 .history-list { max-height: 360px; overflow-y: auto; margin: var(--space-16) 0 0; padding: 0; list-style: none; }
 .history-list li { display: flex; align-items: center; gap: var(--space-12); min-height: 32px; }
 .history-list li.undone > .grow { color: var(--text-3); text-decoration: line-through; }
+
+/* Diagnostics: label and value pairs; values can be selected, folders open in Explorer. */
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-6) var(--space-16); margin: var(--space-16) 0 0; font-size: var(--text-small); line-height: 16px; }
+.facts dt { color: var(--text-2); }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.facts .btn.link { font: inherit; text-align: left; overflow-wrap: anywhere; }

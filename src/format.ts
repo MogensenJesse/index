@@ -20,6 +20,14 @@ export function clock(seconds: number) {
 /** 7 → "07"; 7, 4 → "0007". */
 export const pad = (n: number, digits = 2) => String(n).padStart(digits, "0");
 
+/** "14:05" today, else "12 Dec 14:05". */
+export function when(ms: number) {
+  const d = new Date(ms);
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === new Date().toDateString()) return time;
+  return `${d.getDate()} ${d.toLocaleString("en", { month: "short" })} ${time}`;
+}
+
 /** "C:\Photos\a.NEF" → "a.NEF". */
 export const basename = (path: string) => path.slice(path.lastIndexOf("\\") + 1);
 

@@ -150,6 +150,10 @@ export const api = {
    * starting on it. gpuOn lets it use the GPU again. */
   gpuOff: () => invoke<string[]>("gpu_off"),
   gpuOn: () => invoke<number>("gpu_on"),
+  /** Versions, Index's folders, Camera Raw and its fresh previews: the Diagnostics dialog. */
+  diagnostics: () => invoke<Diagnostics>("diagnostics"),
+  /** Starts a Camera Raw helper to see that it answers; how long that took (seconds). */
+  checkHelper: () => invoke<number>("check_helper"),
   /** What Index wrote into photos (ratings, labels, pasted settings, My Style, reset), newest first. */
   history: () => invoke<HistoryEntry[]>("history_list"),
   /** What Ctrl+Z would undo now, if anything. */
@@ -165,6 +169,32 @@ export const api = {
   /** Photos of `folder` read after its listing came back (it had them `pending`). */
   onFilesRead: (handler: (e: FilesRead) => void) => listen<FilesRead>("files-read", (e) => handler(e.payload)),
 };
+
+/** What the Diagnostics dialog shows (lib.rs, camera_raw.rs). Times are unix seconds. */
+export interface Diagnostics {
+  version: string;
+  windows: string | null;
+  webview: string | null;
+  /** Index's folders: settings, its data on this PC (history, the helper), thumbnails. */
+  settings: string;
+  data: string;
+  thumbs: string;
+  cameraRaw: {
+    helper: string;
+    /** The helper's file time; null when it isn't there. */
+    helperDate: number | null;
+    plugin: string | null;
+    pluginVersion: string | null;
+    /** Helper and Camera Raw were both there when Index started, so photos render. */
+    active: boolean;
+    /** Photos waiting to render. */
+    waiting: number;
+    kept: number;
+    renders: { done: number; failed: number; lastAt: number; lastSecs: number; lastError: string | null };
+  };
+  /** The apps whose Camera Raw starts without the GPU next time. */
+  gpuOff: string[];
+}
 
 /** One thing Index wrote into photos (history.rs). */
 export interface HistoryEntry {

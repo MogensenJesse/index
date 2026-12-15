@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { undo } from "../actions";
 import { api, type HistoryEntry } from "../api";
-import { pad, plural } from "../format";
+import { plural, when } from "../format";
 import { fail } from "../store";
 import { useDialog } from "./useDialog";
 
@@ -45,12 +45,4 @@ export function HistoryDialog() {
       </div>
     </dialog>
   );
-}
-
-/** "14:05" today, else "12 Dec 14:05". */
-function when(ms: number) {
-  const d = new Date(ms);
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  if (d.toDateString() === new Date().toDateString()) return time;
-  return `${d.getDate()} ${d.toLocaleString("en", { month: "short" })} ${time}`;
 }
