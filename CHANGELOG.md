@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.3.0
+
 ### New
 - **Undo** what Index wrote into photos with Ctrl+Z: ratings, labels, pasted settings and My Style. The History button lists each change to undo, including what you did in Camera Raw after opening photos from Index
 - **Reset settings to default** in the right-click menu puts photos back as Camera Raw first opens them, crop included
