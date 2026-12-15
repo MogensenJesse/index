@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.3.1
+
 ### New
 - **Diagnostics** in the ⋯ menu lists the versions of Index, Windows and Camera Raw and the folders Index keeps its data in; Copy puts it on the clipboard for a bug report
 
