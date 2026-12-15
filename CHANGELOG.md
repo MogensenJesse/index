@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.2.0
+
 ### New
 - **Browse** your photo folders the way Bridge does: DNG, raw (NEF), JPEG and video, with previews read from the photos themselves, so folders on a NAS or in QSync open quickly
 - **Ratings and labels** go straight into the photos, where Camera Raw and Bridge read them; filter a folder by rating, label, file type and more
