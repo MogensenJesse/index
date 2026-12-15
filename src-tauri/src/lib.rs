@@ -490,6 +490,13 @@ pub fn run() {
                 config,
                 reload: Mutex::default(),
             });
+            // The window is built here ("create": false in tauri.conf.json) so tauri dev's gets a WebView2 folder of its
+            // own. On the installed app's folder both would run on one browser process, started by whichever opened
+            // first: stopping tauri dev kills its process tree, that browser too, and the installed window stays dark.
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?;
+            #[cfg(debug_assertions)]
+            let window = window.data_directory(app.path().app_local_data_dir()?.join("dev"));
+            window.build()?;
             let handle = app.handle().clone();
             std::thread::spawn(move || watch::poll_changes(handle));
             preview::start_workers();
