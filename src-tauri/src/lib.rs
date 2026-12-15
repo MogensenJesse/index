@@ -1,3 +1,4 @@
+mod camera_raw;
 mod convert;
 mod dates;
 mod download;
@@ -5,6 +6,8 @@ mod export;
 mod files;
 mod filters;
 mod fs;
+mod gpu_watch;
+mod history;
 mod import;
 mod jpeg;
 mod photoshop;
@@ -87,10 +90,22 @@ async fn set_meta(paths: Vec<String>, rating: Option<i64>, label: Option<String>
         }
         values.push(("xmp:Rating", Some(r.to_string())));
     }
+    let mut said = Vec::new();
+    match rating {
+        Some(-1) => said.push("Reject".to_string()),
+        Some(0) => said.push("No rating".into()),
+        Some(r) => said.push(format!("Rating {}", "★".repeat(r as usize))),
+        None => {}
+    }
     if let Some(l) = label {
+        said.push(if l.is_empty() { "No label".into() } else { format!("Label {l}") });
         values.push(("xmp:Label", Some(l).filter(|l| !l.is_empty())));
     }
-    blocking(move || each(&paths, |p| xmp::update(p, |x| xmp::set_values(x, &values)))).await
+    blocking(move || {
+        let _op = history::begin(said.join(", "));
+        each(&paths, |p| xmp::update(p, |x| xmp::set_values(x, &values)))
+    })
+    .await
 }
 
 /// Copies the photo's Camera Raw settings; returns the settings found as (group, setting, pasted by default).
@@ -107,6 +122,18 @@ async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(&
     let parts = xmp::parts(&settings);
     *state.clip.lock().unwrap() = settings;
     Ok(parts)
+}
+
+/// Camera Raw's defaults again on each photo, crop too (see xmp::clear_develop). Returns the failures.
+#[tauri::command]
+async fn reset_develop(paths: Vec<String>) -> Result<Vec<String>, String> {
+    blocking(move || {
+        let _op = history::begin("Reset settings");
+        let failed = each(&paths, |p| xmp::update(p, |x| style::unmark(&xmp::clear_develop(x)?)));
+        camera_raw::queue(paths.into_iter().map(PathBuf::from));
+        failed
+    })
+    .await
 }
 
 /// Renames by name stem (each `(old, new)`), sidecars and same-name files along.
@@ -146,7 +173,19 @@ async fn paste_develop(paths: Vec<String>, chosen: Vec<String>, state: State<'_,
     if settings.is_empty() {
         return Err("Copy settings from a photo first (Ctrl+Alt+C)".into());
     }
-    blocking(move || each(&paths, |p| xmp::update(p, |x| xmp::paste(x, &settings, &chosen)))).await
+    blocking(move || {
+        let ai = xmp::pastes_ai_mask(&settings, &chosen)?;
+        let _op = history::begin("Paste settings");
+        let failed = each(&paths, |p| {
+            xmp::update(p, |x| {
+                let pasted = xmp::paste(x, &settings, &chosen)?;
+                if ai { style::mark_ai_update(&pasted) } else { Ok(pasted) }
+            })
+        });
+        camera_raw::queue(paths.into_iter().map(PathBuf::from));
+        Ok(failed)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -201,10 +240,13 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileE
     let files = blocking(move || {
         let (meta, watcher, here) = (handle.state::<AppState>().meta, handle.clone(), folder.clone());
         let go_on = move || *watcher.state::<AppState>().watched.lock().unwrap() == here;
-        let read = move |files| {
+        let read = move |mut files: Vec<fs::FileEntry>| {
+            camera_raw::stamp(&mut files);
             let _ = handle.emit("files-read", FilesRead { folder: name.clone(), files });
         };
-        fs::list_soon(&folder, meta, Duration::from_millis(300), go_on, read)
+        let mut files = fs::list_soon(&folder, meta, Duration::from_millis(300), go_on, read)?;
+        camera_raw::stamp(&mut files);
+        Ok::<_, std::io::Error>(files)
     })
     .await?
     .map_err(|e| e.to_string())?;
@@ -361,7 +403,47 @@ async fn image_processor(paths: Vec<String>) -> Result<(), String> {
 /// Photos in Camera Raw via Photoshop, anything else in its default app (see win.rs).
 #[tauri::command]
 async fn open_files(paths: Vec<String>) -> Result<(), String> {
-    blocking(move || win::open(&paths)).await?
+    blocking(move || {
+        // What they hold now, so what's done in Camera Raw can be undone.
+        history::snapshot(&paths.iter().map(PathBuf::from).filter(|p| fs::opens_in_camera_raw(p) && p.is_file()).collect::<Vec<_>>());
+        win::open(&paths)
+    })
+    .await?
+}
+
+/// The apps whose Camera Raw starts without the GPU next time, after it was cut off (see gpu_watch.rs).
+#[tauri::command]
+async fn gpu_off() -> Result<Vec<String>, String> {
+    blocking(gpu_watch::apps).await
+}
+
+/// Lets Camera Raw use the GPU again; returns how many markers went.
+#[tauri::command]
+async fn gpu_on() -> Result<usize, String> {
+    blocking(gpu_watch::clear).await?
+}
+
+/// What Index wrote into photos, newest first (see history.rs).
+#[tauri::command]
+async fn history_list() -> Result<Vec<history::Entry>, String> {
+    blocking(history::list).await
+}
+
+/// What Ctrl+Z would undo now.
+#[tauri::command]
+async fn undo_target() -> Result<Option<history::Entry>, String> {
+    blocking(history::undo_target).await
+}
+
+/// Undoes operation `id`, or (none) what Ctrl+Z undoes; what Camera Raw did only when `sure`, else it asks.
+#[tauri::command]
+async fn undo(id: Option<u64>, sure: bool) -> Result<history::Undo, String> {
+    blocking(move || {
+        let undone = history::undo(id, sure)?;
+        camera_raw::queue(undone.restored.iter().map(PathBuf::from));
+        Ok(undone)
+    })
+    .await?
 }
 
 /// Where My Style keeps its memory (with the app's settings) and the image model it downloads.
@@ -382,13 +464,25 @@ async fn style_info(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
 #[tauri::command]
 async fn run_style(cmd: String, paths: Vec<String>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     let dirs = style_dirs(&app, &state);
-    blocking(move || style::run(&cmd, &paths, &dirs, &app.state::<AppState>().styling, &|step| drop(app.emit("style-progress", step)))).await?
+    blocking(move || {
+        let _op = history::begin(if cmd == "clean" { "Remove style keywords" } else { "Apply my style" }); // learn writes nothing
+        let report = style::run(&cmd, &paths, &dirs, &app.state::<AppState>().styling, &|step| drop(app.emit("style-progress", step)));
+        if cmd == "apply" {
+            camera_raw::queue(paths.iter().map(PathBuf::from));
+        }
+        report
+    })
+    .await?
 }
 
-/// The photos among `paths` that My Style marked for an AI mask update.
+/// Takes the photos off "AI edits to update": Camera Raw updated them. Returns the failures.
 #[tauri::command]
-async fn ai_mask_photos(paths: Vec<String>) -> Vec<String> {
-    blocking(move || style::ai_masks(&paths)).await.unwrap_or_default()
+async fn ai_updated(paths: Vec<String>) -> Result<Vec<String>, String> {
+    blocking(move || {
+        let _op = history::begin("Mark AI edits as updated");
+        each(&paths, |p| xmp::update(p, style::unmark_ai_update))
+    })
+    .await
 }
 
 /// Index's window, which owns the clipboard and the shell's dialogs.
@@ -477,6 +571,9 @@ pub fn run() {
             let cache = app.path().app_cache_dir().unwrap_or_else(|_| std::env::temp_dir().join("index-cache"));
             let thumbs = cache.join("thumbs");
             let config = app.path().app_config_dir().unwrap_or_else(|_| std::env::temp_dir().join("index"));
+            let local = app.path().app_local_data_dir().unwrap_or_else(|_| cache.clone());
+            history::init(local.join("history"));
+            camera_raw::init(&cache.join("thumbs"), &local, app.handle().clone());
             app.manage(AppState {
                 watched: Mutex::default(),
                 meta: Box::leak(Box::new(fs::MetaCache::saved_in(cache.join("meta")))), // read on in the background
@@ -534,7 +631,13 @@ pub fn run() {
             rename_item,
             style_info,
             run_style,
-            ai_mask_photos,
+            ai_updated,
+            history_list,
+            undo_target,
+            undo,
+            reset_develop,
+            gpu_off,
+            gpu_on,
             set_meta,
             copy_develop,
             paste_develop,

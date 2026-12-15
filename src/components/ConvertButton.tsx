@@ -77,7 +77,8 @@ export function ConvertButton() {
             <>
               <p className="note">
                 {plural(ai.length, "photo")} had AI edits (masks, Remove, Denoise), which DNG Converter doesn't
-                carry over. In Camera Raw, click Update AI edits on each, then Done.
+                carry over. In Camera Raw, click Update AI edits on each, then Done. The Filter panel lists them under AI
+                edits to update until you mark them updated.
               </p>
               <FailedList items={ai.map(basename)} />
             </>

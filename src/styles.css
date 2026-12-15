@@ -121,3 +121,6 @@ html, body, #root { margin: 0; height: 100%; overflow: clip; }
 .release-notes ul { display: grid; gap: var(--space-4); margin: 0; padding-left: var(--space-16); color: var(--text-2); line-height: 1.5; }
 .release-notes strong { color: var(--text-1); font-weight: 600; }
 .dialog.update > .progress { margin-top: var(--space-12); }
+.history-list { max-height: 360px; overflow-y: auto; margin: var(--space-16) 0 0; padding: 0; list-style: none; }
+.history-list li { display: flex; align-items: center; gap: var(--space-12); min-height: 32px; }
+.history-list li.undone > .grow { color: var(--text-3); text-decoration: line-through; }

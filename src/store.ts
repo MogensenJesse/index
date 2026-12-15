@@ -20,7 +20,7 @@ export type MenuEntry = { label: string; keys?: string; run: () => void; disable
  *  AVIF) and color profile (sRGB when missing, as in rows saved before there was a choice). */
 export type ExportRow = { size: string; format: ExportFormat; suffix: string; quality: number; profile?: ExportProfile };
 export type Menu = { x: number; y: number; here?: boolean; items?: MenuEntry[] };
-export type Dialog = "paste" | "rename" | "stack" | "import" | "update";
+export type Dialog = "paste" | "rename" | "stack" | "import" | "update" | "history";
 
 /** A passing message (done, or what went wrong), with a button when there's something to do about it. */
 export interface Notice {
@@ -494,11 +494,29 @@ export function connect() {
     api.onFolderChanged(() => useApp.getState().refresh()),
     api.onDownload((e) => useApp.getState().onDownload(e)),
     api.onFilesRead((e) => useApp.getState().onFilesRead(e)),
+    api.onPreviewsUpdated((path, rendered) => useApp.setState({ files: useApp.getState().files.map((f) => (f.path === path ? { ...f, rendered } : f)) })),
     api.onDrivesChanged(places),
     api.onCardInserted((drive) =>
       useApp.getState().notify(`Memory card in ${drive.slice(0, 2)}`, false, { label: "Get photos", run: () => useApp.getState().setDialog("import") }),
     ),
   ];
+  // Camera Raw cut off while starting on the GPU (Photoshop killed, crashed) starts without it from then on, slower and
+  // without saying why. Looked for at start and whenever Index comes back to the front; said once per finding.
+  let gpuSaid = "";
+  const checkGpu = () =>
+    api.gpuOff().then((apps) => {
+      const said = apps.join(" and ");
+      if (said && said !== gpuSaid) {
+        const s = useApp.getState();
+        s.notify(`Camera Raw in ${said} will start without the GPU next time: it was cut off while starting on it`, false, {
+          label: "Turn the GPU back on",
+          run: () => api.gpuOn().then(() => s.notify("Camera Raw will use the GPU again"), fail),
+        });
+      }
+      gpuSaid = said;
+    }, () => {});
+  checkGpu();
+  window.addEventListener("focus", checkGpu);
   // "Download selected": the chosen online-only photos download, instead of whatever was still waiting.
   const offSelect = useApp.subscribe((s, prev) => {
     if (s.downloadMode !== "selected" || s.selected === prev.selected) return;
@@ -507,6 +525,7 @@ export function connect() {
     if (paths.length || Object.values(s.fetching).includes("queued")) s.queueDownloads(paths);
   });
   return () => {
+    window.removeEventListener("focus", checkGpu);
     offSelect();
     offs.forEach((off) => off.then((unlisten) => unlisten()));
   };

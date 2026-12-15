@@ -273,6 +273,9 @@ pub struct FileEntry {
     pub pending: bool,
     /// The preview Index can show, if any (none for online-only files and types it can't preview).
     pub preview: Option<Render>,
+    /// When Camera Raw last rendered it as its settings are now (see camera_raw.rs): that render is its preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendered: Option<u64>,
     #[serde(flatten)]
     pub meta: Meta,
 }
@@ -300,13 +303,18 @@ pub struct Meta {
     pub duration: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fps: Option<f64>,
+    /// Marked for Camera Raw to update its AI edits (pasted AI masks, a DNG made from a raw file with AI edits).
+    // ponytail: a photo read before this field existed shows unmarked until it changes; a re-read of every folder
+    // would cost more (minutes for a big NAS folder).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_update: bool,
     #[serde(flatten)]
     pub exif: tiff::Exif,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { rating: 0, label: None, rotation: 1, width: None, height: None, duration: None, fps: None, exif: tiff::Exif::default() }
+        Meta { rating: 0, label: None, rotation: 1, width: None, height: None, duration: None, fps: None, ai_update: false, exif: tiff::Exif::default() }
     }
 }
 
@@ -491,6 +499,7 @@ fn entries(path: &Path, cache: &MetaCache) -> std::io::Result<(Vec<FileEntry>, V
             online,
             pending,
             preview,
+            rendered: None,
             meta: m,
         });
     }
@@ -558,7 +567,7 @@ fn read(path: &Path, ext: &str, raw: bool, online: bool, modified: u64, sidecar:
             let full = i.previews.last().filter(|p| p.width.max(p.height) > 2048);
             (m.width, m.height) = (full.map(|p| p.width as i64), full.map(|p| p.height as i64));
             m.rotation = i.orientation as i64;
-            (m.rating, m.label) = (i.rating, i.label);
+            (m.rating, m.label, m.ai_update) = (i.rating, i.label, i.ai_update);
             let date = if ext == "dng" { i.rendered.unwrap_or(modified) } else { modified };
             preview = i.previews.last().map(|_| Render { date, full: full.is_some() });
             m.exif = i.exif;
@@ -571,7 +580,7 @@ fn read(path: &Path, ext: &str, raw: bool, online: bool, modified: u64, sidecar:
             (m.width, m.height) = (size.map(|s| s.0 as i64), size.map(|s| s.1 as i64));
         }
         if let Some(x) = xmp::in_jpeg(&head) {
-            (m.rating, m.label) = xmp::rating_label(&x);
+            from_xmp(&mut m, &x);
         }
         preview = Some(Render { date: modified, full: m.width.max(m.height).is_some_and(|e| e > 2048) });
     } else if !online && web_mime(ext).is_some() {
@@ -585,13 +594,19 @@ fn read(path: &Path, ext: &str, raw: bool, online: bool, modified: u64, sidecar:
     }
     if !online && matches!(ext, "tif" | "tiff") {
         if let Some(x) = xmp::read(path).ok().flatten() {
-            (m.rating, m.label) = xmp::rating_label(&x);
+            from_xmp(&mut m, &x);
         }
     }
     if let Some(x) = sidecar.and_then(|s| fs::read_to_string(s).ok()) {
-        (m.rating, m.label) = xmp::rating_label(&x);
+        from_xmp(&mut m, &x);
     }
     (m, preview)
+}
+
+/// Rating, label and the AI-update mark from a photo's XMP.
+fn from_xmp(m: &mut Meta, x: &str) {
+    (m.rating, m.label) = xmp::rating_label(x);
+    m.ai_update = crate::style::needs_ai_update(x);
 }
 
 /// Names, sizes and modified times of a folder's entries in one number: it changes when a file is added, removed or

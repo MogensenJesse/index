@@ -32,6 +32,8 @@ export interface FileEntry {
   pending: boolean;
   /** The preview Index can show. date (unix seconds) versions its URL; full: over 2048 px, so it can zoom to 100 %. */
   preview: { date: number; full: boolean } | null;
+  /** When Camera Raw rendered it as its settings are now (unix seconds): that render shows, except at 100 %. */
+  rendered?: number;
   rating: number;
   label: string | null;
   /** EXIF orientation (1–8); previews are stored unrotated. */
@@ -49,6 +51,8 @@ export interface FileEntry {
   compensation: number | null;
   iso: number | null;
   focalLength: number | null;
+  /** Marked for Camera Raw to update its AI edits: pasted AI masks, a DNG made from a raw file with AI edits. */
+  aiUpdate?: boolean;
   /** A video's length in seconds and frames per second. */
   duration?: number;
   fps?: number;
@@ -109,8 +113,8 @@ export const api = {
   runStyle: (cmd: "learn" | "apply" | "clean" | "reset", paths: string[]) => invoke<string>("run_style", { cmd, paths }),
   /** What a running My Style is doing: downloading the model, how many photos are done. */
   onStyleProgress: (handler: (step: StyleProgress) => void) => listen<StyleProgress>("style-progress", (e) => handler(e.payload)),
-  /** The photos My Style marked for an AI mask update. */
-  aiMaskPhotos: (paths: string[]) => invoke<string[]>("ai_mask_photos", { paths }),
+  /** Takes the photos off "AI edits to update" (Camera Raw updated them); returns failures. */
+  aiUpdated: (paths: string[]) => invoke<string[]>("ai_updated", { paths }),
   /** Puts files and folders on the Windows clipboard, to paste here or in Explorer; cut: to move them. */
   copyFiles: (paths: string[], cut: boolean) => invoke<void>("copy_files", { paths, cut }),
   /** Pastes the clipboard's files into the folder, moved when they were cut; resolves to what happened. */
@@ -138,14 +142,56 @@ export const api = {
   /** The folder's filters as last left (saved in the folder), ticked values per facet. */
   loadFilters: (folder: string) => invoke<Record<string, string[]>>("load_filters", { folder }),
   saveFilters: (folder: string, filters: Record<string, string[]>) => invoke<void>("save_filters", { folder, filters }),
+  /** Camera Raw's defaults again on each photo, crop and masks too; returns failures. */
+  resetDevelop: (paths: string[]) => invoke<string[]>("reset_develop", { paths }),
   /** Pastes the chosen copied settings (by name, as in Part); returns failures. */
   pasteDevelop: (paths: string[], chosen: string[]) => invoke<string[]>("paste_develop", { paths, chosen }),
+  /** The apps ("Photoshop", "Lightroom") whose Camera Raw starts without the GPU next time: it was cut off while
+   * starting on it. gpuOn lets it use the GPU again. */
+  gpuOff: () => invoke<string[]>("gpu_off"),
+  gpuOn: () => invoke<number>("gpu_on"),
+  /** What Index wrote into photos (ratings, labels, pasted settings, My Style, reset), newest first. */
+  history: () => invoke<HistoryEntry[]>("history_list"),
+  /** What Ctrl+Z would undo now, if anything. */
+  undoTarget: () => invoke<HistoryEntry | null>("undo_target"),
+  /** Undoes the operation (none: what Ctrl+Z undoes). Putting back what Camera Raw did only when `sure`; else the
+   * answer's `ask` says how many photos it would change. */
+  undo: (id: number | null, sure: boolean) => invoke<UndoResult>("undo", { id, sure }),
   onDownload: (handler: (e: DownloadEvent) => void) => listen<DownloadEvent>("download", (e) => handler(e.payload)),
+  /** Camera Raw rendered a photo as its settings are now: [path, when]. */
+  onPreviewsUpdated: (handler: (path: string, at: number) => void) => listen<[string, number]>("previews-updated", (e) => handler(...e.payload)),
   /** Fires when the open folder's files change (an edit elsewhere, a conversion, a download). */
   onFolderChanged: (handler: () => void) => listen("folder-changed", handler),
   /** Photos of `folder` read after its listing came back (it had them `pending`). */
   onFilesRead: (handler: (e: FilesRead) => void) => listen<FilesRead>("files-read", (e) => handler(e.payload)),
 };
+
+/** One thing Index wrote into photos (history.rs). */
+export interface HistoryEntry {
+  /** Milliseconds since 1970. */
+  id: number;
+  label: string;
+  photos: number;
+  /** Undone already: nothing left to undo. */
+  undone: boolean;
+  /** Made by undoing that one: undoing this does it again. */
+  undoes: number | null;
+  /** What the photos held before they went to Camera Raw. */
+  snapshot: boolean;
+}
+
+export interface UndoResult {
+  id: number;
+  label: string;
+  /** A Camera Raw snapshot asks first: how many photos it would put back. Nothing was done yet. */
+  ask: number | null;
+  /** Paths put back. */
+  restored: string[];
+  /** Names of photos changed since, left as they are. */
+  changed: string[];
+  /** "name: reason" per photo that couldn't be put back. */
+  failed: string[];
+}
 
 export interface DownloadEvent {
   path: string;
@@ -239,5 +285,6 @@ export interface ExportProgress {
 export function previewUrl(file: FileEntry, size: Size): string | undefined {
   const p = file.preview;
   if (!p || (size === "full" && !p.full)) return undefined;
-  return `http://preview.localhost/${size}/${encodeURIComponent(file.path)}?v=${p.date}`;
+  const v = file.rendered && size !== "full" ? `r${file.rendered}` : p.date;
+  return `http://preview.localhost/${size}/${encodeURIComponent(file.path)}?v=${v}`;
 }

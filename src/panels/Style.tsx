@@ -1,6 +1,7 @@
 // The My Style panel: how many photos My Style learned from, Apply, learning and the Camera Raw helpers, then the
 // report of the last run.
 import { useEffect, useState } from "react";
+import { updateAiEdits } from "../actions";
 import { ProgressBar } from "../components/Progress";
 import { plural } from "../format";
 import { useApp, useArranged, useChosen } from "../store";
@@ -10,7 +11,8 @@ export default function Style() {
   const { learned, model, busy, progress, report } = useStyle();
   const folder = useApp((s) => s.folder);
   const { ordered } = useArranged();
-  const raws = useChosen().filter(styleable).map((f) => f.path);
+  const chosen = useChosen();
+  const raws = chosen.filter(styleable).map((f) => f.path);
   const [reset, setReset] = useState(false); // reset asks for a second click
   useEffect(loadLearned, []);
   useEffect(() => {
@@ -21,7 +23,7 @@ export default function Style() {
 
   if (learned === undefined) return <div className="panel" />;
   // Nothing selected: AI-mask updates look through the whole folder.
-  const maskTargets = raws.length ? raws : ordered.filter(styleable).map((f) => f.path);
+  const maskTargets = chosen.length ? chosen : ordered;
   return (
     <div className="panel style-panel" data-scrollbar>
       <div className="style-stat">
@@ -63,8 +65,8 @@ export default function Style() {
       <section>
         <h3 className="t-caption">Camera Raw</h3>
         <div className="btn-row">
-          <button className="btn" disabled={busy || !maskTargets.length} title="Opens the photos whose AI masks need updating in Camera Raw"
-            onClick={() => style.openAiMasks(maskTargets)}>AI-mask updates</button>
+          <button className="btn" disabled={busy || !maskTargets.some((f) => f.aiUpdate)} title="Opens the photos whose AI edits Camera Raw must update"
+            onClick={() => updateAiEdits(maskTargets)}>AI edits to update</button>
           <button className="btn" disabled={busy || !raws.length} title={TIP.clean} onClick={() => style.clean(raws)}>Remove keywords</button>
         </div>
       </section>

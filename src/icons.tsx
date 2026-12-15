@@ -29,6 +29,7 @@ export const GLYPH = {
   remove: "\uE738",
   delete: "\uE74D",
   camera: "\uE722",
+  history: "\uE81C",
   drive: "\uEDA2",
   usb: "\uE88E",
   disc: "\uE958",

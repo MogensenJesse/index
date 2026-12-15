@@ -1,10 +1,10 @@
 // The right-click menu. For what's selected in the grid: folders and photos get Open, Explorer and Copy path; photos
 // also rating, label, Camera Raw settings, stacks, rename and My Style; on empty space it's about the open folder.
 // Elsewhere (tabs, the tree, Favorites, text fields) it shows the list of items it was given.
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { copyFiles, copySettings, copyText, deleteChosen, newFolder, imageProcessor, openFiles, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, unstackChosen } from "../actions";
-import { api, type FileEntry } from "../api";
+import { copyFiles, copySettings, copyText, deleteChosen, newFolder, imageProcessor, openFiles, pasteFiles, pasteSettings, markAiUpdated, rate, resetSettings, stackChosen, startRename, toggleLabel, undo, unstackChosen, updateAiEdits } from "../actions";
+import { api, type FileEntry, type HistoryEntry } from "../api";
 import { LABELS, LABEL_COLORS } from "../arrange";
 import { plural } from "../format";
 import { chosenNow, fail, useApp } from "../store";
@@ -96,6 +96,7 @@ export function ContextMenu() {
       {item(paths.length > 1 ? `Copy ${paths.length} paths` : "Copy path", "", copyPaths)}
       {pinnable && item(pinned ? "Unpin from Favorites" : "Pin to Favorites", "", () => useApp.getState().togglePin(paths[0]))}
       <hr className="menu-sep" />
+      <UndoItem close={close} />
       {at.here ? (
         <>
           {item("Paste", "Ctrl+V", () => pasteFiles(folder))}
@@ -132,6 +133,13 @@ export function ContextMenu() {
           <hr className="menu-sep" />
           {item("Copy Camera Raw settings", "Ctrl+Alt+C", copySettings)}
           {item("Paste Camera Raw settings…", "Ctrl+Alt+V", pasteSettings, !clip)}
+          {item("Reset settings to default", "", resetSettings)}
+          {photos.some((f) => f.aiUpdate) && (
+            <>
+              {item("Update AI edits in Camera Raw", "", () => updateAiEdits(photos))}
+              {item("Mark AI edits as updated", "", markAiUpdated)}
+            </>
+          )}
           <hr className="menu-sep" />
           {item("Stack", "Ctrl+G", stackChosen)}
           {item("Unstack", "Ctrl+Shift+G", unstackChosen)}
@@ -143,6 +151,18 @@ export function ContextMenu() {
       <StyleSection photos={photos} folders={at.here ? [folder] : subs.map((f) => f.path)} close={close} />
     </div>,
     host,
+  );
+}
+
+/** Undo, named after what it undoes once that's known (there from the start, so nothing below it moves). */
+function UndoItem({ close }: { close: () => void }) {
+  const [target, setTarget] = useState<HistoryEntry | null>(null);
+  useEffect(() => void api.undoTarget().then(setTarget, () => {}), []);
+  return (
+    <button className="menu-item" role="menuitem" disabled={!target} onClick={() => (close(), undo())}>
+      <span className="grow">{target ? `Undo ${target.label}` : "Undo"}</span>
+      <span className="kbd">Ctrl+Z</span>
+    </button>
   );
 }
 
@@ -167,7 +187,6 @@ function StyleSection({ photos, folders, close }: { photos: FileEntry[]; folders
         <>
           {item(`Apply my style to ${plural(raws.length, "photo")}`, () => style.apply(raws), !learned, learned ? TIP.apply : TIP.unlearned)}
           {item("Learn from these", () => style.learn(raws))}
-          {item("Open AI-mask updates in Camera Raw", () => style.openAiMasks(raws))}
           {item("Remove style keywords", () => style.clean(raws), false, TIP.clean)}
         </>
       )}

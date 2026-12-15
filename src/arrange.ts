@@ -3,10 +3,13 @@
 import type { FileEntry } from "./api";
 import { exifDate, stemOf, typeOf } from "./format";
 
-export type Facet = "label" | "rating" | "type" | "orientation";
+export type Facet = "label" | "rating" | "type" | "orientation" | "ai";
 export type Filters = Record<Facet, string[]>;
 
-export const NO_FILTERS: Filters = { label: [], rating: [], type: [], orientation: [] };
+export const NO_FILTERS: Filters = { label: [], rating: [], type: [], orientation: [], ai: [] };
+
+/** The Filter panel's value for photos whose AI edits Camera Raw must update. */
+export const AI_UPDATE = "AI edits to update";
 
 /** Bridge's default label colours, in its order: Ctrl+6 to Ctrl+9 set the first four. */
 export const LABEL_COLORS: Record<string, string> = {
@@ -44,6 +47,7 @@ export const FACETS: Record<Facet, (f: FileEntry) => string> = {
     if (!size) return "Unknown";
     return size[0] > size[1] ? "Landscape" : size[0] < size[1] ? "Portrait" : "Square";
   },
+  ai: (f) => (f.aiUpdate ? AI_UPDATE : "Up to date"),
 };
 
 /** Within a facet any ticked value matches; across facets all must match (as in Bridge). */

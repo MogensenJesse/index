@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### New
+- **Undo** what Index wrote into photos with Ctrl+Z: ratings, labels, pasted settings and My Style. The History button lists each change to undo, including what you did in Camera Raw after opening photos from Index
+- **Reset settings to default** in the right-click menu puts photos back as Camera Raw first opens them, crop included
+- **AI edits to update:** a filter lists the photos whose AI masks or Denoise Camera Raw must compute again, after pasting AI masks or converting to DNG; open them all in Camera Raw from the right-click menu
+- **Camera Raw's GPU:** when Photoshop was closed while Camera Raw started, Camera Raw quietly runs without the GPU from then on; Index says so and turns it back on with one click
+
 ## v0.2.0
 
 ### New

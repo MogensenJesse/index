@@ -1,7 +1,6 @@
 // My Style (style.rs), shared by the My Style panel and the right-click menu: one run at a time, its progress and
 // report kept for the panel's log, its summary in the status bar.
 import { create } from "zustand";
-import { openFiles } from "./actions";
 import { api, type FileEntry, type StyleProgress } from "./api";
 import { plural } from "./format";
 import { fail, useApp } from "./store";
@@ -48,7 +47,7 @@ async function run(cmd: "learn" | "apply" | "clean" | "reset", paths: string[], 
     const lines = report.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("skip "));
     const summary = lines.find((l) => /^(Applied|Learned|Removed|Forgot)/.test(l)) ?? lines.pop() ?? "Done";
     const ai = lines.find((l) => l.includes("AI masks to update"))?.split(":")[0];
-    s.notify(ai ? `${summary} ${ai}: use Open AI-mask updates in Camera Raw.` : summary);
+    s.notify(ai ? `${summary} ${ai}: filter by AI edits to update, then right-click: Update AI edits in Camera Raw.` : summary);
   } catch (e) {
     useStyle.setState({ report: String(e) });
     fail(e);
@@ -58,20 +57,6 @@ async function run(cmd: "learn" | "apply" | "clean" | "reset", paths: string[], 
   s.refresh();
 }
 
-/** Opens the photos that My Style marked for an AI mask update in Camera Raw. */
-async function openAiMasks(raws: string[]) {
-  const s = useApp.getState();
-  try {
-    const found = await api.aiMaskPhotos(raws);
-    const text = found.length
-      ? `Opened ${plural(found.length, "photo")} in Camera Raw: select them all in the filmstrip, right-click, Update AI Settings (or click Update on each mask), then Done.`
-      : `None of these ${plural(raws.length, "photo")} have AI masks to update.`;
-    if (!found.length || (await openFiles(found))) (s.notify(text), useStyle.setState({ report: text }));
-  } catch (e) {
-    fail(e);
-  }
-}
-
 /** What the panel and the menu can do, with the same wording and status messages in both. */
 export const style = {
   apply: (raws: string[]) => run("apply", raws, `Applying your style to ${plural(raws.length, "photo")}…`),
@@ -79,7 +64,6 @@ export const style = {
   learnFolders: (folders: string[]) => run("learn", folders, "Learning from the edited photos in the folder…"),
   clean: (raws: string[]) => run("clean", raws, "Removing style keywords…"),
   reset: () => run("reset", [], "Forgetting what was learned…"),
-  openAiMasks,
 };
 
 export const TIP = {

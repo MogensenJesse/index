@@ -52,24 +52,45 @@ pub fn in_jpeg(head: &[u8]) -> Option<String> {
     jpeg::app1(head, JPEG_XMP).map(|r| String::from_utf8_lossy(&head[r]).trim_end_matches('\0').to_string())
 }
 
-/// Reads the photo's XMP (or an empty one), lets `change` rewrite it, and writes it back.
+/// Reads the photo's XMP (or an empty one), lets `change` rewrite it, and writes it back. The history keeps what it
+/// held before (see history.rs).
 pub fn update(path: &Path, change: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     let _one = WRITE.lock().unwrap();
     let old = read(path)?;
     let new = change(old.as_deref().unwrap_or(EMPTY))?;
     let io = |e: io::Error| e.to_string();
     match store(path)? {
-        Store::Sidecar(side) => write_atomic(&side, new.as_bytes()).map_err(io),
+        Store::Sidecar(side) => write_atomic(&side, new.as_bytes()).map_err(io)?,
         Store::Tiff => {
             if old.is_none() {
                 return Err("this file has no XMP block to update".into());
             }
-            append_tiff(path, &packet(&new)).map_err(io)
+            append_tiff(path, &packet(&new)).map_err(io)?
         }
         Store::Jpeg => {
             let bytes = fs::read(path).map_err(io)?;
-            write_atomic(path, &with_jpeg_xmp(&bytes, &packet(&new))?).map_err(io)
+            write_atomic(path, &with_jpeg_xmp(&bytes, &packet(&new))?).map_err(io)?
         }
+    }
+    crate::history::wrote(path, old.as_deref(), Some(&new));
+    Ok(())
+}
+
+/// Puts `xmp` back as the photo's XMP, as undo does; None: it had none, so a raw file's sidecar goes.
+pub fn restore(path: &Path, xmp: Option<&str>) -> Result<(), String> {
+    match (store(path)?, xmp) {
+        (_, Some(x)) => update(path, |_| Ok(x.to_string())),
+        (Store::Sidecar(side), None) => {
+            let _one = WRITE.lock().unwrap();
+            let old = read(path)?;
+            match fs::remove_file(&side) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.to_string()),
+                _ => crate::history::wrote(path, old.as_deref(), None),
+            }
+            Ok(())
+        }
+        // ponytail: a JPEG that had no XMP gets an empty one back, not none: no XMP to lose either way.
+        (_, None) => update(path, |_| Ok(EMPTY.to_string())),
     }
 }
 
@@ -441,6 +462,21 @@ pub fn parts(settings: &[Prop]) -> Vec<(&'static str, String, bool)> {
     out
 }
 
+/// Camera Raw's defaults again, like Bridge's Clear Settings: every develop setting goes, crop, masks and AI data
+/// included; the rating, label, keywords and the rest stay.
+pub fn clear_develop(xmp: &str) -> Result<String, String> {
+    let add = [Prop::Attr("crs:HasSettings".into(), "False".into()), Prop::Attr("xmp:MetadataDate".into(), dates::now_iso())];
+    let develop = |n: &str| n.starts_with("crs:") && n != "crs:RawFileName" && n != "crs:AlreadyApplied";
+    edit(xmp, |n| develop(n) || n == "xmp:MetadataDate", &add, &[NS_CRS, NS_XMP])
+}
+
+/// Whether pasting `chosen` from `settings` brings an AI mask (Subject, Sky...), which Camera Raw must compute again
+/// for each photo it lands on.
+pub fn pastes_ai_mask(settings: &[Prop], chosen: &[String]) -> Result<bool, String> {
+    let Some(Prop::Elem(_, xml)) = settings.iter().find(|p| p.name() == MASKS) else { return Ok(false) };
+    Ok(masks(xml)?.iter().any(|(n, li)| chosen.contains(n) && li.contains("crs:What=\"Mask/Image\"")))
+}
+
 /// Replaces the target's settings in `chosen` (setting names, as `parts` gives them) with `settings`' (one the source
 /// lacks resets to default), keeps everything else, and marks the photo as edited. Chosen masks join the target's
 /// own, each in place of one of the same name.
@@ -519,6 +555,15 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn clearing_develop_keeps_rating_label_and_keywords() {
+        let x = clear_develop(SIDECAR).unwrap();
+        assert_eq!(rating_label(&x), (2, Some("Review".into())));
+        assert!(x.contains("<rdf:li>kept</rdf:li>") && x.contains("crs:RawFileName=\"a.NEF\"") && x.contains("crs:HasSettings=\"False\""), "{x}");
+        assert!(!x.contains("Exposure2012") && !x.contains("Crop") && !x.contains("ToneCurve"), "{x}");
+        assert!(props(&x, |_| true).is_ok(), "still well-formed");
+    }
+
+    #[test]
     fn rating_and_label_are_set_and_removed() {
         let x = set_values(SIDECAR, &[("xmp:Rating", Some("5".into())), ("xmp:Label", None)]).unwrap();
         assert_eq!(rating_label(&x), (5, None));
@@ -573,6 +618,13 @@ pub(crate) mod tests {
         assert!(out.contains("crs:Exposure2012=\"+0.50\""), "Exposure wasn't chosen: the target's own stays");
         // No mask chosen: the target's masks stay as they are.
         assert!(paste(&target, &source, &["Exposure".into()]).unwrap().contains("crs:CorrectionAmount=\"0.1\""));
+
+        // Only a chosen AI mask needs Camera Raw to compute it again.
+        assert!(!pastes_ai_mask(&source, &["Mask “Vignette”".into()]).unwrap(), "a brush mask");
+        let sky = mask("Sky", "1").replace("Mask/Paint", "Mask/Image");
+        let ai = develop(&SIDECAR.replace("<dc:subject>", &format!("{}\n   <dc:subject>", group(&[mask("Brush", "1"), sky])))).unwrap();
+        assert!(pastes_ai_mask(&ai, &["Mask “Sky”".into()]).unwrap());
+        assert!(!pastes_ai_mask(&ai, &["Mask “Brush”".into(), "Exposure".into()]).unwrap());
     }
 
     /// AI Denoise's data table goes along with it, an unrelated table doesn't, and neither is a setting of its own.

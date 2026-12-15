@@ -1,6 +1,6 @@
 // The app-wide shortcuts, mouse buttons and right-click fallback, Bridge-style, in one place. The grid's arrows and the loupe's keys stay
 // with their components (they need what's on screen); both step with arrange.ts's nextIndex.
-import { copyFiles, copySettings, deleteChosen, newFolder, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, unstackChosen } from "./actions";
+import { copyFiles, copySettings, deleteChosen, newFolder, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, undo, unstackChosen } from "./actions";
 import { api } from "./api";
 import { LABELS } from "./arrange";
 import { chosenNow, gridNow, useApp, type MenuEntry } from "./store";
@@ -36,6 +36,7 @@ function onKey(e: KeyboardEvent) {
     }
   }
   else if (typing) return;
+  else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "z") undo();
   else if (e.ctrlKey && e.altKey && letter === "c") copySettings();
   else if (e.ctrlKey && e.altKey && letter === "v") pasteSettings();
   else if (e.ctrlKey && e.shiftKey && letter === "r") s.setDialog("rename");

@@ -1,14 +1,16 @@
 // Bridge-style filters: tick values to narrow the grid. Counts are for the whole folder.
 import { useMemo } from "react";
-import { FACETS, LABEL_COLORS, LABELS, type Facet } from "../arrange";
+import { AI_UPDATE, FACETS, LABEL_COLORS, LABELS, type Facet } from "../arrange";
 import { plural } from "../format";
 import { useApp, useVisible } from "../store";
 
-const SECTIONS: { facet: Facet; title: string; order: string[] }[] = [
+/** hide: values not listed (the rest of the folder, when only some photos are worth finding). */
+const SECTIONS: { facet: Facet; title: string; order: string[]; hide?: string[] }[] = [
   { facet: "label", title: "Labels", order: [...LABELS, "No label"] },
   { facet: "rating", title: "Ratings", order: ["★★★★★", "★★★★", "★★★", "★★", "★", "No rating", "Rejected"] },
   { facet: "type", title: "File type", order: [] },
   { facet: "orientation", title: "Orientation", order: ["Landscape", "Portrait", "Square", "Unknown"] },
+  { facet: "ai", title: "Camera Raw", order: [AI_UPDATE], hide: ["Up to date"] },
 ];
 
 const rank = (order: string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
@@ -40,11 +42,13 @@ export default function Filter() {
           </button>
         )}
       </div>
-      {SECTIONS.map(({ facet, title, order }) => (
+      {SECTIONS.map(({ facet, title, order, hide = [] }) => {
+        // Ticked values show even when no file has them (a remembered filter), so they can be unticked.
+        const values = [...new Set([...counts[facet].keys(), ...filters[facet]])].filter((v) => !hide.includes(v));
+        return values.length > 0 && (
         <section key={facet}>
           <h3 className="t-caption">{title}</h3>
-          {/* Ticked values show even when no file has them (a remembered filter), so they can be unticked. */}
-          {[...new Set([...counts[facet].keys(), ...filters[facet]])]
+          {values
             .sort((a, b) => rank(order, a) - rank(order, b) || a.localeCompare(b))
             .map((value) => {
               const on = filters[facet].includes(value);
@@ -64,7 +68,8 @@ export default function Filter() {
               );
             })}
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 }

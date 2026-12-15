@@ -832,18 +832,23 @@ fn hash(settings: &[Prop]) -> String {
     format!("{h:016x}")
 }
 
-/// The raw files and DNGs among `paths` that Apply marked for an AI mask update; online-only ones are skipped.
-pub fn ai_masks(paths: &[String]) -> Vec<String> {
-    paths
-        .iter()
-        .filter(|p| {
-            let p = Path::new(p);
-            let sidecar = p.with_extension("xmp");
-            let local = if fs::is_raw(p) { fs::is_local(&sidecar) } else { fs::is_local(p) };
-            styleable(p) && local && xmp::read(p).ok().flatten().is_some_and(|x| x.contains(&format!(">{AI_MASK}<")))
-        })
-        .cloned()
-        .collect()
+/// The XMP with the keyword that lists the photo under "AI edits to update" (and in Bridge's Keywords).
+pub fn mark_ai_update(xmp: &str) -> Result<String, String> {
+    rules::keywords_changed(xmp, &[AI_MASK], &[])
+}
+
+/// The XMP without that keyword: Camera Raw updated the photo's AI edits.
+pub fn unmark_ai_update(xmp: &str) -> Result<String, String> {
+    rules::keywords_changed(xmp, &[], &[AI_MASK])
+}
+
+pub fn needs_ai_update(xmp: &str) -> bool {
+    xmp.contains(&format!(">{AI_MASK}<"))
+}
+
+/// The XMP without the keywords My Style marks its work with.
+pub fn unmark(xmp: &str) -> Result<String, String> {
+    rules::keywords_changed(xmp, &[], &[DENOISE, AI_MASK])
 }
 
 #[cfg(test)]

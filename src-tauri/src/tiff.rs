@@ -265,6 +265,8 @@ pub struct Info {
     /// From the file's XMP, only read when asked for (else 0 and none).
     pub rating: i64,
     pub label: Option<String>,
+    /// Marked for Camera Raw to update its AI edits (see style::needs_ai_update).
+    pub ai_update: bool,
     /// Camera, exposure and capture time: a converted DNG's file date is the conversion date, so sorting by date
     /// and stacks need the EXIF one.
     pub exif: Exif,
@@ -332,7 +334,8 @@ pub fn info(path: &Path, with_xmp: bool) -> io::Result<Info> {
     let rendered = t.text(&ifd0, PREVIEW_DATE, 64).and_then(|s| dates::parse_iso(&s));
     let xmp = if with_xmp { t.text(&ifd0, XMP, 16 << 20).unwrap_or_default() } else { String::new() };
     let (rating, label) = xmp::rating_label(&xmp);
-    Ok(Info { previews, orientation: ifd0.one(274).unwrap_or(1), rendered, rating, label, exif: exif(&mut t, &ifd0) })
+    let ai_update = crate::style::needs_ai_update(&xmp);
+    Ok(Info { previews, orientation: ifd0.one(274).unwrap_or(1), rendered, rating, label, ai_update, exif: exif(&mut t, &ifd0) })
 }
 
 /// A photo's preview to show: the smallest whose long edge is at least `edge` (the largest if none is).

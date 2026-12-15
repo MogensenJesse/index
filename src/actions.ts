@@ -2,9 +2,10 @@
 // open; and the file tools: copy, cut, paste, delete, new folder, rename, drag onto a folder. Each one acts through
 // the store and reports in the status bar.
 import type React from "react";
-import { api } from "./api";
+import { api, type FileEntry } from "./api";
 import { stems } from "./arrange";
-import { basename, dirname } from "./format";
+import { pastedOnto } from "./dialogs/PasteDialog";
+import { basename, dirname, plural } from "./format";
 import { chosenNow, fail, useApp, type MenuEntry } from "./store";
 
 /** Bridge's toggle: a label every chosen photo already has comes off, otherwise it goes on. */
@@ -40,6 +41,47 @@ export function pasteSettings() {
   if (chosenNow().length) s.setDialog("paste");
 }
 
+/** Camera Raw's defaults again on the chosen photos, crop too; Ctrl+Z undoes it. */
+export async function resetSettings() {
+  const s = useApp.getState();
+  const files = chosenNow().filter((f) => f.media && !f.video);
+  if (!files.length) return;
+  try {
+    const failed = await api.resetDevelop(files.map((f) => f.path));
+    // DNGs show their rendered preview, which Camera Raw only redoes when it saves the photo.
+    s.markPasted(pastedOnto(files, failed).map((f) => f.path));
+    if (failed.length) s.notify(`${failed.length} not reset. ${failed[0]}`, true);
+    else s.notify(`Reset ${plural(files.length, "photo")} to Camera Raw's defaults. Ctrl+Z undoes it`);
+    s.refresh();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+/** Opens the photos marked "AI edits to update" in Camera Raw, saying how to update them there. */
+export async function updateAiEdits(files: FileEntry[]) {
+  const s = useApp.getState();
+  const marked = files.filter((f) => f.aiUpdate && !f.online).map((f) => f.path);
+  if (!marked.length) return s.notify(`None of these ${plural(files.length, "photo")} have AI edits to update`);
+  if (await openFiles(marked))
+    s.notify(`Opened ${plural(marked.length, "photo")} in Camera Raw: select them all in the filmstrip, right-click, Update AI Settings, then Done. Back here, right-click them: Mark AI edits as updated.`);
+}
+
+/** Takes the chosen photos off "AI edits to update"; Ctrl+Z puts them back on. */
+export async function markAiUpdated() {
+  const s = useApp.getState();
+  const files = chosenNow().filter((f) => f.aiUpdate);
+  if (!files.length) return;
+  try {
+    const failed = await api.aiUpdated(files.map((f) => f.path));
+    if (failed.length) s.notify(`${failed.length} not changed. ${failed[0]}`, true);
+    else s.notify(`${plural(files.length, "photo")} off AI edits to update`);
+    s.refresh();
+  } catch (e) {
+    fail(e);
+  }
+}
+
 /** Ctrl+G: the chosen photos become one stack (taken out of any stack they were in). */
 export function stackChosen() {
   const s = useApp.getState();
@@ -68,6 +110,33 @@ export function openFiles(paths: string[]) {
       (e) => (fail(e), false),
     )
     .finally(() => clearTimeout(slow));
+}
+
+/** Ctrl+Z, the menu and History: undoes what Index wrote (none: the latest). Putting back what Camera Raw did asks first. */
+export async function undo(id: number | null = null, sure = false) {
+  const s = useApp.getState();
+  try {
+    const u = await api.undo(id, sure);
+    if (u.ask !== null) {
+      if (!u.ask) return s.notify("Camera Raw changed nothing in these photos since Index opened them");
+      const them = u.ask === 1 ? "it" : "them";
+      return s.notify(`Camera Raw changed ${plural(u.ask, "photo")} since Index opened ${them}. Put back the settings from before?`, false, {
+        label: "Put back",
+        run: () => undo(u.id, true),
+      });
+    }
+    const said = [`Undid ${u.label} on ${plural(u.restored.length, "photo")}`];
+    if (u.changed.length) said.push(`${plural(u.changed.length, "photo")} changed since, left as ${u.changed.length === 1 ? "it is" : "they are"}`);
+    if (u.failed.length) said.push(`${u.failed.length} not undone. ${u.failed[0]}`);
+    s.notify(said.join(". "), u.failed.length > 0);
+    // Their previews are as they were before the paste again.
+    const pasted = { ...useApp.getState().pasted };
+    u.restored.forEach((p) => delete pasted[p]);
+    useApp.setState({ pasted });
+    s.refresh();
+  } catch (e) {
+    fail(e);
+  }
 }
 
 /** Opens Photoshop's Image Processor with the photos (Bridge's Tools > Photoshop > Image Processor). */

@@ -108,7 +108,11 @@ pub fn run(exe: &Path, files: &[PathBuf], compression: Compression, report: impl
                 Ok(_) => {
                     for f in &todo {
                         match finish(f) {
-                            Ok(true) => p.ai.push(f.with_extension("dng").to_string_lossy().into_owned()),
+                            Ok(true) => {
+                                let dng = f.with_extension("dng");
+                                let _ = crate::xmp::update(&dng, crate::style::mark_ai_update); // listed under AI edits to update
+                                p.ai.push(dng.to_string_lossy().into_owned());
+                            }
                             Ok(false) => {}
                             Err(e) => p.failed.push(format!("{}: {e}", name(f))),
                         }

@@ -254,7 +254,7 @@ export default function Content() {
                       stackSize={stack?.files.length ?? 0}
                       stackPos={stack ? stack.files.indexOf(f) + 1 : 0}
                       stackOpen={!!stack && expanded.has(stack.key)}
-                      outdated={isOutdated(f, pasted)}
+                      outdated={isOutdated(f, pasted) && !f.rendered}
                       query={query}
                       renaming={f.path === renaming}
                     />

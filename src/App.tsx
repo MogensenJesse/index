@@ -12,6 +12,7 @@ import { RenameDialog } from "./dialogs/RenameDialog";
 import { ImportDialog } from "./dialogs/ImportDialog";
 import { StackDialog } from "./dialogs/StackDialog";
 import { UpdateDialog } from "./dialogs/UpdateDialog";
+import { HistoryDialog } from "./dialogs/HistoryDialog";
 import { installShortcuts } from "./keys";
 import { initLayout, tabMenu, toggleMaximize } from "./layout";
 import Content from "./panels/Content";
@@ -109,6 +110,7 @@ export default function App() {
       <StackDialog />
       <ImportDialog />
       <UpdateDialog />
+      <HistoryDialog />
       <Notice />
       <Tooltip />
     </div>
