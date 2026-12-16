@@ -401,7 +401,9 @@ button.pill:hover { filter: brightness(1.12); }
 /* Photos: a preview fitted to its box (a size container, so a quarter-turned photo swaps the limits). Previews are
    stored unrotated; .o3/.o6/.o8 apply the EXIF orientation. */
 img { image-orientation: none; }
-.fit { container-type: size; display: grid; place-items: center; overflow: hidden; }
+/* One cell the size of the box: a picture larger than it (a turned stand-in, before its turn) stays centred instead of
+   growing the cell downwards. */
+.fit { container-type: size; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; }
 .fit img { grid-area: 1 / 1; max-width: 100cqw; max-height: 100cqh; border-radius: 4px; }
 .fit img.arriving { opacity: 0; }
 /* A smaller picture standing in until the sharp one comes: the box the photo's pixels (--w, --h) fit, filled. */
