@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.4.2
+
 ### Fixes
 - **Preview**: portrait photos no longer show too low for a moment when you select them
 
