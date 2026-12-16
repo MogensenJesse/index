@@ -38,6 +38,17 @@ pub fn app1(b: &[u8], prefix: &[u8]) -> Option<Range<usize>> {
     segments(b).into_iter().find_map(|(m, r)| (m == 0xE1 && b[r.clone()].starts_with(prefix)).then(|| r.start + prefix.len()..r.end))
 }
 
+/// The JPEG without its EXIF: the page would turn it by the EXIF orientation (it can't be told not to, for a picture
+/// from another origin), on top of the turn Index gives every preview.
+pub fn without_exif(mut b: Vec<u8>) -> Vec<u8> {
+    for (m, r) in segments(&b).into_iter().rev() {
+        if m == 0xE1 && b[r.clone()].starts_with(b"Exif\0\0") {
+            b.drain(r.start - 4..r.end);
+        }
+    }
+    b
+}
+
 /// Width and height from the frame header (SOFn), if it comes before the image data.
 pub fn size(jpeg: &[u8]) -> Option<(u32, u32)> {
     let (_, r) = segments(jpeg)
@@ -103,6 +114,7 @@ mod tests {
         with_app1.extend(&big[2..]);
         assert_eq!(app1(&with_app1, b"Exif\0\0"), Some(12..12));
         assert_eq!(app1(&big, b"Exif\0\0"), None);
+        assert_eq!(without_exif(with_app1), big);
         assert_eq!(rgb(vec![1, 2], 1), [1, 1, 1, 2, 2, 2]);
         assert_eq!(rgb(vec![1, 255, 2, 255], 2), [1, 1, 1, 2, 2, 2], "grey with alpha");
         assert_eq!(rgb(vec![1, 2, 3, 255], 4), [1, 2, 3]);

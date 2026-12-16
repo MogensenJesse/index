@@ -37,16 +37,20 @@ function appear(img: HTMLImageElement | null) {
 /**
  * An image that, when its src changes (an edit re-rendered, a sharper size), keeps the old picture until the new one
  * is decoded, then fades the new one in over it. With a `placeholder` (a thumbnail already loaded), that shows first.
+ * The picture shown meanwhile stands in at the size the photo's own pixels (`px`, when known) fit the box at, so a
+ * thumbnail smaller than the box doesn't grow when the sharp one takes over.
  */
-function Fade({ src, placeholder, className, alt }: { src: string; placeholder?: string; className: string; alt: string }) {
+function Fade({ src, placeholder, className, alt, px }: { src: string; placeholder?: string; className: string; alt: string; px?: [number, number] }) {
   const [shown, setShown] = useState(placeholder ?? src);
+  const size = px && ({ "--w": `${px[0] / devicePixelRatio}px`, "--h": `${px[1] / devicePixelRatio}px` } as React.CSSProperties);
   // Keyed by URL, so the arriving image stays the same element once it becomes the shown one.
   return (shown === src ? [src] : [shown, src]).map((s) => (
     <img
       key={s}
       ref={s === shown ? appear : undefined}
       src={s}
-      className={s === shown ? className : `${className} arriving`}
+      style={s === shown && shown !== src ? size || undefined : undefined}
+      className={s !== shown ? `${className} arriving` : shown !== src ? `${className} stand-in` : className}
       alt={s === src ? alt : ""}
       draggable={false}
       decoding="async"
@@ -70,7 +74,9 @@ export function Photo({ file, sizes }: { file: FileEntry; sizes: Size[] }) {
   const fetch = useApp((s) => s.fetching[file.path]);
   const src = sizes.map((s) => previewUrl(file, s)).find(Boolean);
   const thumb = sizes.includes("thumb") ? previewUrl(file, "thumb") : undefined;
-  if (src) return <Fade src={src} placeholder={thumb} className={`o${file.rotation}`} alt={file.name} />;
+  // A video's size may be its turned one; its pictures are never swapped for sharper ones anyway.
+  const px: [number, number] | undefined = file.width && file.height && !file.video ? [file.width, file.height] : undefined;
+  if (src) return <Fade src={src} placeholder={thumb} className={`o${file.rotation}`} alt={file.name} px={px} />;
   if (!file.media)
     return (
       <span className="type" title={file.name}>

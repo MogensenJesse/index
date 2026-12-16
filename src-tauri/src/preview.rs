@@ -108,7 +108,7 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
     }
     let ext = fs::ext(&file);
     let raw = fs::is_raw(&file);
-    let jpeg = |b: Vec<u8>| Some((b, "image/jpeg"));
+    let jpeg = |b: Vec<u8>| Some((jpeg::without_exif(b), "image/jpeg"));
     // Camera Raw's render of the photo as its settings are now, when Index made one; "full" stays the photo's own.
     if let (Some(r), "thumb" | "medium" | "large") = (crate::camera_raw::rendered(&file), size) {
         let meta = std::fs::metadata(&r).ok()?;

@@ -404,6 +404,9 @@ img { image-orientation: none; }
 .fit { container-type: size; display: grid; place-items: center; overflow: hidden; }
 .fit img { grid-area: 1 / 1; max-width: 100cqw; max-height: 100cqh; border-radius: 4px; }
 .fit img.arriving { opacity: 0; }
+/* A smaller picture standing in until the sharp one comes: the box the photo's pixels (--w, --h) fit, filled. */
+.fit img.stand-in { width: min(100cqw, var(--w, 100cqw)); height: min(100cqh, var(--h, 100cqh)); object-fit: contain; }
+.fit img.stand-in:is(.o6, .o8) { width: min(100cqh, var(--w, 100cqh)); height: min(100cqw, var(--h, 100cqw)); }
 .fit video { max-width: 100cqw; max-height: 100cqh; border-radius: 4px; background: #000; }
 /* Player: a video with its controls on a bar over its foot, shown while paused or under the pointer. The bar's marks
    stay light on the video in every theme. */

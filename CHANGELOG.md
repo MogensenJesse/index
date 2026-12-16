@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixes
+- **Preview**: some JPEGs, such as Photoshop exports, no longer show sideways while their thumbnail is upright, and no longer grow as the sharp version loads
+
 ## v0.4.0
 
 ### New
