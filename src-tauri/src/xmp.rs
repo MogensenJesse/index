@@ -470,6 +470,63 @@ pub fn clear_develop(xmp: &str) -> Result<String, String> {
     edit(xmp, |n| develop(n) || n == "xmp:MetadataDate", &add, &[NS_CRS, NS_XMP])
 }
 
+/// The sliders `set_develop` moves, with Camera Raw's range. Temperature (kelvin) and Tint are a raw file's or DNG's;
+/// a JPEG's or TIFF's white balance moves by the Incremental ones.
+pub const SLIDERS: &[(&str, f64, f64)] = &[
+    ("Exposure2012", -5.0, 5.0),
+    ("Contrast2012", -100.0, 100.0),
+    ("Highlights2012", -100.0, 100.0),
+    ("Shadows2012", -100.0, 100.0),
+    ("Whites2012", -100.0, 100.0),
+    ("Blacks2012", -100.0, 100.0),
+    ("Texture", -100.0, 100.0),
+    ("Clarity2012", -100.0, 100.0),
+    ("Dehaze", -100.0, 100.0),
+    ("Vibrance", -100.0, 100.0),
+    ("Saturation", -100.0, 100.0),
+    ("Temperature", 2000.0, 50000.0),
+    ("Tint", -150.0, 150.0),
+    ("IncrementalTemperature", -100.0, 100.0),
+    ("IncrementalTint", -100.0, 100.0),
+];
+/// The process version Camera Raw 19 writes; given to a photo that has none, so the sliders mean what they say today.
+const PROCESS_VERSION: &str = "15.4";
+
+/// Sliders (`SLIDERS` names, without `crs:`) at these values, written as Camera Raw writes them; Temperature or Tint
+/// makes the white balance Custom. Refuses an unknown slider or a value out of range.
+pub fn sliders(values: &[(String, f64)]) -> Result<Vec<Prop>, String> {
+    let mut add = Vec::new();
+    for (name, v) in values {
+        let (_, lo, hi) = SLIDERS.iter().find(|(n, ..)| n == name).ok_or_else(|| format!("{name} isn't a slider Index sets"))?;
+        if !(*lo..=*hi).contains(v) {
+            return Err(format!("{name} {v} is outside {lo} to {hi}"));
+        }
+        let text = match name.as_str() {
+            "Exposure2012" => format!("{v:+.2}"),
+            "Temperature" => format!("{}", v.round()),
+            _ if v.round() == 0.0 => "0".into(),
+            _ => format!("{:+}", v.round() as i64),
+        };
+        add.push(Prop::Attr(format!("crs:{name}"), text));
+    }
+    if values.iter().any(|(n, _)| n == "Temperature" || n == "Tint") {
+        add.push(Prop::Attr("crs:WhiteBalance".into(), "Custom".into()));
+    }
+    Ok(add)
+}
+
+/// Sets these `sliders` as moving them in Camera Raw would: every other setting stays.
+pub fn set_develop(xmp: &str, sliders: &[Prop]) -> Result<String, String> {
+    let mut add = sliders.to_vec();
+    if value(xmp, "crs:ProcessVersion").is_none() {
+        add.push(Prop::Attr("crs:ProcessVersion".into(), PROCESS_VERSION.into()));
+    }
+    add.push(Prop::Attr("crs:HasSettings".into(), "True".into()));
+    add.push(Prop::Attr("xmp:MetadataDate".into(), dates::now_iso()));
+    let names: Vec<String> = add.iter().map(|p| p.name().to_string()).collect();
+    edit(xmp, |n| names.iter().any(|x| x == n), &add, &[NS_CRS, NS_XMP])
+}
+
 /// Whether pasting `chosen` from `settings` brings an AI mask (Subject, Sky...), which Camera Raw must compute again
 /// for each photo it lands on.
 pub fn pastes_ai_mask(settings: &[Prop], chosen: &[String]) -> Result<bool, String> {
@@ -644,6 +701,21 @@ pub(crate) mod tests {
         assert!(out.contains("crs:Name=\"Enhance\"") && out.contains("crs:AllowFilters=\"1\""));
         let out = paste(&target, &source, &["Glow".into()]).unwrap();
         assert!(out.contains("crs:Glow=\"12\"") && out.contains("crs:Table_ABC123=\"old\""), "the target's own table stays: {out}");
+    }
+
+    #[test]
+    fn sliders_are_set_as_camera_raw_writes_them() {
+        let set = |xmp: &str, values: &[(&str, f64)]| set_develop(xmp, &sliders(&values.iter().map(|(n, v)| (n.to_string(), *v)).collect::<Vec<_>>())?);
+        let out = set(SIDECAR, &[("Exposure2012", 0.5), ("Shadows2012", 12.4), ("Temperature", 5212.0)]).unwrap();
+        for v in [r#"crs:Exposure2012="+0.50""#, r#"crs:Shadows2012="+12""#, r#"crs:Temperature="5212""#, r#"crs:WhiteBalance="Custom""#, r#"crs:HasSettings="True""#] {
+            assert!(out.contains(v), "{v} in {out}");
+        }
+        assert!(out.contains(r#"crs:ProcessVersion="15.4""#) && out.contains("xmp:Label=\"Review\""), "the rest stays: {out}");
+        let again = set(&out, &[("Exposure2012", -1.0)]).unwrap();
+        assert_eq!(again.matches("crs:ProcessVersion").count(), 1);
+        assert!(again.contains(r#"crs:Exposure2012="-1.00""#) && again.contains(r#"crs:Temperature="5212""#));
+        assert!(set(SIDECAR, &[("Exposure2012", 6.0)]).is_err(), "out of range");
+        assert!(set(SIDECAR, &[("Sharpness", 40.0)]).is_err(), "not a slider it sets");
     }
 
     #[test]

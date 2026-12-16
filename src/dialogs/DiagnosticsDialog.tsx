@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { copyText } from "../actions";
 import { api, type Diagnostics } from "../api";
-import { when } from "../format";
+import { plural, when } from "../format";
 import { fail } from "../store";
 import { useDialog } from "./useDialog";
 
@@ -84,6 +84,8 @@ function facts(d: Diagnostics): Fact[] {
     ...(r.lastError ? [["Last one failed", r.lastError] as Fact] : []),
     ...(c.waiting ? [["Waiting to render", String(c.waiting)] as Fact] : []),
     ["Previews kept", String(c.kept)],
+    ["Claude (MCP)", d.mcpPort ? `on, ${plural(d.mcpClients, "connection")}` : "off"],
+    ["Add to Claude Code", `claude mcp add index --scope user -- "${d.exe}" --mcp`],
     ["Settings", d.settings, d.settings],
     ["Data", d.data, d.data],
     ["Thumbnails", d.thumbs, d.thumbs],

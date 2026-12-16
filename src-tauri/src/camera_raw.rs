@@ -82,6 +82,11 @@ pub struct Status {
     renders: Renders,
 }
 
+/// Renders run: the helper and Camera Raw were both there when Index started.
+pub fn active() -> bool {
+    *AVAILABLE
+}
+
 pub fn status() -> Status {
     let helper = SETUP.get().map(|s| s.helper.clone()).unwrap_or_default();
     let plugin = plugin();

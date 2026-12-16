@@ -44,8 +44,8 @@ pub fn windows_version() -> Option<String> {
     Some(text.split('[').nth(1)?.split(']').next()?.split_whitespace().last()?.to_string())
 }
 
-/// ShellExecute's "open" on a program or file; false when Windows can't.
-fn shell_open(file: impl AsRef<OsStr>, params: Option<&str>) -> bool {
+/// ShellExecute's "open" on a program or file; false when Windows can't. The program gets none of the caller's handles.
+pub(crate) fn shell_open(file: impl AsRef<OsStr>, params: Option<&str>) -> bool {
     let (file, params) = (wide(file), params.map(wide));
     let p = params.as_ref().map_or(std::ptr::null(), |p| p.as_ptr());
     // SAFETY: every string is NUL-terminated and lives until the call returns; the null ones are optional.

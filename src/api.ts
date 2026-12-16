@@ -164,6 +164,12 @@ export const api = {
   /** Ctrl+Y: does again what the newest undo took back. */
   redo: () => invoke<UndoResult>("undo", { id: null, sure: true, redo: true }),
   onDownload: (handler: (e: DownloadEvent) => void) => listen<DownloadEvent>("download", (e) => handler(e.payload)),
+  /** What Index shows, for Claude's tools (mcp.rs): their photos when Claude names none, and the Export and DNG settings. */
+  mcpView: (view: McpView) => invoke<void>("mcp_view", { view }),
+  /** Claude did something through Index's tools; `undo`: History has it. */
+  onMcpDid: (handler: (e: { text: string; undo: boolean }) => void) => listen<{ text: string; undo: boolean }>("mcp-did", (e) => handler(e.payload)),
+  /** Claude asks Index to open a folder with these photos selected. */
+  onMcpShow: (handler: (e: { folder: string; paths: string[] }) => void) => listen<{ folder: string; paths: string[] }>("mcp-show", (e) => handler(e.payload)),
   /** Camera Raw rendered a photo as its settings are now: [path, when]. */
   onPreviewsUpdated: (handler: (path: string, at: number) => void) => listen<[string, number]>("previews-updated", (e) => handler(...e.payload)),
   /** Fires when the open folder's files change (an edit elsewhere, a conversion, a download). */
@@ -171,6 +177,16 @@ export const api = {
   /** Photos of `folder` read after its listing came back (it had them `pending`). */
   onFilesRead: (handler: (e: FilesRead) => void) => listen<FilesRead>("files-read", (e) => handler(e.payload)),
 };
+
+/** What Index shows, as Claude's tools take it. Export rows have their sizes read (export_photos' rows); none when one
+ * can't be read. */
+export interface McpView {
+  folder: string | null;
+  selected: string[];
+  exportRows: unknown[];
+  exportDest: string | null;
+  dngCompression: Compression;
+}
 
 /** What the Diagnostics dialog shows (lib.rs, camera_raw.rs). Times are unix seconds. */
 export interface Diagnostics {
@@ -196,6 +212,10 @@ export interface Diagnostics {
   };
   /** The apps whose Camera Raw starts without the GPU next time. */
   gpuOff: string[];
+  /** Claude's MCP bridge: the port Index listens on (0: off), the bridges connected, and Index's program file. */
+  mcpPort: number;
+  mcpClients: number;
+  exe: string;
 }
 
 /** One thing Index wrote into photos (history.rs). */

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **Claude** can work in Index: browse folders, look at photos, rate and label them, read, paste and set Camera Raw settings, stack, apply My Style, export, convert to DNG and send photos to Image Processor. What it does shows in the grid at once, and Ctrl+Z undoes its changes to photos. Diagnostics shows how to add Index to Claude
 - **Redo** with Ctrl+Y or Ctrl+Shift+Z: does again what the last undo took back, one step at a time
 
 ## v0.3.1

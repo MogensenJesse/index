@@ -24,6 +24,7 @@ import Folders from "./panels/Folders";
 import Metadata from "./panels/Metadata";
 import Preview from "./panels/Preview";
 import Style from "./panels/Style";
+import { connectClaude } from "./mcp";
 import { connect, useApp } from "./store";
 import { checkForUpdate } from "./updates";
 
@@ -85,10 +86,10 @@ function Tab(props: IDockviewPanelHeaderProps) {
 export default function App() {
   const loupe = useApp((s) => s.loupe);
   useEffect(() => {
-    const [offKeys, off] = [installShortcuts(), connect()];
+    const [offKeys, off, offClaude] = [installShortcuts(), connect(), connectClaude()];
     // A while after start, out of the way of the first folder; never in a dev build, which a release must not replace
     const later = import.meta.env.DEV ? undefined : setTimeout(() => checkForUpdate(true), 5000);
-    return () => (offKeys(), off(), clearTimeout(later));
+    return () => (offKeys(), off(), offClaude(), clearTimeout(later));
   }, []);
 
   return (

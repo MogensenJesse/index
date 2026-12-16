@@ -10,6 +10,7 @@ mod gpu_watch;
 mod history;
 mod import;
 mod jpeg;
+mod mcp;
 mod photoshop;
 mod preview;
 mod quantize;
@@ -173,19 +174,22 @@ async fn paste_develop(paths: Vec<String>, chosen: Vec<String>, state: State<'_,
     if settings.is_empty() {
         return Err("Copy settings from a photo first (Ctrl+Alt+C)".into());
     }
-    blocking(move || {
-        let ai = xmp::pastes_ai_mask(&settings, &chosen)?;
-        let _op = history::begin("Paste settings");
-        let failed = each(&paths, |p| {
-            xmp::update(p, |x| {
-                let pasted = xmp::paste(x, &settings, &chosen)?;
-                if ai { style::mark_ai_update(&pasted) } else { Ok(pasted) }
-            })
-        });
-        camera_raw::queue(paths.into_iter().map(PathBuf::from));
-        Ok(failed)
-    })
-    .await?
+    blocking(move || paste_onto(paths, &settings, &chosen)).await?
+}
+
+/// Pastes the `chosen` parts of `settings` onto each photo, as one History operation, marking pasted AI masks to
+/// update; returns the failures.
+fn paste_onto(paths: Vec<String>, settings: &[xmp::Prop], chosen: &[String]) -> Result<Vec<String>, String> {
+    let ai = xmp::pastes_ai_mask(settings, chosen)?;
+    let _op = history::begin("Paste settings");
+    let failed = each(&paths, |p| {
+        xmp::update(p, |x| {
+            let pasted = xmp::paste(x, settings, chosen)?;
+            if ai { style::mark_ai_update(&pasted) } else { Ok(pasted) }
+        })
+    });
+    camera_raw::queue(paths.into_iter().map(PathBuf::from));
+    Ok(failed)
 }
 
 #[tauri::command]
@@ -435,6 +439,10 @@ struct Diagnostics {
     thumbs: String,
     camera_raw: camera_raw::Status,
     gpu_off: Vec<String>,
+    /// Claude's MCP bridge: the port Index listens on (0: off), the bridges connected, and the program to start.
+    mcp_port: u16,
+    mcp_clients: usize,
+    exe: String,
 }
 
 #[tauri::command]
@@ -451,8 +459,17 @@ async fn diagnostics(app: tauri::AppHandle, state: State<'_, AppState>) -> Resul
         thumbs: thumbs.display().to_string(),
         camera_raw: camera_raw::status(),
         gpu_off: gpu_watch::apps(),
+        mcp_port: mcp::status().0,
+        mcp_clients: mcp::status().1,
+        exe: std::env::current_exe().map(|e| e.display().to_string()).unwrap_or_default(),
     })
     .await
+}
+
+/// What Index shows, for Claude's tools (see mcp.rs).
+#[tauri::command]
+fn mcp_view(view: mcp::View) {
+    mcp::set_view(view);
 }
 
 /// Starts a Camera Raw helper to see that it answers; how long it took.
@@ -593,6 +610,12 @@ async fn download(paths: Vec<String>, queue: State<'_, download::Queue>) -> Resu
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Claude's MCP bridge (see mcp.rs): no window, only the pipes Claude started it with.
+    if std::env::args().any(|a| a == "--mcp") {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
+        return mcp::bridge(local.join(&context.config().identifier));
+    }
     tauri::Builder::default()
         .register_asynchronous_uri_scheme_protocol("preview", preview::protocol)
         .plugin(tauri_plugin_dialog::init())
@@ -612,6 +635,7 @@ pub fn run() {
             let local = app.path().app_local_data_dir().unwrap_or_else(|_| cache.clone());
             history::init(local.join("history"));
             camera_raw::init(&cache.join("thumbs"), &local, app.handle().clone());
+            mcp::serve(app.handle().clone(), &local);
             app.manage(AppState {
                 watched: Mutex::default(),
                 meta: Box::leak(Box::new(fs::MetaCache::saved_in(cache.join("meta")))), // read on in the background
@@ -673,6 +697,7 @@ pub fn run() {
             history_list,
             diagnostics,
             check_helper,
+            mcp_view,
             undo_target,
             undo,
             reset_develop,
@@ -693,7 +718,7 @@ pub fn run() {
             import_files,
             stop_import
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
 

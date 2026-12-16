@@ -1740,6 +1740,7 @@ dependencies = [
 name = "index"
 version = "0.3.1"
 dependencies = [
+ "base64 0.23.1",
  "gemm",
  "jpeg-decoder",
  "jpeg-encoder",
