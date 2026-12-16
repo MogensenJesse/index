@@ -160,7 +160,9 @@ export const api = {
   undoTarget: () => invoke<HistoryEntry | null>("undo_target"),
   /** Undoes the operation (none: what Ctrl+Z undoes). Putting back what Camera Raw did only when `sure`; else the
    * answer's `ask` says how many photos it would change. */
-  undo: (id: number | null, sure: boolean) => invoke<UndoResult>("undo", { id, sure }),
+  undo: (id: number | null, sure: boolean) => invoke<UndoResult>("undo", { id, sure, redo: false }),
+  /** Ctrl+Y: does again what the newest undo took back. */
+  redo: () => invoke<UndoResult>("undo", { id: null, sure: true, redo: true }),
   onDownload: (handler: (e: DownloadEvent) => void) => listen<DownloadEvent>("download", (e) => handler(e.payload)),
   /** Camera Raw rendered a photo as its settings are now: [path, when]. */
   onPreviewsUpdated: (handler: (path: string, at: number) => void) => listen<[string, number]>("previews-updated", (e) => handler(...e.payload)),
@@ -212,7 +214,9 @@ export interface HistoryEntry {
 
 export interface UndoResult {
   id: number;
+  /** What was undone, or (`redo`) done again. */
   label: string;
+  redo: boolean;
   /** A Camera Raw snapshot asks first: how many photos it would put back. Nothing was done yet. */
   ask: number | null;
   /** Paths put back. */

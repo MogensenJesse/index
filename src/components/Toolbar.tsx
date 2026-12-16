@@ -87,7 +87,7 @@ export default function Toolbar() {
       <button className="btn ghost icon" title="Get photos from a memory card" onClick={() => useApp.getState().setDialog("import")}>
         <Icon glyph={GLYPH.camera} />
       </button>
-      <button className="btn ghost icon" title="History: undo what Index wrote into photos (Ctrl+Z undoes the last)" onClick={() => useApp.getState().setDialog("history")}>
+      <button className="btn ghost icon" title="History: undo what Index wrote into photos (Ctrl+Z undoes the last, Ctrl+Y redoes it)" onClick={() => useApp.getState().setDialog("history")}>
         <Icon glyph={GLYPH.history} />
       </button>
       <ConvertButton />

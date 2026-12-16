@@ -37,6 +37,7 @@ function onKey(e: KeyboardEvent) {
   }
   else if (typing) return;
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "z") undo();
+  else if (e.ctrlKey && !e.altKey && (letter === "y" || (e.shiftKey && letter === "z"))) undo(null, true, true);
   else if (e.ctrlKey && e.altKey && letter === "c") copySettings();
   else if (e.ctrlKey && e.altKey && letter === "v") pasteSettings();
   else if (e.ctrlKey && e.shiftKey && letter === "r") s.setDialog("rename");

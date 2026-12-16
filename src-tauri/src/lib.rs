@@ -475,9 +475,9 @@ async fn undo_target() -> Result<Option<history::Entry>, String> {
 
 /// Undoes operation `id`, or (none) what Ctrl+Z undoes; what Camera Raw did only when `sure`, else it asks.
 #[tauri::command]
-async fn undo(id: Option<u64>, sure: bool) -> Result<history::Undo, String> {
+async fn undo(id: Option<u64>, sure: bool, redo: bool) -> Result<history::Undo, String> {
     blocking(move || {
-        let undone = history::undo(id, sure)?;
+        let undone = if redo { history::redo()? } else { history::undo(id, sure)? };
         camera_raw::queue(undone.restored.iter().map(PathBuf::from));
         Ok(undone)
     })

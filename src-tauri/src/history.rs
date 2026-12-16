@@ -38,6 +38,9 @@ pub struct Entry {
     pub undone: bool,
     /// Made by undoing that operation; Ctrl+Z steps over these.
     pub undoes: Option<u64>,
+    /// Made by undoing an undo (a redo); Ctrl+Y steps over these to the undo before.
+    #[serde(default)]
+    pub redo: bool,
     /// What the photos held before they went to Camera Raw; wrote nothing itself.
     pub snapshot: bool,
     /// Size of its photos' file.
@@ -56,6 +59,7 @@ struct Photo {
 struct Open {
     label: String,
     undoes: Option<u64>,
+    redo: bool,
     photos: Vec<Photo>,
 }
 
@@ -68,18 +72,18 @@ thread_local! {
 pub struct Recording;
 
 pub fn begin(label: impl Into<String>) -> Recording {
-    open(label.into(), None)
+    open(label.into(), None, false)
 }
 
-fn open(label: String, undoes: Option<u64>) -> Recording {
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { label, undoes, photos: Vec::new() }));
+fn open(label: String, undoes: Option<u64>, redo: bool) -> Recording {
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { label, undoes, redo, photos: Vec::new() }));
     Recording
 }
 
 impl Drop for Recording {
     fn drop(&mut self) {
         if let Some(op) = OPEN.with(|o| o.borrow_mut().take()) {
-            save(op.label, op.undoes, false, op.photos);
+            save(op.label, op.undoes, op.redo, false, op.photos);
         }
     }
 }
@@ -117,7 +121,7 @@ pub fn snapshot(paths: &[PathBuf]) {
             forget(last.id);
         }
     }
-    save(CAMERA_RAW.into(), None, true, photos);
+    save(CAMERA_RAW.into(), None, false, true, photos);
 }
 
 /// The operations, newest first.
@@ -132,7 +136,7 @@ pub fn list() -> Vec<Entry> {
 /// nothing in (`drop`: forgetting those).
 fn target(drop: bool) -> Option<Entry> {
     for e in list().into_iter().filter(|e| !e.undone && e.undoes.is_none()) {
-        if e.snapshot && load(e.id).is_ok_and(|p| plan(&p).0.is_empty()) {
+        if untouched(&e) {
             if drop {
                 forget(e.id);
             }
@@ -147,11 +151,30 @@ pub fn undo_target() -> Option<Entry> {
     target(false)
 }
 
+/// A snapshot Camera Raw changed nothing in.
+fn untouched(e: &Entry) -> bool {
+    e.snapshot && load(e.id).is_ok_and(|p| plan(&p).0.is_empty())
+}
+
+/// What Ctrl+Y redoes: the newest undo not redone yet, when only redos (and undos redone already) came after it. Any
+/// other change after it, even one undone since, ends redoing it.
+pub fn redo_target() -> Option<Entry> {
+    let passed = |e: &Entry| e.redo || (e.undone && e.undoes.is_some()) || untouched(e);
+    list().into_iter().find(|e| !passed(e)).filter(|e| e.undoes.is_some())
+}
+
+/// Does again what the newest undo took back.
+pub fn redo() -> Result<Undo, String> {
+    undo(Some(redo_target().ok_or("Nothing to redo.")?.id), true)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Undo {
     pub id: u64,
+    /// What was undone, or (`redo`) done again.
     pub label: String,
+    pub redo: bool,
     /// A snapshot asks first (`sure` false): how many photos Camera Raw changed. Nothing was done yet.
     pub ask: Option<usize>,
     /// The photos put back.
@@ -173,18 +196,16 @@ pub fn undo(id: Option<u64>, sure: bool) -> Result<Undo, String> {
     }
     let photos = load(entry.id)?;
     let (todo, changed, mut failed) = plan(&photos);
-    let mut undo = Undo { id: entry.id, label: entry.label.clone(), ask: None, restored: Vec::new(), changed, failed: Vec::new() };
+    // Undoing an undo does the operation again: that one is an ordinary operation, which Ctrl+Z can undo.
+    let redo = entry.undoes.is_some();
+    let what = if redo { entry.label.strip_prefix("Undo ").unwrap_or(&entry.label) } else { &entry.label }.to_string();
+    let mut undo = Undo { id: entry.id, label: what.clone(), redo, ask: None, restored: Vec::new(), changed, failed: Vec::new() };
     if entry.snapshot && !sure {
         undo.ask = Some(todo.len());
         return Ok(undo);
     }
     {
-        // Undoing an undo does the operation again: that one is an ordinary operation, which Ctrl+Z can undo.
-        let label = match entry.undoes {
-            Some(_) => entry.label.strip_prefix("Undo ").unwrap_or(&entry.label).to_string(),
-            None => format!("Undo {}", entry.label),
-        };
-        let _op = open(label, entry.undoes.is_none().then_some(entry.id));
+        let _op = open(if redo { what } else { format!("Undo {what}") }, (!redo).then_some(entry.id), redo);
         for p in todo {
             match xmp::restore(Path::new(&p.path), p.before.as_deref()) {
                 Ok(()) => undo.restored.push(p.path.clone()),
@@ -232,7 +253,7 @@ fn print(xmp: Option<&str>) -> u64 {
     core.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)) | 1
 }
 
-fn save(label: String, undoes: Option<u64>, snapshot: bool, photos: Vec<Photo>) {
+fn save(label: String, undoes: Option<u64>, redo: bool, snapshot: bool, photos: Vec<Photo>) {
     let Some(dir) = DIR.get() else { return };
     if photos.is_empty() {
         return;
@@ -245,7 +266,7 @@ fn save(label: String, undoes: Option<u64>, snapshot: bool, photos: Vec<Photo>) 
         return;
     }
     let mut index = read_index(dir);
-    index.push(Entry { id, label, photos: photos.len(), undone: false, undoes, snapshot, bytes: json.len() as u64 });
+    index.push(Entry { id, label, photos: photos.len(), undone: false, undoes, redo, snapshot, bytes: json.len() as u64 });
     while index.len() > KEEP || (index.len() > 1 && index.iter().map(|e| e.bytes).sum::<u64>() > MAX_BYTES) {
         let old = index.remove(0);
         let _ = std::fs::remove_file(dir.join(format!("{}.json", old.id)));
@@ -341,8 +362,8 @@ mod tests {
 
         let entries = list();
         assert_eq!((entries[0].label.as_str(), entries[0].undoes), ("Undo Rating ★★★", Some(entries[1].id)));
-        let redo = undo(Some(entries[0].id), true).unwrap();
-        assert_eq!((redo.restored.len(), rating(&a), rating(&b)), (2, 3, 3));
+        let again = undo(Some(entries[0].id), true).unwrap();
+        assert_eq!((again.restored.len(), rating(&a), rating(&b)), (2, 3, 3));
         assert_eq!(list()[0].label, "Rating ★★★");
 
         // A snapshot asks first, and goes once Camera Raw changed nothing in it.
@@ -354,6 +375,27 @@ mod tests {
         assert_eq!(rating(&a), 3);
         snapshot(&[b.clone()]);
         assert_eq!(undo_target().map(|e| e.label), Some("Rating ★★★".into()), "an untouched snapshot is stepped over");
+
+        // Ctrl+Z twice, then Ctrl+Y redoes the last undo first, then the one before, then nothing; a new change
+        // after an undo ends redoing.
+        {
+            let _op = begin("Rating ★★★★");
+            rate(&a, 4);
+        }
+        undo(None, false).unwrap();
+        undo(None, false).unwrap();
+        assert_eq!(rating(&a), 2, "back to before both (the second undid the redo of ★★★)");
+        assert_eq!(redo().map(|r| (r.label, r.redo)).unwrap(), ("Rating ★★★".into(), true));
+        assert_eq!((redo().unwrap().label, rating(&a)), ("Rating ★★★★".into(), 4));
+        assert!(redo().is_err(), "nothing left to redo");
+        assert_eq!(undo_target().map(|e| e.label), Some("Rating ★★★★".into()), "Ctrl+Z undoes the redo");
+        undo(None, false).unwrap();
+        rate(&b, 1);
+        {
+            let _op = begin("Rating ★");
+            rate(&c, 1);
+        }
+        assert!(redo_target().is_none(), "a new change ends redoing");
         let _ = std::fs::remove_dir_all(&root);
     }
 

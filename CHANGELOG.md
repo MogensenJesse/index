@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### New
+- **Redo** with Ctrl+Y or Ctrl+Shift+Z: does again what the last undo took back, one step at a time
+
 ## v0.3.1
 
 ### New

@@ -112,11 +112,12 @@ export function openFiles(paths: string[]) {
     .finally(() => clearTimeout(slow));
 }
 
-/** Ctrl+Z, the menu and History: undoes what Index wrote (none: the latest). Putting back what Camera Raw did asks first. */
-export async function undo(id: number | null = null, sure = false) {
+/** Ctrl+Z, the menu and History: undoes what Index wrote (none: the latest). Putting back what Camera Raw did asks first.
+ * `redo` (Ctrl+Y): does again what the newest undo took back. */
+export async function undo(id: number | null = null, sure = false, redo = false) {
   const s = useApp.getState();
   try {
-    const u = await api.undo(id, sure);
+    const u = await (redo ? api.redo() : api.undo(id, sure));
     if (u.ask !== null) {
       if (!u.ask) return s.notify("Camera Raw changed nothing in these photos since Index opened them");
       const them = u.ask === 1 ? "it" : "them";
@@ -125,14 +126,16 @@ export async function undo(id: number | null = null, sure = false) {
         run: () => undo(u.id, true),
       });
     }
-    const said = [`Undid ${u.label} on ${plural(u.restored.length, "photo")}`];
+    const said = [`${u.redo ? "Redid" : "Undid"} ${u.label} on ${plural(u.restored.length, "photo")}`];
     if (u.changed.length) said.push(`${plural(u.changed.length, "photo")} changed since, left as ${u.changed.length === 1 ? "it is" : "they are"}`);
-    if (u.failed.length) said.push(`${u.failed.length} not undone. ${u.failed[0]}`);
+    if (u.failed.length) said.push(`${u.failed.length} not ${u.redo ? "redone" : "undone"}. ${u.failed[0]}`);
     s.notify(said.join(". "), u.failed.length > 0);
-    // Their previews are as they were before the paste again.
-    const pasted = { ...useApp.getState().pasted };
-    u.restored.forEach((p) => delete pasted[p]);
-    useApp.setState({ pasted });
+    if (!u.redo) {
+      // Their previews are as they were before the paste again.
+      const pasted = { ...useApp.getState().pasted };
+      u.restored.forEach((p) => delete pasted[p]);
+      useApp.setState({ pasted });
+    }
     s.refresh();
   } catch (e) {
     fail(e);
