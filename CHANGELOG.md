@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.4.0
+
 ### New
 - **Tabs**: keep several folders open in tabs at the top of the window, each with its own selection, search, filters and back and forward. Ctrl+T opens one, Ctrl+W closes it, Ctrl+Tab switches, and dragging a tab moves it along the row; middle-click a folder or choose Open in new tab. Index reopens your tabs when it starts
 - **Claude** can work in Index: browse folders, look at photos, rate and label them, read, paste and set Camera Raw settings, stack, apply My Style, export, convert to DNG and send photos to Image Processor. What it does shows in the grid at once, and Ctrl+Z undoes its changes to photos. Diagnostics shows how to add Index to Claude
