@@ -155,7 +155,7 @@ fn tools() -> Value {
             "compression": { "type": "string", "enum": ["rounded", "lossless", "classic"] },
         })),
         tool("image_processor", "Opens Photoshop's Image Processor with these photos; the user finishes in its dialog. Returns when the dialog closes.", false, json!({ "paths": paths })),
-        tool("show", "Shows the user something in Index: opens the folder and selects these photos.", false, json!({
+        tool("show", "Shows the user something in Index: opens the folder in a tab of its own (or the tab already on it) and selects these photos.", false, json!({
             "folder": { "type": "string", "description": "Default: the photos' folder" },
             "paths": { "type": "array", "items": { "type": "string" } },
         })),

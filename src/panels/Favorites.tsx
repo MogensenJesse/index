@@ -29,7 +29,7 @@ export default function Favorites() {
       {pinned.map((path, i) => {
         const [name, parent] = crumbs(path).slice(-2).reverse();
         return (
-          <button key={path} className={"list-item" + (path === folder ? " current" : "")} title={path} onClick={() => open(path)} {...dropProps(path)}
+          <button key={path} className={"list-item" + (path === folder ? " current" : "")} title={path} data-folder={path} onClick={() => open(path)} {...dropProps(path)}
             onContextMenu={(e) => {
               e.preventDefault();
               setMenu({ x: e.clientX, y: e.clientY, items: [

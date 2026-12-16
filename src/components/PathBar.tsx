@@ -1,5 +1,6 @@
 // The folder path in the title bar: crumbs like Explorer's, or a field to type a path into.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { folderMenu } from "../actions";
 import { api } from "../api";
 import { cleanPath, crumbs } from "../format";
 import { GLYPH, Icon } from "../icons";
@@ -77,7 +78,8 @@ function Crumbs({ folder, onType }: { folder: string; onType: () => void }) {
       {all.slice(hidden).map((c, i) => (
         <span key={c.path} className="crumb">
           {(i > 0 || hidden > 0) && <Icon glyph={GLYPH.chevronRight} />}
-          <button aria-current={hidden + i === all.length - 1 ? "page" : undefined} onClick={() => open(c.path)}>{c.name}</button>
+          <button aria-current={hidden + i === all.length - 1 ? "page" : undefined} data-folder={c.path} onClick={() => open(c.path)}
+            onContextMenu={(e) => (e.preventDefault(), useApp.getState().setMenu({ x: e.clientX, y: e.clientY, items: folderMenu(c.path) }))}>{c.name}</button>
         </span>
       ))}
     </nav>

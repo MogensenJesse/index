@@ -3,8 +3,16 @@
 ## Unreleased
 
 ### New
+- **Tabs**: keep several folders open in tabs at the top of the window, each with its own selection, search, filters and back and forward. Ctrl+T opens one, Ctrl+W closes it, Ctrl+Tab switches, and dragging a tab moves it along the row; middle-click a folder or choose Open in new tab. Index reopens your tabs when it starts
 - **Claude** can work in Index: browse folders, look at photos, rate and label them, read, paste and set Camera Raw settings, stack, apply My Style, export, convert to DNG and send photos to Image Processor. What it does shows in the grid at once, and Ctrl+Z undoes its changes to photos. Diagnostics shows how to add Index to Claude
 - **Redo** with Ctrl+Y or Ctrl+Shift+Z: does again what the last undo took back, one step at a time
+
+### Changed
+- **Right-click menus**: tabs get Duplicate, Close other tabs and Close tabs to the right, the folders in the path bar get a menu, photos get Export and Convert to DNG, and Redo sits under Undo
+
+### Fixes
+- **Grid**: in some folders the photos no longer jump back and forth between two layouts
+- **Text** in the panels and tabs no longer gets selected when you drag across it
 
 ## v0.3.1
 

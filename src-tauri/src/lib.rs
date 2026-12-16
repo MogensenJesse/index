@@ -239,7 +239,7 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileE
     let name = path.clone();
     let path = PathBuf::from(path);
     // Watched from the start: a slow folder's listing can finish after the one opened next.
-    let opened = std::mem::replace(&mut *app.state::<AppState>().watched.lock().unwrap(), path.clone()) != path;
+    *app.state::<AppState>().watched.lock().unwrap() = path.clone();
     let (handle, folder) = (app.clone(), path.clone());
     let files = blocking(move || {
         let (meta, watcher, here) = (handle.state::<AppState>().meta, handle.clone(), folder.clone());
@@ -254,19 +254,21 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileE
     })
     .await?
     .map_err(|e| e.to_string())?;
-    let state = app.state::<AppState>();
-    if opened && *state.watched.lock().unwrap() == path {
-        fs::remember_folder(&state.config, &path);
-    }
     Ok(files)
 }
 
-/// The folder to start in: the last one shown while it still exists, else the user's Pictures folder.
-// Async (off the window's thread): checking a folder on a sleeping NAS can take seconds.
+/// The tabs to start with: last run's whose folders still exist, else the folder shown last, else Pictures.
+// Async (off the window's thread): checking folders on a sleeping NAS can take seconds.
 #[tauri::command]
-async fn start_folder(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<PathBuf>, String> {
+async fn start_tabs(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<fs::SavedTabs, String> {
     let (config, pictures) = (state.config.clone(), app.path().picture_dir().ok());
-    blocking(move || fs::start_folder(&config, pictures)).await
+    blocking(move || fs::start_tabs(&config, pictures)).await
+}
+
+/// Keeps the open tabs for the next run.
+#[tauri::command]
+fn save_tabs(tabs: fs::SavedTabs, state: State<'_, AppState>) -> Result<(), String> {
+    fs::save_tabs(&state.config, &tabs).map_err(|e| e.to_string())
 }
 
 /// Memory cards: removable drives with a DCIM folder.
@@ -490,6 +492,12 @@ async fn undo_target() -> Result<Option<history::Entry>, String> {
     blocking(history::undo_target).await
 }
 
+/// What Ctrl+Y would redo now: the undo it takes back.
+#[tauri::command]
+async fn redo_target() -> Result<Option<history::Entry>, String> {
+    blocking(history::redo_target).await
+}
+
 /// Undoes operation `id`, or (none) what Ctrl+Z undoes; what Camera Raw did only when `sure`, else it asks.
 #[tauri::command]
 async fn undo(id: Option<u64>, sure: bool, redo: bool) -> Result<history::Undo, String> {
@@ -674,7 +682,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            start_folder,
+            start_tabs,
+            save_tabs,
             places,
             subfolders,
             list_files,
@@ -699,6 +708,7 @@ pub fn run() {
             check_helper,
             mcp_view,
             undo_target,
+            redo_target,
             undo,
             reset_develop,
             gpu_off,

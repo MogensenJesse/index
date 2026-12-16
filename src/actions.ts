@@ -160,6 +160,7 @@ export function folderMenu(path: string): MenuEntry[] {
   const s = useApp.getState();
   return [
     { label: "Open", run: () => s.open(path) },
+    { label: "Open in new tab", keys: "Middle-click", run: () => s.newTab(path) },
     { label: "Open in Explorer", run: () => api.reveal(path, true).catch(fail) },
     { label: "Copy path", run: () => copyText(path) },
     { label: "Paste into folder", run: () => pasteFiles(path) },

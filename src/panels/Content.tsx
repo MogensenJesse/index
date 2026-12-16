@@ -1,7 +1,7 @@
 // The grid: subfolders first, then the files. Only the rows in view are rendered, so folders with thousands of photos
 // scroll smoothly. Clicks, keys and the right-click menu select; a drag from empty space selects a rectangle, a drag
 // from a tile moves the chosen items onto a folder tile (or the tree, or a Favorite).
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { chosenPaths, dragOver, dropOn, endDrag, openFiles, startDrag } from "../actions";
 import { nextIndex, typeAhead } from "../arrange";
@@ -11,6 +11,9 @@ import { chosenNow, isOutdated, useApp, useArranged, useGridItems } from "../sto
 import { GAP, PAD, gridLayout } from "./grid";
 import { FolderTile, Tile } from "./Tile";
 import { useDragSelect } from "./useDragSelect";
+
+/** Where each tab's grid was scrolled to, by tab id. */
+const scrolls = new Map<number, number>();
 
 export default function Content() {
   const folder = useApp((s) => s.folder);
@@ -27,6 +30,8 @@ export default function Content() {
   const query = useApp((s) => s.search).trim();
   const renaming = useApp((s) => s.renaming);
   const scroller = useRef<HTMLDivElement>(null);
+  const tab = useApp((s) => s.tab);
+  const [shownTab, leadTab] = [useRef(tab), useRef(tab)];
   const typed = useRef({ text: "", at: 0 }); // type-to-select: what was typed, and when
   const { width } = useSize(scroller);
   const items = useGridItems();
@@ -64,14 +69,20 @@ export default function Content() {
   useEffect(() => {
     virtualizer.measure();
   }, [virtualizer, rowHeight]);
+  // A tab comes back where it was left; another folder in the same tab starts at the top. Before paint, so the scroll
+  // the shorter or longer grid causes isn't saved as the tab's.
+  useLayoutEffect(() => {
+    const switched = shownTab.current !== tab;
+    shownTab.current = tab;
+    virtualizer.scrollToOffset(switched ? (scrolls.get(tab) ?? 0) : 0);
+  }, [virtualizer, folder, tab]);
   useEffect(() => {
-    virtualizer.scrollToOffset(0);
-  }, [virtualizer, folder]);
-  useEffect(() => {
-    // Keep the lead item in view while browsing with the keyboard here or in the loupe.
+    // Keep the lead item in view while browsing with the keyboard here or in the loupe; not as another tab comes to
+    // the front, where it was left.
+    if (leadTab.current !== tab) return void (leadTab.current = tab);
     const i = items.findIndex((f) => f.path === lead);
     if (i >= 0) virtualizer.scrollToIndex(Math.floor(i / cols), { align: "auto" });
-  }, [lead]); // only when the lead moves, not on every layout change
+  }, [lead, tab]); // only when the lead moves, not on every layout change
 
   const rows = virtualizer.getVirtualItems();
   const first = (rows[0]?.index ?? 0) * cols;
@@ -206,6 +217,7 @@ export default function Content() {
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
+        onScroll={(e) => scrolls.set(tab, e.currentTarget.scrollTop)}
         onDragStart={onDragStart}
         onDragEnd={endDrag}
         onDragOver={(e) => {

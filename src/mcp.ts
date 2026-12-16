@@ -4,7 +4,7 @@
 import { undo } from "./actions";
 import { api } from "./api";
 import { parseSize } from "./exportSize";
-import { useApp } from "./store";
+import { tabFolder, useApp } from "./store";
 
 /** Starts telling the backend what Index shows and listening to Claude; returns what stops it. */
 export function connectClaude() {
@@ -27,8 +27,11 @@ export function connectClaude() {
       s.notify(`Claude: ${text}`, false, undoable ? { label: "Undo", run: () => undo() } : undefined);
       s.refresh();
     }),
+    // Shown in a tab of its own, or the one already on that folder: the folder you're in stays as it is.
     api.onMcpShow(async ({ folder, paths }) => {
-      await useApp.getState().open(folder);
+      const s = useApp.getState();
+      const tab = s.tabs.find((t) => tabFolder(s, t)?.toLowerCase() === folder.toLowerCase());
+      await (!tab ? s.newTab(folder) : tab.id === s.tab ? s.refresh() : s.switchTab(tab.id));
       useApp.getState().selectPaths(paths, paths[0] ?? null);
     }),
   ];

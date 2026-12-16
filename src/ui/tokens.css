@@ -29,6 +29,7 @@
   --bg-2: #202023;
   --bg-3: #29292d;
   --line: rgba(255, 255, 255, 0.06);
+  --line-on-1: color-mix(in srgb, white 6%, var(--bg-1)); /* --line as it shows on --bg-1, solid */
   --line-2: rgba(255, 255, 255, 0.1);
   --hover: rgba(255, 255, 255, 0.05);
   --press: rgba(255, 255, 255, 0.08);
@@ -148,6 +149,7 @@
   --bg-2: #555558;
   --bg-3: #5e5e62;
   --line: rgba(255, 255, 255, 0.08);
+  --line-on-1: color-mix(in srgb, white 8%, var(--bg-1));
   --line-2: rgba(255, 255, 255, 0.13);
   --hover: rgba(255, 255, 255, 0.06);
   --press: rgba(255, 255, 255, 0.1);
@@ -173,6 +175,7 @@
   --bg-2: #ffffff;
   --bg-3: #ffffff;
   --line: rgba(0, 0, 0, 0.07);
+  --line-on-1: color-mix(in srgb, black 7%, var(--bg-1));
   --line-2: rgba(0, 0, 0, 0.12);
   --hover: rgba(0, 0, 0, 0.04);
   --press: rgba(0, 0, 0, 0.07);

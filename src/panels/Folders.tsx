@@ -63,7 +63,7 @@ export default function Folders() {
     return (
       <div key={f.path} role="none">
         <div ref={isCurrent ? current : undefined} role="treeitem" aria-expanded={isOpen} aria-selected={isCurrent}
-          className={"list-item tree-row" + (isCurrent ? " current" : "")} style={{ "--depth": depth } as React.CSSProperties} {...dropProps(f.path)}
+          className={"list-item tree-row" + (isCurrent ? " current" : "")} data-folder={f.path} style={{ "--depth": depth } as React.CSSProperties} {...dropProps(f.path)}
           onContextMenu={(e) => (e.preventDefault(), useApp.getState().setMenu({ x: e.clientX, y: e.clientY, items: folderMenu(f.path) }))}>
           <button className={`twisty${!f.hasChildren || (kids && !kids.length) ? " leaf" : ""}`} tabIndex={-1} aria-label={isOpen ? "Collapse" : "Expand"}
             onClick={() => toggle(f.path)}>

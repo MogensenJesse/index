@@ -6,6 +6,7 @@ import { ContextMenu } from "./components/ContextMenu";
 import Loupe from "./components/Loupe";
 import { Notice } from "./components/Notice";
 import { Tooltip } from "./components/Tooltip";
+import { Tabs } from "./components/Tabs";
 import Toolbar from "./components/Toolbar";
 import { PasteDialog } from "./dialogs/PasteDialog";
 import { RenameDialog } from "./dialogs/RenameDialog";
@@ -94,6 +95,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <Tabs />
       <Toolbar />
       <div className="dock">
         <DockviewReact

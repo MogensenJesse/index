@@ -35,6 +35,10 @@ function onKey(e: KeyboardEvent) {
       document.querySelector<HTMLElement>(".content .grid")?.focus();
     }
   }
+  // Tabs, as in browsers; not under a dialog.
+  else if (e.ctrlKey && e.key === "Tab" && !s.dialog) s.stepTab(e.shiftKey ? -1 : 1);
+  else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "t" && !s.dialog) s.newTab();
+  else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "w" && !s.dialog) s.closeTab(s.tab);
   else if (typing) return;
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "z") undo();
   else if (e.ctrlKey && !e.altKey && (letter === "y" || (e.shiftKey && letter === "z"))) undo(null, true, true);
@@ -57,13 +61,19 @@ function onKey(e: KeyboardEvent) {
   e.preventDefault();
 }
 
-/** The mouse's back (3) and forward (4) buttons, like Alt+Left/Right. */
+/** The mouse's back (3) and forward (4) buttons, like Alt+Left/Right; a middle-click on a folder (data-folder: the
+ * tree, Favorites, a tile, a crumb) opens it in a new tab. */
 function onMouse(e: MouseEvent) {
+  const folder = e.button === 1 && e.target instanceof Element ? e.target.closest<HTMLElement>("[data-folder]")?.dataset.folder : undefined;
   if (e.button === 3) useApp.getState().goBack();
   else if (e.button === 4) useApp.getState().goForward();
+  else if (folder) useApp.getState().newTab(folder);
   else return;
   e.preventDefault();
 }
+
+/** No autoscroll under a middle-click, as in Explorer: it would start under every click that opens a tab. */
+const noAutoscroll = (e: MouseEvent) => e.button === 1 && e.preventDefault();
 
 /** A text field's commands; execCommand keeps the field's own undo history and tells React. */
 function fieldMenu(field: HTMLInputElement | HTMLTextAreaElement): MenuEntry[] {
@@ -71,6 +81,7 @@ function fieldMenu(field: HTMLInputElement | HTMLTextAreaElement): MenuEntry[] {
   const some = field.selectionStart !== field.selectionEnd; // null for number fields: no Cut or Copy there
   return [
     { label: "Undo", keys: "Ctrl+Z", run: run("undo") },
+    { label: "Redo", keys: "Ctrl+Y", run: run("redo") },
     null,
     { label: "Cut", keys: "Ctrl+X", run: run("cut"), disabled: !some },
     { label: "Copy", keys: "Ctrl+C", run: run("copy"), disabled: !some },
@@ -99,10 +110,12 @@ function onContextMenu(e: MouseEvent) {
 export function installShortcuts() {
   window.addEventListener("keydown", onKey);
   window.addEventListener("mouseup", onMouse);
+  window.addEventListener("mousedown", noAutoscroll);
   window.addEventListener("contextmenu", onContextMenu);
   return () => {
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("mouseup", onMouse);
+    window.removeEventListener("mousedown", noAutoscroll);
     window.removeEventListener("contextmenu", onContextMenu);
   };
 }

@@ -1,8 +1,12 @@
 /* Index's own layout and panels, built on the UI kit (ui/tokens.css for values, ui/kit.css for components). */
 /* clip, not hidden: hidden still lets scrollIntoView scroll the whole app, as a hidden Folders tab did at startup. */
 html, body, #root { margin: 0; height: 100%; overflow: clip; }
+/* No text selected by dragging, as in a desktop app (it would also catch drags of tabs and tiles); text fields, and the
+   metadata, diagnostics and release notes meant for copying, opt back in. */
+body { user-select: none; }
+input, textarea { user-select: text; }
 .app { height: 100%; display: flex; flex-direction: column; background: var(--bg-0); } /* the webview never paints the page root's background */
-.dock { flex: 1; min-height: 0; padding: 0 var(--space-8) var(--space-8); }
+.dock { flex: 1; min-height: 0; padding: var(--space-8); }
 
 /* The right-click menu's rating row of stars. */
 .stars-row { display: flex; padding: var(--space-2); }
@@ -22,7 +26,9 @@ html, body, #root { margin: 0; height: 100%; overflow: clip; }
 
 /* Content: the grid of virtualized rows of tiles */
 .content { display: flex; flex-direction: column; overflow: hidden; }
-.grid { flex: 1; min-height: 0; overflow: auto; user-select: none; outline: none; }
+/* The scrollbar's room always kept: tiles stretch to the width, so a bar that came and went would resize them, and
+   at some heights that loops every frame (the bar makes them fit, which takes the bar away). */
+.grid { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; outline: none; }
 .grid-row { position: absolute; top: 0; display: grid; }
 .marquee { position: absolute; z-index: 5; pointer-events: none; border: 1px solid var(--accent); border-radius: var(--radius-xs); background: var(--accent-soft); }
 
@@ -93,7 +99,7 @@ html, body, #root { margin: 0; height: 100%; overflow: clip; }
 .import-head { margin: 0 0 var(--space-6); }
 .import-head h2 { margin: 0; }
 .import-body { flex: 1; min-height: 0; display: flex; gap: var(--space-20); }
-.import-grid { flex: 1; min-width: 0; overflow: auto; margin: 0 -6px; padding: 0 var(--space-6); }
+.import-grid { flex: 1; min-width: 0; overflow: auto; scrollbar-gutter: stable; margin: 0 -6px; padding: 0 var(--space-6); }
 .import-row { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: var(--space-8); }
 .import-row .day { display: flex; align-items: center; gap: var(--space-6); align-self: end; padding-bottom: var(--space-6); margin-left: -4px; font-weight: 600; font-size: var(--text-small); }
 .import-row .day label { gap: var(--space-10); }

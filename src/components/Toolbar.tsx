@@ -1,6 +1,6 @@
-// The window's title bar, laid out like Explorer's: the app icon, back/forward, the folder path (crumbs, or typed), then
-// on the right the search box, convert, download mode, the panels menu and the window buttons. Windows draws no frame (decorations off); the bar's empty space moves the window.
-import logo from "../../src-tauri/icons/128x128.png?no-inline"; // the CSP blocks the data: URL Vite would inline
+// The bar under the tabs, laid out like Explorer's: back/forward, the folder path (crumbs, or typed), then on the right
+// the search box, convert, download mode and the panels menu. Windows draws no frame (decorations off); the bar's
+// empty space moves the window, as the tab row's does (Tabs.tsx, with the app icon and the window buttons).
 import { awaitsDownload, matches, nextMatch } from "../arrange";
 import { GLYPH, Icon } from "../icons";
 import { useApp, useGridItems } from "../store";
@@ -8,7 +8,6 @@ import { useUpdates } from "../updates";
 import { ConvertButton } from "./ConvertButton";
 import { LayoutMenu } from "./LayoutMenu";
 import { PathBar } from "./PathBar";
-import { WindowButtons } from "./WindowButtons";
 
 /** Online-only photos (QSync): download all of the folder's, or only the ones you select. */
 function DownloadToggle() {
@@ -73,10 +72,9 @@ export default function Toolbar() {
   const { goBack, goForward } = useApp.getState();
 
   return (
-    // data-tauri-drag-region drags only from the element itself: the bar's gaps, the logo (it lets clicks through) and
-    // the empty .drag; a double-click there maximizes.
+    // data-tauri-drag-region drags only from the element itself: the bar's gaps and the empty .drag; a double-click
+    // there maximizes.
     <header className="toolbar" data-tauri-drag-region>
-      <img className="logo" src={logo} alt="" />
       <button className="btn ghost icon sm" title="Back (Alt+Left)" disabled={!canBack} onClick={goBack}><Icon glyph={GLYPH.back} /></button>
       <button className="btn ghost icon sm" title="Forward (Alt+Right)" disabled={!canForward} onClick={goForward}><Icon glyph={GLYPH.forward} /></button>
 
@@ -94,7 +92,6 @@ export default function Toolbar() {
       <DownloadToggle />
       <UpdateButton />
       <LayoutMenu />
-      <WindowButtons />
     </header>
   );
 }

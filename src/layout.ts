@@ -76,6 +76,13 @@ export function tabMenu(panel: DockviewPanelApi): MenuEntry[] {
 
 export const toggleMaximize = (panel: DockviewPanelApi) => (panel.isMaximized() ? panel.exitMaximized() : panel.maximize());
 
+/** Brings a panel to the front of its group, or adds it back where it belongs. */
+export function showPanel(id: string) {
+  const panel = dock?.getPanel(id);
+  if (panel) panel.api.setActive();
+  else if (dock) addPanel(dock, PANELS.find((p) => p.id === id)!);
+}
+
 export function togglePanel(id: string) {
   const panel = dock?.getPanel(id);
   if (panel) panel.api.close();

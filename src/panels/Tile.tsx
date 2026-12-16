@@ -51,7 +51,7 @@ const missed = (name: string, query: string) => (query && !matches(name, query) 
 
 export const FolderTile = memo(function FolderTile({ folder, index, selected, lead, query, renaming }: { folder: Folder; index: number; selected: boolean; lead: boolean; query: string; renaming: boolean }) {
   return (
-    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${missed(folder.name, query)}`} data-index={index} title={`${folder.name} (double-click to open)`} draggable={!renaming}>
+    <div className={`tile${selected ? " selected" : ""}${lead ? " lead" : ""}${missed(folder.name, query)}`} data-index={index} data-folder={folder.path} title={`${folder.name} (double-click to open, middle-click for a new tab)`} draggable={!renaming}>
       <div className="fit frame">
         <PlaceIcon path={folder.path} className="folder-icon" /> {/* Desktop, Pictures, QSync, ... get the tree's coloured icon */}
       </div>

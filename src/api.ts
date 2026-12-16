@@ -75,8 +75,9 @@ export const api = {
   places: () => invoke<Places>("places"),
   subfolders: (path: string) => invoke<Folder[]>("subfolders", { path }),
   listFiles: (path: string) => invoke<FileEntry[]>("list_files", { path }),
-  /** The folder to start in: the last one shown while it still exists, else Pictures. */
-  startFolder: () => invoke<string | null>("start_folder"),
+  /** The tabs from last time whose folders are still there (else the last folder, or Pictures), and the one in front. */
+  startTabs: () => invoke<SavedTabs>("start_tabs"),
+  saveTabs: (tabs: SavedTabs) => invoke<void>("save_tabs", { tabs }),
   /** Starts converting raw files of one folder to DNG; progress arrives through onConvertProgress. */
   convertToDng: (paths: string[], compression: Compression) => invoke<void>("convert_to_dng", { paths, compression }),
   onConvertProgress: (handler: (p: ConvertProgress) => void) => listen<ConvertProgress>("convert-progress", (e) => handler(e.payload)),
@@ -158,6 +159,8 @@ export const api = {
   history: () => invoke<HistoryEntry[]>("history_list"),
   /** What Ctrl+Z would undo now, if anything. */
   undoTarget: () => invoke<HistoryEntry | null>("undo_target"),
+  /** What Ctrl+Y would redo: the undo it takes back (its label starts "Undo "). */
+  redoTarget: () => invoke<HistoryEntry | null>("redo_target"),
   /** Undoes the operation (none: what Ctrl+Z undoes). Putting back what Camera Raw did only when `sure`; else the
    * answer's `ask` says how many photos it would change. */
   undo: (id: number | null, sure: boolean) => invoke<UndoResult>("undo", { id, sure, redo: false }),
@@ -177,6 +180,12 @@ export const api = {
   /** Photos of `folder` read after its listing came back (it had them `pending`). */
   onFilesRead: (handler: (e: FilesRead) => void) => listen<FilesRead>("files-read", (e) => handler(e.payload)),
 };
+
+/** The open tabs' folders and the index of the one in front, kept between runs (tabs.json). */
+export interface SavedTabs {
+  folders: string[];
+  active: number;
+}
 
 /** What Index shows, as Claude's tools take it. Export rows have their sizes read (export_photos' rows); none when one
  * can't be read. */

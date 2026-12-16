@@ -161,18 +161,35 @@ pub fn unique() -> String {
     format!("{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
 }
 
-/// Where Index remembers the folder on screen between runs (a file, so the installed app and the dev build agree).
-fn last_folder_file(config: &Path) -> PathBuf {
-    config.join("last-folder.txt")
+/// The open tabs' folders and the index of the one in front, kept between runs in the config folder (a file, so the
+/// installed app and the dev build agree).
+#[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
+pub struct SavedTabs {
+    pub folders: Vec<PathBuf>,
+    pub active: usize,
 }
 
-pub fn remember_folder(config: &Path, folder: &Path) {
-    let _ = fs::create_dir_all(config).and_then(|_| fs::write(last_folder_file(config), folder.as_os_str().as_encoded_bytes()));
+pub fn save_tabs(config: &Path, tabs: &SavedTabs) -> io::Result<()> {
+    fs::create_dir_all(config)?;
+    write_atomic(&config.join("tabs.json"), &serde_json::to_vec(tabs)?)
 }
 
-/// The folder to start in: the last one opened while it still exists, else `fallback` (the user's Pictures).
-pub fn start_folder(config: &Path, fallback: Option<PathBuf>) -> Option<PathBuf> {
-    fs::read_to_string(last_folder_file(config)).ok().map(PathBuf::from).filter(|p| p.is_dir()).or(fallback)
+/// The tabs to start with: last run's whose folders still exist, with the one in front still in front (else the next
+/// one left). With none: the folder shown last before Index had tabs, else `fallback` (the user's Pictures).
+pub fn start_tabs(config: &Path, fallback: Option<PathBuf>) -> SavedTabs {
+    let saved: SavedTabs = fs::read(config.join("tabs.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // Side by side: a folder on a sleeping NAS takes seconds to answer.
+    let there: Vec<bool> = std::thread::scope(|s| {
+        let asked: Vec<_> = saved.folders.iter().map(|f| s.spawn(move || f.is_dir())).collect();
+        asked.into_iter().map(|h| h.join().unwrap_or(false)).collect()
+    });
+    let folders: Vec<PathBuf> = saved.folders.iter().zip(&there).filter(|(_, t)| **t).map(|(f, _)| f.clone()).collect();
+    if folders.is_empty() {
+        let last = fs::read_to_string(config.join("last-folder.txt")).ok().map(PathBuf::from).filter(|p| p.is_dir());
+        return SavedTabs { folders: last.or(fallback).into_iter().collect(), active: 0 };
+    }
+    let before = there.iter().take(saved.active).filter(|&&t| t).count();
+    SavedTabs { active: before.min(folders.len() - 1), folders }
 }
 
 #[derive(Serialize)]
@@ -763,21 +780,34 @@ mod tests {
         assert!(listed.iter().all(|f| !f.pending), "known once read");
     }
 
-    /// Index starts in the folder it showed last, or in the fallback (Pictures) once that folder is gone.
+    /// Index starts with last run's tabs whose folders are still there; before it had tabs, in the folder it showed
+    /// last; else in the fallback (Pictures).
     #[test]
-    fn starts_in_the_last_folder_while_it_exists() {
+    fn starts_with_the_tabs_still_there() {
         let config = std::env::temp_dir().join(format!("index-start-{}", std::process::id()));
-        let last = config.join("photos");
+        let [a, b, c] = ["a", "b", "c"].map(|n| config.join(n));
         let pictures = Some(PathBuf::from(r"C:\Pictures"));
+        let one = |f: Option<PathBuf>| SavedTabs { folders: f.into_iter().collect(), active: 0 };
         let _ = fs::remove_dir_all(&config);
-        let fresh = start_folder(&config, pictures.clone());
-        fs::create_dir_all(&last).unwrap();
-        remember_folder(&config, &last);
-        let remembered = start_folder(&config, pictures.clone());
-        fs::remove_dir_all(&last).unwrap();
-        let gone = start_folder(&config, pictures.clone());
+        let fresh = start_tabs(&config, pictures.clone());
+        [&a, &b, &c].iter().for_each(|d| fs::create_dir_all(d).unwrap());
+        fs::write(config.join("last-folder.txt"), c.as_os_str().as_encoded_bytes()).unwrap();
+        let upgraded = start_tabs(&config, pictures.clone());
+        save_tabs(&config, &SavedTabs { folders: vec![a.clone(), b.clone(), c.clone()], active: 1 }).unwrap();
+        let all = start_tabs(&config, pictures.clone());
+        fs::remove_dir_all(&b).unwrap(); // the one in front: the next one left takes its place
+        let front_gone = start_tabs(&config, pictures.clone());
+        fs::remove_dir_all(&c).unwrap();
+        let last_gone = start_tabs(&config, pictures.clone());
+        fs::remove_dir_all(&a).unwrap();
+        let all_gone = start_tabs(&config, pictures.clone());
         fs::remove_dir_all(&config).unwrap();
-        assert_eq!((fresh, remembered, gone), (pictures.clone(), Some(last), pictures));
+        assert_eq!(fresh, one(pictures.clone()));
+        assert_eq!(upgraded, one(Some(c.clone())));
+        assert_eq!(all, SavedTabs { folders: vec![a.clone(), b, c.clone()], active: 1 });
+        assert_eq!(front_gone, SavedTabs { folders: vec![a.clone(), c], active: 1 });
+        assert_eq!(last_gone, one(Some(a)));
+        assert_eq!(all_gone, one(pictures));
     }
 
     /// The target is replaced whole and no temp file stays behind.

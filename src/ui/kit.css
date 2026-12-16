@@ -172,11 +172,45 @@ button.pill:hover { filter: brightness(1.12); }
 /* Kbd: a shortcut hint, as in menus. */
 .kbd { color: var(--text-2); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Toolbar: the window's title bar, laid out like Explorer's. The app icon, back/forward, the path, then on the right
-   the search box, actions and the window buttons. .drag (and the bar's own gaps) move the window:
-   data-tauri-drag-region. */
-.toolbar { display: flex; align-items: center; gap: var(--space-4); height: 44px; padding-left: var(--space-10); }
-.toolbar .logo { width: 20px; height: 20px; margin-right: var(--space-6); pointer-events: none; }
+/* Tab row and toolbar: the window's title bar, laid out like Explorer's and drawn like the panels below. On top, on the
+   window's background, the app icon, the tabs, + and the window buttons; below, a card with back/forward, the path,
+   the search box and actions. The tab in front grows out of that card; the others are pills. .drag (and the bars' own
+   gaps) move the window: data-tauri-drag-region. */
+.tab-row { position: relative; z-index: 1; display: flex; align-items: center; height: 44px; padding-left: var(--space-16); }
+.tab-row .logo { align-self: flex-end; width: 18px; height: 18px; margin-bottom: 11px; pointer-events: none; }
+/* 1px into the toolbar's top edge, which the tab in front covers; padded for that tab's flared corners. */
+.tab-row .tabs { align-self: stretch; align-items: flex-end; gap: var(--space-2); height: auto; min-width: 0; margin-bottom: -1px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
+.tab-row .new-tab { align-self: flex-end; margin-bottom: 6px; }
+.tab-row .drag { flex: 1; align-self: stretch; min-width: 48px; }
+.tab-row .window-buttons { margin-left: 0; }
+.folder-tab {
+  position: relative; display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-6); width: 200px; min-width: 104px; height: 32px; margin-bottom: 5px;
+  padding: 0 var(--space-2) 0 var(--space-10); border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-small);
+  white-space: nowrap; cursor: default;
+}
+.folder-tab:hover { background: var(--hover); color: var(--text-1); }
+/* The tab in front: the toolbar's surface and line carried up, its foot flared out into the toolbar's edge. Each flare
+   paints its curve and the surface beside it in one box, over the tab's side and the toolbar's top edge where they
+   meet, so no two see-through lines overlap (twice is brighter). The circle's centre sits 9.5px out from the line,
+   which at the top lands on the tab's side and at the bottom on the toolbar's edge; the box reaches 1px into the tab,
+   so a rounded pixel never leaves the tab's side showing. One gradient with the line solid: two stacked ones leave a
+   faint streak near the centre in this WebView. */
+.folder-tab[aria-selected=true] {
+  z-index: 1; height: 37px; margin-bottom: 0; padding-bottom: 5px; border-color: var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--bg-1); color: var(--text-1);
+}
+.folder-tab[aria-selected=true]::before, .folder-tab[aria-selected=true]::after {
+  --from: 0 0; content: ""; position: absolute; bottom: 0; left: -10px; width: 11px; height: 10px; pointer-events: none;
+  background: radial-gradient(circle at var(--from), transparent 8.5px, var(--line-on-1) 9px, var(--line-on-1) 9.75px, var(--bg-1) 10.25px);
+}
+.folder-tab[aria-selected=true]::after { --from: 100% 0; left: auto; right: -10px; }
+.folder-tab .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.folder-tab .close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--text-2); cursor: default; }
+.folder-tab .close:hover { background: var(--hover); color: var(--text-1); }
+.folder-tab .close .icon { font-size: var(--icon-sm); }
+.toolbar {
+  display: flex; align-items: center; gap: var(--space-4); height: 48px; margin: 0 var(--space-8); padding: 0 var(--space-8) 0 var(--space-6);
+  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-1);
+}
 .toolbar .crumbs, .toolbar .path { flex: 1 1 auto; max-width: 720px; height: var(--control); margin: 0 var(--space-4); }
 .toolbar .crumbs { min-width: 120px; cursor: text; } /* its empty part turns into a path field; never so narrow the open folder vanishes */
 .toolbar .drag { flex: 1; align-self: stretch; min-width: 24px; }

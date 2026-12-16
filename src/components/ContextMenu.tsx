@@ -1,12 +1,14 @@
-// The right-click menu. For what's selected in the grid: folders and photos get Open, Explorer and Copy path; photos
-// also rating, label, Camera Raw settings, stacks, rename and My Style; on empty space it's about the open folder.
-// Elsewhere (tabs, the tree, Favorites, text fields) it shows the list of items it was given.
+// The right-click menu. For what's selected in the grid: folders get Open and Open in new tab, photos Camera Raw, Image
+// Processor, Export and Convert to DNG; both Explorer, Copy path, Undo and Redo and the file commands; photos also
+// rating, label, Camera Raw settings, stacks, rename and My Style. On empty space it's about the open folder.
+// Elsewhere (folder tabs, panel tabs, the tree, Favorites, the path, text fields) it shows the list it was given.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { copyFiles, copySettings, copyText, deleteChosen, newFolder, imageProcessor, openFiles, pasteFiles, pasteSettings, markAiUpdated, rate, resetSettings, stackChosen, startRename, toggleLabel, undo, unstackChosen, updateAiEdits } from "../actions";
 import { api, type FileEntry, type HistoryEntry } from "../api";
 import { LABELS, LABEL_COLORS } from "../arrange";
 import { plural } from "../format";
+import { showPanel } from "../layout";
 import { chosenNow, fail, useApp } from "../store";
 import { TIP, loadLearned, style, styleable, useStyle } from "../myStyle";
 
@@ -86,17 +88,24 @@ export function ContextMenu() {
   );
   const copyPaths = () => copyText(paths.join("\r\n"), paths.length > 1 ? `Copied ${paths.length} paths` : `Copied ${paths[0]}`);
   const pinnable = at.here || (subs.length === 1 && !photos.length);
+  const raws = photos.filter((f) => f.raw).map((f) => f.path);
+  const { newTab, dngCompression } = useApp.getState();
   const pinned = useApp.getState().pinned.includes(paths[0]);
   return createPortal(
     <div ref={ref} className="menu context" role="menu" style={{ left: at.x, top: at.y }}>
       {subs.length === 1 && !photos.length && item("Open", "Enter", () => useApp.getState().open(subs[0].path))}
+      {subs.length === 1 && !photos.length && item("Open in new tab", "Middle-click", () => newTab(subs[0].path))}
+      {subs.length > 1 && !photos.length && item(`Open ${subs.length} in new tabs`, "", () => subs.reduce((p, f) => p.then(() => newTab(f.path)), Promise.resolve()))}
+      {at.here && item("Open in new tab", "Ctrl+T", () => newTab())}
       {photos.length > 0 && item("Open in Camera Raw", "Enter", () => openFiles(photos.map((f) => f.path)))}
       {photos.length > 0 && item("Open in Image Processor…", "", () => imageProcessor(photos.map((f) => f.path)))}
+      {photos.length > 0 && item("Export…", "", () => showPanel("export"))}
+      {raws.length > 0 && item("Convert to DNG", "", () => api.convertToDng(raws, dngCompression).catch(fail))}
       {item(at.here ? "Open in Explorer" : "Show in Explorer", "", () => api.reveal(paths[0], !!at.here).catch(fail))}
       {item(paths.length > 1 ? `Copy ${paths.length} paths` : "Copy path", "", copyPaths)}
       {pinnable && item(pinned ? "Unpin from Favorites" : "Pin to Favorites", "", () => useApp.getState().togglePin(paths[0]))}
       <hr className="menu-sep" />
-      <UndoItem close={close} />
+      <UndoItems close={close} />
       {at.here ? (
         <>
           {item("Paste", "Ctrl+V", () => pasteFiles(folder))}
@@ -154,15 +163,21 @@ export function ContextMenu() {
   );
 }
 
-/** Undo, named after what it undoes once that's known (there from the start, so nothing below it moves). */
-function UndoItem({ close }: { close: () => void }) {
-  const [target, setTarget] = useState<HistoryEntry | null>(null);
-  useEffect(() => void api.undoTarget().then(setTarget, () => {}), []);
+/** Undo and Redo, named after what they'd do once that's known (there from the start, so nothing below them moves). */
+function UndoItems({ close }: { close: () => void }) {
+  const [[back, again], setTargets] = useState<(HistoryEntry | null)[]>([null, null]);
+  useEffect(() => void Promise.all([api.undoTarget(), api.redoTarget()]).then(setTargets, () => {}), []);
   return (
-    <button className="menu-item" role="menuitem" disabled={!target} onClick={() => (close(), undo())}>
-      <span className="grow">{target ? `Undo ${target.label}` : "Undo"}</span>
-      <span className="kbd">Ctrl+Z</span>
-    </button>
+    <>
+      <button className="menu-item" role="menuitem" disabled={!back} onClick={() => (close(), undo())}>
+        <span className="grow">{back ? `Undo ${back.label}` : "Undo"}</span>
+        <span className="kbd">Ctrl+Z</span>
+      </button>
+      <button className="menu-item" role="menuitem" disabled={!again} onClick={() => (close(), undo(null, true, true))}>
+        <span className="grow">{again ? `Redo ${again.label.replace(/^Undo /, "")}` : "Redo"}</span>
+        <span className="kbd">Ctrl+Y</span>
+      </button>
+    </>
   );
 }
 

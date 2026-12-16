@@ -21,6 +21,14 @@ export type MenuEntry = { label: string; keys?: string; run: () => void; disable
 export type ExportRow = { size: string; format: ExportFormat; suffix: string; quality: number; profile?: ExportProfile };
 export type Menu = { x: number; y: number; here?: boolean; items?: MenuEntry[] };
 export type Dialog = "paste" | "rename" | "stack" | "import" | "update" | "history" | "diagnostics";
+/** What a tab behind the one in front keeps for when it's shown again: its history, listing and choices. */
+type TabState = Pick<AppState, "back" | "forward" | "files" | "folders" | "stacks" | "expanded" | "selected" | "anchor" | "lead" | "filters" | "search">;
+/** An open tab: its folder (for the tab in front, the store's `folder` is the one that counts) and, behind, its state. */
+export interface Tab {
+  id: number;
+  folder: string | null;
+  saved?: TabState;
+}
 
 /** A passing message (done, or what went wrong), with a button when there's something to do about it. */
 export interface Notice {
@@ -30,6 +38,9 @@ export interface Notice {
 }
 
 interface AppState {
+  /** The open tabs in order, and the id of the one in front: the fields below, from `folder` to `search`, are its. */
+  tabs: Tab[];
+  tab: number;
   folder: string | null;
   back: string[];
   forward: string[];
@@ -85,6 +96,19 @@ interface AppState {
   pastePresets: Record<string, PasteChoice>;
 
   open: (path: string) => Promise<void>;
+  /** A tab on `path` (the folder in front when left out), placed after tab `after` (the one in front), and shown. */
+  newTab: (path?: string, after?: number) => Promise<void>;
+  /** Shows this tab; the one in front keeps its state for when it's shown again. */
+  switchTab: (id: number) => Promise<void>;
+  /** Shows the next (1) or previous (-1) tab, round. */
+  stepTab: (by: number) => Promise<void>;
+  /** Closes a tab, never the last one; closing the one in front shows its neighbour. */
+  closeTab: (id: number) => Promise<void>;
+  /** Closes these tabs unless that would close all; if the one in front goes, the next one left shows (else the
+   * nearest before it). */
+  closeTabs: (ids: number[]) => Promise<void>;
+  /** Puts a tab at this place in the row (dragged there). */
+  moveTab: (id: number, to: number) => void;
   /** Replaces the folder's stacks and saves them into the folder. */
   setStacks: (stacks: string[][]) => Promise<void>;
   toggleStack: (key: string) => void;
@@ -271,6 +295,8 @@ export const useApp = create<AppState>()(
         }
       }
       return {
+        tabs: [{ id: 0, folder: null }],
+        tab: 0,
         folder: null,
         back: [],
         forward: [],
@@ -353,6 +379,55 @@ export const useApp = create<AppState>()(
             return get().refresh();
           }
           return load(path, { back: folder ? [...back, folder] : back, forward: [] });
+        },
+        newTab: (path, after) => {
+          const s = get();
+          const id = Math.max(...s.tabs.map((t) => t.id)) + 1;
+          const at = s.tabs.findIndex((t) => t.id === (after ?? s.tab)) + 1;
+          set({ tabs: [...s.tabs.slice(0, at), { id, folder: path ?? s.folder }, ...s.tabs.slice(at)] });
+          return get().switchTab(id);
+        },
+        switchTab: (id) => {
+          const s = get();
+          const to = s.tabs.find((t) => t.id === id);
+          if (!to || id === s.tab) return Promise.resolve();
+          const { back, forward, files, folders, stacks, expanded, selected, anchor, lead, filters, search } = s;
+          const saved: TabState = { back, forward, files, folders, stacks, expanded, selected, anchor, lead, filters, search };
+          const tabs = s.tabs.map((t) => (t.id === s.tab ? { id: t.id, folder: s.folder, saved } : t.id === id ? { id, folder: t.folder } : t));
+          read = new Map(); // photos read for the folder left
+          // The loupe, a name being edited and a menu were the other tab's.
+          const shown = { tabs, tab: id, loupe: false, zoom: false, renaming: null, menu: null };
+          // Shown at once as it was left, then listed again: load() keeps the selection and filters of the same folder.
+          if (to.saved) {
+            set({ ...shown, ...to.saved, folder: to.folder });
+            return get().refresh();
+          }
+          // A tab not shown yet opens its folder as from no folder: clean, with the filters saved in the folder.
+          set({ ...shown, folder: null });
+          return to.folder ? load(to.folder, { back: [], forward: [] }) : Promise.resolve();
+        },
+        stepTab: (by) => {
+          const { tabs, tab } = get();
+          const i = tabs.findIndex((t) => t.id === tab);
+          return get().switchTab(tabs[(i + by + tabs.length) % tabs.length].id);
+        },
+        closeTab: (id) => get().closeTabs([id]),
+        closeTabs: async (ids) => {
+          const { tabs, tab } = get();
+          const kept = tabs.filter((t) => !ids.includes(t.id));
+          if (!kept.length || kept.length === tabs.length) return;
+          const i = tabs.findIndex((t) => t.id === tab);
+          const next = ids.includes(tab) ? (kept.find((t) => tabs.indexOf(t) > i) ?? kept.at(-1)!) : null;
+          const shown = next && get().switchTab(next.id);
+          set({ tabs: get().tabs.filter((t) => !ids.includes(t.id)) });
+          await shown;
+        },
+        moveTab: (id, to) => {
+          const tab = get().tabs.find((t) => t.id === id);
+          const tabs = get().tabs.filter((t) => t.id !== id);
+          if (!tab || get().tabs[to] === tab) return;
+          tabs.splice(to, 0, tab);
+          set({ tabs });
         },
         goBack: () => {
           const { folder, back, forward } = get();
@@ -454,7 +529,7 @@ export const useApp = create<AppState>()(
     // selection start fresh.
     {
       name: "index",
-      // The folder is remembered by the app itself (see startFolder), not here.
+      // The tabs are remembered by the app itself (see startTabs), not here.
       partialize: kept,
       // 1: Get photos converts to DNG unless you say not to, and its custom name is {shoot} (it was {name} in folders).
       // 2: paste choices are per setting, not per group.
@@ -486,10 +561,27 @@ export function gridNow(): { path: string }[] {
 export function connect() {
   const places = () => api.places().then((places) => useApp.setState({ places }), fail);
   places();
-  // The folder from last time, else Pictures.
-  api.startFolder().then((f) => {
-    if (f) useApp.getState().open(f);
-  }, fail);
+  // The tabs from last time whose folders are still there, else the last folder or Pictures; saved as they change.
+  let started = false;
+  api
+    .startTabs()
+    .then(({ folders, active }) => {
+      if (!folders.length) return;
+      useApp.setState({ tabs: folders.map((folder, id) => ({ id, folder })), tab: active });
+      useApp.getState().open(folders[active]);
+    }, fail)
+    .finally(() => (started = true));
+  let saveSoon: ReturnType<typeof setTimeout> | undefined;
+  const saveTabs = () => {
+    const s = useApp.getState();
+    const open = s.tabs.filter((t) => tabFolder(s, t));
+    api.saveTabs({ folders: open.map((t) => tabFolder(s, t)!), active: Math.max(0, open.findIndex((t) => t.id === s.tab)) }).catch(() => {});
+  };
+  const offTabs = useApp.subscribe((s, p) => {
+    if (!started || (s.tabs === p.tabs && s.tab === p.tab && s.folder === p.folder)) return;
+    clearTimeout(saveSoon);
+    saveSoon = setTimeout(saveTabs, 300);
+  });
   const offs = [
     api.onFolderChanged(() => useApp.getState().refresh()),
     api.onDownload((e) => useApp.getState().onDownload(e)),
@@ -526,10 +618,15 @@ export function connect() {
   });
   return () => {
     window.removeEventListener("focus", checkGpu);
+    clearTimeout(saveSoon);
+    offTabs();
     offSelect();
     offs.forEach((off) => off.then((unlisten) => unlisten()));
   };
 }
+
+/** A tab's folder: the store's own for the tab in front. */
+export const tabFolder = (s: { tab: number; folder: string | null }, t: Tab) => (t.id === s.tab ? s.folder : t.folder);
 
 /** Shows what went wrong in the status bar: where a failed call to Windows or the backend ends up. */
 export const fail = (e: unknown) => useApp.getState().notify(String(e), true);
