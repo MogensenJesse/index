@@ -120,6 +120,9 @@ interface AppState {
   dngCompression: Compression;
   setImportOptions: (change: Partial<ImportOptions>) => void;
   setDngCompression: (compression: Compression) => void;
+  /** Most room, in GB, the previews Index keeps may take; past it, those used longest ago go. */
+  previewCache: number;
+  setPreviewCache: (gb: number) => void;
   /** The Export rows, from the ones there now (so a row changes without re-rendering every row). */
   setExportRows: (change: (rows: ExportRow[]) => ExportRow[]) => void;
   setExportDest: (dest: string | null) => void;
@@ -184,7 +187,7 @@ export function filledIn(files: FileEntry[], read: Map<string, FileEntry>): File
 /** Paste settings ticked (true) or unticked by hand, by name; one that isn't here follows its default. */
 export type PasteChoice = Partial<Record<string, boolean>>;
 
-const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, pasteChoice: s.pasteChoice, pastePresets: s.pastePresets });
+const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, previewCache: s.previewCache, pasteChoice: s.pasteChoice, pastePresets: s.pastePresets });
 type Kept = ReturnType<typeof kept>;
 
 /** localStorage, written only when a remembered setting changed: zustand saves after every change to the store (each
@@ -320,6 +323,7 @@ export const useApp = create<AppState>()(
         pastePresets: {},
         importOptions: IMPORT_DEFAULTS,
         dngCompression: "rounded",
+        previewCache: 5,
         menu: null,
         dialog: null,
         clip: null,
@@ -446,6 +450,10 @@ export const useApp = create<AppState>()(
         setThumbSize: (thumbSize) => set({ thumbSize }),
         setImportOptions: (change) => set({ importOptions: { ...get().importOptions, ...change } }),
         setDngCompression: (dngCompression) => set({ dngCompression }),
+        setPreviewCache: (previewCache) => {
+          set({ previewCache });
+          api.prunePreviews(previewCache).catch(() => {});
+        },
         setExportRows: (change) => set({ exportRows: change(get().exportRows) }),
         setExportDest: (exportDest) => set({ exportDest }),
         setPasteChoice: (pasteChoice) => set({ pasteChoice }),
@@ -561,6 +569,7 @@ export function gridNow(): { path: string }[] {
 export function connect() {
   const places = () => api.places().then((places) => useApp.setState({ places }), fail);
   places();
+  api.prunePreviews(useApp.getState().previewCache).catch(() => {});
   // The tabs from last time whose folders are still there, else the last folder or Pictures; saved as they change.
   let started = false;
   api

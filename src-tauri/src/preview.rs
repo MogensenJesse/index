@@ -129,7 +129,7 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
         // A JPEG preview is sent as it is (faster than shrinking it); a JPEG XL one is decoded once and kept.
         ("dng", "thumb" | "medium") => {
             let edge = if size == "thumb" { EDGE } else { 1024 };
-            if let Ok(kept) = std::fs::read(cache_file(thumbs, &file, &meta, edge)) {
+            if let Some(kept) = kept(&cache_file(thumbs, &file, &meta, edge)) {
                 return jpeg(kept);
             }
             let shown = tiff::preview(&file, edge).ok()?;
@@ -179,11 +179,9 @@ pub fn video_range(url_path: &str, range: Option<&str>) -> Option<(Vec<u8>, u64,
 
 /// `file`'s preview at least `edge` px long, made from `source` (a JPEG) the first time and kept in `dir`. Keyed by
 /// path, size and modified time, so an edited file gets a new one.
-// ponytail: the cache is never pruned (about 80 KB a thumbnail, 500 KB a large one); clear old files on start if it
-// grows too large.
 fn cached(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32, source: impl FnOnce() -> io::Result<Vec<u8>>) -> Option<Vec<u8>> {
     let cached = cache_file(dir, file, meta, edge);
-    if let Ok(b) = std::fs::read(&cached) {
+    if let Some(b) = kept(&cached) {
         return Some(b);
     }
     let source = source().ok()?;
@@ -197,6 +195,38 @@ fn cached(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32, source: 
     let Some(small) = small else { return Some(source) };
     let _ = std::fs::create_dir_all(dir).and_then(|_| fs::write_atomic(&cached, &small));
     Some(small)
+}
+
+/// A kept preview, its modified time moved to now (once a day at most) to say it's in use: `prune` keeps those.
+fn kept(f: &Path) -> Option<Vec<u8>> {
+    let b = std::fs::read(f).ok()?;
+    let now = std::time::SystemTime::now();
+    let day = std::time::Duration::from_secs(24 * 3600);
+    if f.metadata().and_then(|m| m.modified()).is_ok_and(|t| now.duration_since(t).unwrap_or_default() > day) {
+        let _ = std::fs::File::options().write(true).open(f).and_then(|f| f.set_modified(now));
+    }
+    Some(b)
+}
+
+/// Deletes the kept previews used longest ago until the rest fit in `keep` bytes. Camera Raw's renders (the folder
+/// within) stay: one a photo, and slow to make again.
+// ponytail: runs at start and when the limit changes, so one long session can go past it until the next start.
+pub fn prune(dir: &Path, keep: u64) {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut files: Vec<_> = entries
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            m.is_file().then_some((m.modified().ok()?, m.len(), e.path()))
+        })
+        .collect();
+    files.sort_unstable_by(|a, b| b.0.cmp(&a.0)); // used last first
+    let mut total = 0;
+    for (_, len, path) in files {
+        total += len;
+        if total > keep {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// Where `cached` keeps `file`'s preview `edge` px long.
@@ -257,6 +287,32 @@ mod tests {
         assert_eq!(results[2], None);
         assert_eq!(results[3], Some(("0123456789".into(), 0, 10)));
         assert_eq!(results[4], None, "past the end");
+    }
+
+    /// The previews used longest ago go until the rest fit; renders in the folder within stay; a preview served
+    /// counts as used.
+    #[test]
+    fn prune_keeps_the_ones_used_last() {
+        use std::time::{Duration, SystemTime};
+        let dir = std::env::temp_dir().join(format!("index-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("rendered")).unwrap();
+        let days_ago = |name: &str, days: u64| {
+            let f = dir.join(name);
+            std::fs::write(&f, [0u8; 100]).unwrap();
+            let t = SystemTime::now() - Duration::from_secs(days * 24 * 3600);
+            std::fs::File::options().write(true).open(&f).unwrap().set_modified(t).unwrap();
+        };
+        days_ago("new.jpg", 1);
+        days_ago("old.jpg", 30);
+        days_ago("older.jpg", 60);
+        days_ago("rendered/r.jpg", 90);
+        kept(&dir.join("older.jpg")).unwrap(); // served: used now
+        prune(&dir, 250);
+        let left = |n: &str| dir.join(n).exists();
+        let got = [left("new.jpg"), left("old.jpg"), left("older.jpg"), left("rendered/r.jpg")];
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(got, [true, false, true, true]);
     }
 
     /// A camera JPEG from a NEF becomes a small thumbnail once, then comes from the cache; skipped where absent.

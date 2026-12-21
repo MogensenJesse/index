@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### New
+- **Preview cache**: choose in the ⋯ menu how much room the previews Index keeps may take, from 2 to 20 GB (5 by default); past it, the ones you looked at longest ago are deleted
+
 ## v0.5.0
 
 ### New

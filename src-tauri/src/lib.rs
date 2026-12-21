@@ -267,6 +267,13 @@ async fn start_tabs(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
     blocking(move || fs::start_tabs(&config, pictures)).await
 }
 
+/// Deletes the kept previews used longest ago until the rest fit in `gb` GB: at start, and when the limit changes.
+#[tauri::command]
+async fn prune_previews(gb: u64, state: State<'_, AppState>) -> Result<(), String> {
+    let dir = state.thumbs.clone();
+    blocking(move || preview::prune(&dir, gb << 30)).await
+}
+
 /// Keeps the open tabs for the next run.
 #[tauri::command]
 fn save_tabs(tabs: fs::SavedTabs, state: State<'_, AppState>) -> Result<(), String> {
@@ -686,6 +693,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             start_tabs,
             save_tabs,
+            prune_previews,
             places,
             subfolders,
             list_files,
