@@ -2,7 +2,7 @@
   "name": "index",
   "private": true,
   "packageManager": "pnpm@12.23.0",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

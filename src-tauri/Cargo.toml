@@ -1,6 +1,6 @@
 [package]
 name = "index"
-version = "0.4.2"
+version = "0.5.0"
 description = "Index: a photo browser for Camera Raw photos"
 edition = "2024"
 
