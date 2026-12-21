@@ -195,6 +195,8 @@ pub fn transfer(hwnd: isize, paths: &[PathBuf], dest: &Path, copy: bool) -> Resu
     } else {
         shell(hwnd, FO_MOVE, &other, Some(dest), flags)?
     };
+    // Labels of files that keep them in the folder go along; the files are where they are, whatever this says.
+    let _ = crate::labels::carry(&other, dest, copy);
     let n = items(if copy { paths } else { &other });
     let verb = if copy { "Copied" } else { "Moved" };
     Ok((if done { format!("{verb} {n}") } else { format!("{verb} part of {n}: cancelled") }, done))

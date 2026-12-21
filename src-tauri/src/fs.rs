@@ -476,6 +476,8 @@ fn entries(path: &Path, cache: &MetaCache) -> std::io::Result<(Vec<FileEntry>, V
             Some((stem, (m.last_write_time(), m.len(), online_only(m))))
         })
         .collect();
+    // The labels file (labels.rs) is the "sidecar" of every file whose XMP it keeps.
+    let labels = fs::metadata(path.join(crate::labels::FILE)).ok().map(|m| (m.last_write_time(), m.len()));
     let reading = cache.reading.lock().unwrap();
     let mut files = Vec::new();
     let mut todo = Vec::new();
@@ -494,6 +496,7 @@ fn entries(path: &Path, cache: &MetaCache) -> std::io::Result<(Vec<FileEntry>, V
         let stem = lower.rsplit_once('.').map_or(lower.as_str(), |(s, _)| s);
         // A sidecar on this PC counts even when its raw file is online-only.
         let sidecar = sidecars.get(stem).filter(|&&(.., off)| raw && !off).map(|&(t, len, _)| (t, len));
+        let sidecar = if xmp::in_folder(&path) { labels } else { sidecar };
         let stamp = (meta.last_write_time(), meta.len(), sidecar, online);
         // A video read before videos had pictures is read again, once.
         let stale = |c: &Read| VIDEO_EXT.contains(&ext) && !online && c.2.is_none();
@@ -617,6 +620,12 @@ fn read(path: &Path, ext: &str, raw: bool, online: bool, modified: u64, sidecar:
     if let Some(x) = sidecar.and_then(|s| fs::read_to_string(s).ok()) {
         from_xmp(&mut m, &x);
     }
+    // Not the file itself: even an online-only one has its label.
+    if xmp::in_folder(path)
+        && let Ok(Some(x)) = crate::labels::get(path)
+    {
+        from_xmp(&mut m, &x);
+    }
     (m, preview)
 }
 
@@ -634,8 +643,9 @@ pub fn signature(folder: &Path) -> u64 {
     let seed = SEED.get_or_init(RandomState::new);
     let Ok(entries) = fs::read_dir(folder) else { return 0 };
     // Summed, so the order the file system lists them in doesn't matter. Index's own files (filters, stacks, renames
-    // under way) don't count: ticking a filter mustn't reload the folder.
-    entries.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with(".index-")).fold(0u64, |sum, e| {
+    // under way) don't count: ticking a filter mustn't reload the folder. Labels do (set on another PC, say).
+    let counts = |n: &str| !n.starts_with(".index-") || n == crate::labels::FILE;
+    entries.flatten().filter(|e| counts(&e.file_name().to_string_lossy())).fold(0u64, |sum, e| {
         let m = e.metadata().ok();
         sum.wrapping_add(seed.hash_one((e.file_name(), m.as_ref().map(|m| m.len()), m.and_then(|m| m.modified().ok()))))
     })

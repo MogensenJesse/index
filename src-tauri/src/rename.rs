@@ -80,6 +80,7 @@ pub fn run(folder: &Path, pairs: &[(String, String)]) -> Result<(), String> {
         }
         done.push((from.clone(), to.clone()));
     }
+    let _ = crate::labels::renamed(&moves); // the files are renamed whatever this says
     stacks::remap(folder, pairs)
 }
 

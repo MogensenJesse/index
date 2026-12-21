@@ -10,6 +10,7 @@ mod gpu_watch;
 mod history;
 mod import;
 mod jpeg;
+mod labels;
 mod mcp;
 mod photoshop;
 mod preview;
@@ -130,7 +131,7 @@ async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(&
 async fn reset_develop(paths: Vec<String>) -> Result<Vec<String>, String> {
     blocking(move || {
         let _op = history::begin("Reset settings");
-        let failed = each(&paths, |p| xmp::update(p, |x| style::unmark(&xmp::clear_develop(x)?)));
+        let failed = each(&paths, |p| xmp::develops(p).and_then(|_| xmp::update(p, |x| style::unmark(&xmp::clear_develop(x)?))));
         camera_raw::queue(paths.into_iter().map(PathBuf::from));
         failed
     })
@@ -183,6 +184,7 @@ fn paste_onto(paths: Vec<String>, settings: &[xmp::Prop], chosen: &[String]) -> 
     let ai = xmp::pastes_ai_mask(settings, chosen)?;
     let _op = history::begin("Paste settings");
     let failed = each(&paths, |p| {
+        xmp::develops(p)?;
         xmp::update(p, |x| {
             let pasted = xmp::paste(x, settings, chosen)?;
             if ai { style::mark_ai_update(&pasted) } else { Ok(pasted) }

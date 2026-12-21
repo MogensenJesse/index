@@ -488,7 +488,7 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
             }).collect();
             let failed = {
                 let _op = history::begin(format!("Set {}", said.join(", ")));
-                crate::each(&paths, |p| xmp::update(p, |x| xmp::set_develop(x, &sliders)))
+                crate::each(&paths, |p| xmp::develops(p).and_then(|_| xmp::update(p, |x| xmp::set_develop(x, &sliders))))
             };
             camera_raw::queue(paths.iter().map(PathBuf::from));
             did(app, format!("Set {} on {}", said.join(", "), plural(paths.len(), "photo")), &failed, true)

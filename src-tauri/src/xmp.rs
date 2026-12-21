@@ -1,5 +1,6 @@
 //! Reads and writes a photo's XMP the way Camera Raw does, so ratings, labels and develop settings change without an
-//! Adobe app: the `.xmp` sidecar for raw files, the XMP inside DNG, TIFF and JPEG files.
+//! Adobe app: the `.xmp` sidecar for raw files, the XMP inside DNG, TIFF and JPEG files. Any other file's is kept in
+//! its folder's labels file (labels.rs), which only Index reads.
 //! Writes never touch image data: sidecars and JPEGs are written to a temp file and renamed over; a DNG/TIFF gets the
 //! new packet appended and its XMP tag pointed at it, so a crash midway leaves the old XMP in place.
 use std::fs::{self, OpenOptions};
@@ -12,7 +13,7 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
 use crate::fs::{is_raw, write_atomic};
-use crate::{bad, dates, jpeg, tiff};
+use crate::{bad, dates, jpeg, labels, tiff};
 
 /// One read-modify-write at a time, so two quick changes to the same file can't interleave.
 pub(crate) static WRITE: Mutex<()> = Mutex::new(());
@@ -26,6 +27,7 @@ enum Store {
     Sidecar(PathBuf),
     Tiff,
     Jpeg,
+    Folder,
 }
 
 fn store(path: &Path) -> Result<Store, String> {
@@ -34,7 +36,20 @@ fn store(path: &Path) -> Result<Store, String> {
         _ if is_raw(path) => Ok(Store::Sidecar(path.with_extension("xmp"))),
         "dng" | "tif" | "tiff" => Ok(Store::Tiff),
         "jpg" | "jpeg" => Ok(Store::Jpeg),
-        _ => Err(format!("Index can't write into .{ext} files; use Camera Raw for this one")),
+        _ => Ok(Store::Folder),
+    }
+}
+
+/// Whether the file's XMP is kept in its folder's labels file rather than in or next to the file.
+pub fn in_folder(path: &Path) -> bool {
+    matches!(store(path), Ok(Store::Folder))
+}
+
+/// Camera Raw settings only go where Camera Raw reads them: not into the folder's labels file.
+pub fn develops(path: &Path) -> Result<(), String> {
+    match in_folder(path) {
+        true => Err(format!("Camera Raw doesn't open .{} files", crate::fs::ext(path))),
+        false => Ok(()),
     }
 }
 
@@ -44,6 +59,7 @@ pub fn read(path: &Path) -> Result<Option<String>, String> {
         Store::Sidecar(side) => fs::read_to_string(&side).ok(),
         Store::Tiff => tiff::xmp(path).map_err(|e| e.to_string())?,
         Store::Jpeg => in_jpeg(&jpeg::head(path).map_err(|e| e.to_string())?),
+        Store::Folder => labels::get(path)?,
     })
 }
 
@@ -71,6 +87,7 @@ pub fn update(path: &Path, change: impl FnOnce(&str) -> Result<String, String>) 
             let bytes = fs::read(path).map_err(io)?;
             write_atomic(path, &with_jpeg_xmp(&bytes, &packet(&new))?).map_err(io)?
         }
+        Store::Folder => labels::set(path, Some(&new))?,
     }
     crate::history::wrote(path, old.as_deref(), Some(&new));
     Ok(())
@@ -87,6 +104,13 @@ pub fn restore(path: &Path, xmp: Option<&str>) -> Result<(), String> {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.to_string()),
                 _ => crate::history::wrote(path, old.as_deref(), None),
             }
+            Ok(())
+        }
+        (Store::Folder, None) => {
+            let _one = WRITE.lock().unwrap();
+            let old = read(path)?;
+            labels::set(path, None)?;
+            crate::history::wrote(path, old.as_deref(), None);
             Ok(())
         }
         // ponytail: a JPEG that had no XMP gets an empty one back, not none: no XMP to lose either way.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### New
+- **Labels and ratings for every file**: videos, PNGs, PSDs, PDFs and any other file can now be rated and labelled; Index keeps these in a hidden file in the folder, which follows them when you rename, move or copy them in Index
+
 ## v0.4.2
 
 ### Fixes
