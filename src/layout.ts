@@ -13,7 +13,10 @@ const PANELS: AddPanelOptions[] = [
   { id: "metadata", component: "metadata", title: "Metadata", position: { referencePanel: "preview", direction: "below" }, initialHeight: 220 },
   { id: "style", component: "style", title: "My Style", position: { referencePanel: "metadata", direction: "within" } },
   { id: "export", component: "export", title: "Export", position: { referencePanel: "style", direction: "within" } },
+  { id: "settings", component: "settings", title: "Settings", position: { direction: "right" }, initialWidth: 300 },
 ];
+/** Panels that aren't in the default layout: they open where they belong when asked for. */
+const ON_DEMAND = new Set(["settings"]);
 const KNOWN = "index-layout-panels"; // panel ids a saved layout already had the chance to show
 
 export const PANEL_LIST = PANELS.map((p) => ({ id: p.id, title: p.title! }));
@@ -28,7 +31,7 @@ function addPanel(api: DockviewApi, options: AddPanelOptions) {
 
 function setDefault(api: DockviewApi) {
   api.clear();
-  PANELS.forEach((p) => addPanel(api, p));
+  PANELS.filter((p) => !ON_DEMAND.has(p.id)).forEach((p) => addPanel(api, p));
 }
 
 /** Restores the saved layout (or the default) and saves every change. */
@@ -47,7 +50,7 @@ export function initLayout(api: DockviewApi) {
     known = JSON.parse(localStorage.getItem(KNOWN) ?? "null");
   } catch {} // damaged: as if never saved
   known ??= PANELS.map((p) => p.id).filter((id) => api.getPanel(id));
-  PANELS.filter((p) => !known.includes(p.id) && !api.getPanel(p.id)).forEach((p) => addPanel(api, p));
+  PANELS.filter((p) => !known.includes(p.id) && !ON_DEMAND.has(p.id) && !api.getPanel(p.id)).forEach((p) => addPanel(api, p));
   localStorage.setItem(KNOWN, JSON.stringify(PANELS.map((p) => p.id)));
   api.onDidLayoutChange(() => localStorage.setItem(KEY, JSON.stringify(api.toJSON())));
 }

@@ -212,13 +212,7 @@ fn kept(f: &Path) -> Option<Vec<u8>> {
 /// within) stay: one a photo, and slow to make again.
 // ponytail: runs at start and when the limit changes, so one long session can go past it until the next start.
 pub fn prune(dir: &Path, keep: u64) {
-    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    let mut files: Vec<_> = entries
-        .filter_map(|e| {
-            let m = e.metadata().ok()?;
-            m.is_file().then_some((m.modified().ok()?, m.len(), e.path()))
-        })
-        .collect();
+    let mut files = kept_files(dir);
     files.sort_unstable_by(|a, b| b.0.cmp(&a.0)); // used last first
     let mut total = 0;
     for (_, len, path) in files {
@@ -227,6 +221,22 @@ pub fn prune(dir: &Path, keep: u64) {
             let _ = std::fs::remove_file(path);
         }
     }
+}
+
+/// How much room the kept previews take, Camera Raw's renders left out as in `prune`.
+pub fn size(dir: &Path) -> u64 {
+    kept_files(dir).iter().map(|f| f.1).sum()
+}
+
+/// The kept previews: when each was last used, its size and where it is.
+fn kept_files(dir: &Path) -> Vec<(std::time::SystemTime, u64, std::path::PathBuf)> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            m.is_file().then_some((m.modified().ok()?, m.len(), e.path()))
+        })
+        .collect()
 }
 
 /// Where `cached` keeps `file`'s preview `edge` px long.
@@ -308,11 +318,15 @@ mod tests {
         days_ago("older.jpg", 60);
         days_ago("rendered/r.jpg", 90);
         kept(&dir.join("older.jpg")).unwrap(); // served: used now
+        assert_eq!(size(&dir), 300, "renders left out");
         prune(&dir, 250);
         let left = |n: &str| dir.join(n).exists();
         let got = [left("new.jpg"), left("old.jpg"), left("older.jpg"), left("rendered/r.jpg")];
+        prune(&dir, 0); // Empty
+        let emptied = (size(&dir), left("rendered/r.jpg"));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(got, [true, false, true, true]);
+        assert_eq!(emptied, (0, true));
     }
 
     /// A camera JPEG from a NEF becomes a small thumbnail once, then comes from the cache; skipped where absent.

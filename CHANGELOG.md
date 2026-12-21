@@ -3,7 +3,9 @@
 ## Unreleased
 
 ### New
-- **Preview cache**: choose in the ⋯ menu how much room the previews Index keeps may take, from 2 to 20 GB (5 by default); past it, the ones you looked at longest ago are deleted
+- **Settings** panel, opened with Ctrl+, or from the ⋯ menu, at the right of the window: the theme, the options below and the preview cache in one place
+- **Next photo after rating**: turn it on in Settings, and rating or labelling one photo moves on to the next; with several selected, the selection stays
+- **Preview cache**: choose how much room the previews Index keeps may take, from 2 to 20 GB (5 by default), and see how much they take now; past the limit, the ones you looked at longest ago are deleted, and Empty cache deletes them all
 
 ## v0.5.0
 

@@ -84,6 +84,11 @@ input, textarea { user-select: text; }
 .meta dt { color: var(--text-2); }
 .meta dd { display: flex; align-items: center; gap: var(--space-6); min-width: 0; margin: 0; overflow-wrap: anywhere; }
 
+/* Settings: a column of sections, each a caption over its controls */
+.settings-panel { display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-12); }
+.settings-panel section { display: grid; gap: var(--space-8); justify-items: start; }
+.settings-panel label { display: flex; align-items: center; gap: var(--space-8); }
+
 /* My Style: what it learned, Apply, the Learn and Camera Raw actions in pairs, then the tool's report */
 .style-panel { display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-12); }
 .style-stat { display: flex; align-items: baseline; gap: var(--space-8); }

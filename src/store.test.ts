@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { FileEntry } from "./api";
 import { file as photo } from "./testing";
 import { IMPORT_DEFAULTS } from "./dialogs/importPlan";
-import { filledIn, gridNow, mergeSaved, migrateSaved, unchanged, useApp } from "./store";
+import { filledIn, gridNow, mergeSaved, migrateSaved, nextPhoto, unchanged, useApp } from "./store";
 
 const items = ["a", "b", "c", "d", "e"].map((p) => ({ path: p }));
 const state = () => {
@@ -72,6 +72,17 @@ test("a pending photo takes its read version, unless the file changed since", ()
 test("Ctrl+A takes in the photos of a collapsed stack, as a click on it does", () => {
   useApp.setState({ files: [photo("a.nef"), photo("b.nef"), photo("c.nef")], folders: [], stacks: [["a", "b"]], expanded: new Set() });
   expect(gridNow().map((f) => f.path)).toEqual(["C:\\test\\a.nef", "C:\\test\\b.nef", "C:\\test\\c.nef"]);
+});
+
+test("rating one photo goes to the next when that's on; not the last, not several, not when off", () => {
+  const files = ["a", "b", "c"].map((n) => photo(`${n}.nef`));
+  useApp.setState({ files, stacks: [], nextAfterRating: true });
+  nextPhoto([files[0]])?.();
+  expect(useApp.getState().lead).toBe(files[1].path);
+  expect(nextPhoto([files[2]])).toBeUndefined();
+  expect(nextPhoto(files.slice(0, 2))).toBeUndefined();
+  useApp.setState({ nextAfterRating: false });
+  expect(nextPhoto([files[0]])).toBeUndefined();
 });
 
 describe("saved settings", () => {

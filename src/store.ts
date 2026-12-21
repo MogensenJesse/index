@@ -122,7 +122,11 @@ interface AppState {
   setDngCompression: (compression: Compression) => void;
   /** Most room, in GB, the previews Index keeps may take; past it, those used longest ago go. */
   previewCache: number;
-  setPreviewCache: (gb: number) => void;
+  /** Sets the limit; resolves once the previews past it are gone. */
+  setPreviewCache: (gb: number) => Promise<void>;
+  /** Rating or labelling one photo selects the next one in the grid. */
+  nextAfterRating: boolean;
+  setNextAfterRating: (on: boolean) => void;
   /** The Export rows, from the ones there now (so a row changes without re-rendering every row). */
   setExportRows: (change: (rows: ExportRow[]) => ExportRow[]) => void;
   setExportDest: (dest: string | null) => void;
@@ -187,7 +191,7 @@ export function filledIn(files: FileEntry[], read: Map<string, FileEntry>): File
 /** Paste settings ticked (true) or unticked by hand, by name; one that isn't here follows its default. */
 export type PasteChoice = Partial<Record<string, boolean>>;
 
-const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, previewCache: s.previewCache, pasteChoice: s.pasteChoice, pastePresets: s.pastePresets });
+const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, previewCache: s.previewCache, nextAfterRating: s.nextAfterRating, pasteChoice: s.pasteChoice, pastePresets: s.pastePresets });
 type Kept = ReturnType<typeof kept>;
 
 /** localStorage, written only when a remembered setting changed: zustand saves after every change to the store (each
@@ -324,6 +328,7 @@ export const useApp = create<AppState>()(
         importOptions: IMPORT_DEFAULTS,
         dngCompression: "rounded",
         previewCache: 5,
+        nextAfterRating: false,
         menu: null,
         dialog: null,
         clip: null,
@@ -452,8 +457,9 @@ export const useApp = create<AppState>()(
         setDngCompression: (dngCompression) => set({ dngCompression }),
         setPreviewCache: (previewCache) => {
           set({ previewCache });
-          api.prunePreviews(previewCache).catch(() => {});
+          return api.prunePreviews(previewCache).catch(() => {});
         },
+        setNextAfterRating: (nextAfterRating) => set({ nextAfterRating }),
         setExportRows: (change) => set({ exportRows: change(get().exportRows) }),
         setExportDest: (exportDest) => set({ exportDest }),
         setPasteChoice: (pasteChoice) => set({ pasteChoice }),
@@ -553,6 +559,17 @@ export const useApp = create<AppState>()(
 export function chosenNow() {
   const s = useApp.getState();
   return arranged(s).ordered.filter((f) => s.selected.has(f.path));
+}
+
+/** With "next photo after rating" on and one photo chosen: what selects the photo after it in the grid. Found before
+ * the rating, which a filter may hide the photo for. */
+export function nextPhoto(files: { path: string }[]): (() => void) | undefined {
+  const s = useApp.getState();
+  if (!s.nextAfterRating || files.length !== 1) return;
+  const { visible } = arranged(s);
+  const i = visible.findIndex((f) => f.path === files[0].path);
+  const after = i < 0 ? undefined : visible[i + 1];
+  if (after) return () => useApp.getState().selectPaths([after.path], after.path);
 }
 
 /** Every file in grid order, for actions on "all" when nothing is selected. */

@@ -3,6 +3,7 @@
 import { copyFiles, copySettings, deleteChosen, newFolder, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, undo, unstackChosen } from "./actions";
 import { api } from "./api";
 import { LABELS } from "./arrange";
+import { showPanel } from "./layout";
 import { chosenNow, gridNow, useApp, type MenuEntry } from "./store";
 
 /** Where Ctrl+A selects text: text fields, not checkboxes, sliders or buttons. */
@@ -39,6 +40,7 @@ function onKey(e: KeyboardEvent) {
   else if (e.ctrlKey && e.key === "Tab" && !s.dialog) s.stepTab(e.shiftKey ? -1 : 1);
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "t" && !s.dialog) s.newTab();
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "w" && !s.dialog) s.closeTab(s.tab);
+  else if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key === "," && !s.dialog) showPanel("settings");
   else if (typing) return;
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "z") undo();
   else if (e.ctrlKey && !e.altKey && (letter === "y" || (e.shiftKey && letter === "z"))) undo(null, true, true);

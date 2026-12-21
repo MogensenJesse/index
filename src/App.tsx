@@ -24,6 +24,7 @@ import Filter from "./panels/Filter";
 import Folders from "./panels/Folders";
 import Metadata from "./panels/Metadata";
 import Preview from "./panels/Preview";
+import Settings from "./panels/Settings";
 import Style from "./panels/Style";
 import { connectClaude } from "./mcp";
 import { connect, useApp } from "./store";
@@ -65,6 +66,7 @@ const components: Record<string, React.FunctionComponent<IDockviewPanelProps>> =
   filter: guard(Filter),
   metadata: guard(Metadata),
   style: guard(Style),
+  settings: guard(Settings),
 };
 
 const theme = { ...themeDark, gap: 8 }; // spaced cards on the window background; colours in kit.css (Card)

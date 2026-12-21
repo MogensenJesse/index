@@ -6,20 +6,25 @@ import { api, type FileEntry } from "./api";
 import { stems } from "./arrange";
 import { pastedOnto } from "./dialogs/PasteDialog";
 import { basename, dirname, plural } from "./format";
-import { chosenNow, fail, useApp, type MenuEntry } from "./store";
+import { chosenNow, fail, nextPhoto, useApp, type MenuEntry } from "./store";
 
 /** Bridge's toggle: a label every chosen photo already has comes off, otherwise it goes on. */
 export function toggleLabel(label: string) {
   const files = chosenNow();
   if (!files.length) return;
   const all = files.every((f) => f.label === label);
+  const next = nextPhoto(files);
   useApp.getState().setMeta(files.map((f) => f.path), { label: all ? null : label });
+  next?.();
 }
 
 /** 0 to 5 stars, or -1 to reject. */
 export function rate(rating: number) {
   const files = chosenNow();
-  if (files.length) useApp.getState().setMeta(files.map((f) => f.path), { rating });
+  if (!files.length) return;
+  const next = nextPhoto(files);
+  useApp.getState().setMeta(files.map((f) => f.path), { rating });
+  next?.();
 }
 
 export async function copySettings() {

@@ -78,8 +78,10 @@ export const api = {
   /** The tabs from last time whose folders are still there (else the last folder, or Pictures), and the one in front. */
   startTabs: () => invoke<SavedTabs>("start_tabs"),
   saveTabs: (tabs: SavedTabs) => invoke<void>("save_tabs", { tabs }),
-  /** Deletes the previews Index keeps that were used longest ago, until the rest fit in `gb` GB. */
+  /** Deletes the previews Index keeps that were used longest ago, until the rest fit in `gb` GB (0: all of them). */
   prunePreviews: (gb: number) => invoke<void>("prune_previews", { gb }),
+  /** How much room the previews Index keeps take, in bytes. */
+  previewCacheSize: () => invoke<number>("preview_cache_size"),
   /** Starts converting raw files of one folder to DNG; progress arrives through onConvertProgress. */
   convertToDng: (paths: string[], compression: Compression) => invoke<void>("convert_to_dng", { paths, compression }),
   onConvertProgress: (handler: (p: ConvertProgress) => void) => listen<ConvertProgress>("convert-progress", (e) => handler(e.payload)),
