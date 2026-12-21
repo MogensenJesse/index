@@ -25,7 +25,6 @@ windows = { version = "0.62", features = ["Win32_System_Com", "Win32_System_Vari
 jxl-oxide = "0.12.6"
 jpeg-encoder = "0.7.1"
 quick-xml = "0.42.0"
-jpeg-decoder = { version = "0.3.2", default-features = false }
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 # Export: libvips load, resize, colour and encode (mozjpeg, WebP, AVIF), shared with Image Optimizer

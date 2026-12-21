@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use crate::fs::{is_raw, write_atomic};
+use crate::fs::{is_raw, write_durable};
 use crate::{bad, dates, jpeg, labels, tiff};
 
 /// One read-modify-write at a time, so two quick changes to the same file can't interleave.
@@ -30,19 +30,18 @@ enum Store {
     Folder,
 }
 
-fn store(path: &Path) -> Result<Store, String> {
-    let ext = crate::fs::ext(path);
-    match ext.as_str() {
-        _ if is_raw(path) => Ok(Store::Sidecar(path.with_extension("xmp"))),
-        "dng" | "tif" | "tiff" => Ok(Store::Tiff),
-        "jpg" | "jpeg" => Ok(Store::Jpeg),
-        _ => Ok(Store::Folder),
+fn store(path: &Path) -> Store {
+    match crate::fs::ext(path).as_str() {
+        _ if is_raw(path) => Store::Sidecar(path.with_extension("xmp")),
+        "dng" | "tif" | "tiff" => Store::Tiff,
+        "jpg" | "jpeg" => Store::Jpeg,
+        _ => Store::Folder,
     }
 }
 
 /// Whether the file's XMP is kept in its folder's labels file rather than in or next to the file.
 pub fn in_folder(path: &Path) -> bool {
-    matches!(store(path), Ok(Store::Folder))
+    matches!(store(path), Store::Folder)
 }
 
 /// Camera Raw settings only go where Camera Raw reads them: not into the folder's labels file.
@@ -53,40 +52,77 @@ pub fn develops(path: &Path) -> Result<(), String> {
     }
 }
 
-/// The photo's XMP packet, if it has one.
+/// The photo's XMP packet, if it has one. Only a missing sidecar counts as none: one that can't be read is an error,
+/// or the next write would replace its settings. A photo holding its XMP isn't read while it's online-only: that would
+/// download it, and every other write would wait.
 pub fn read(path: &Path) -> Result<Option<String>, String> {
-    Ok(match store(path)? {
-        Store::Sidecar(side) => fs::read_to_string(&side).ok(),
-        Store::Tiff => tiff::xmp(path).map_err(|e| e.to_string())?,
-        Store::Jpeg => in_jpeg(&jpeg::head(path).map_err(|e| e.to_string())?),
-        Store::Folder => labels::get(path)?,
-    })
+    let io = |e: io::Error| e.to_string();
+    match store(path) {
+        Store::Sidecar(side) => match fs::read_to_string(&side) {
+            Ok(x) => Ok(Some(x)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("couldn't read {}: {e}", crate::fs::name(&side))),
+        },
+        Store::Folder => labels::get(path),
+        _ if !crate::fs::is_local(path) => Err("it's online-only: download it first".into()),
+        Store::Tiff => tiff::xmp(path).map_err(io),
+        Store::Jpeg => jpeg_xmp(path, &jpeg::head(path).map_err(io)?).map_err(io),
+    }
 }
 
-/// The XMP in a JPEG's first segments (`jpeg::head`).
-pub fn in_jpeg(head: &[u8]) -> Option<String> {
-    jpeg::app1(head, JPEG_XMP).map(|r| String::from_utf8_lossy(&head[r]).trim_end_matches('\0').to_string())
+/// A JPEG's XMP, from its first segments (`head`), or from the whole file when they run on past it (big EXIF or
+/// Photoshop data before the XMP).
+pub fn jpeg_xmp(path: &Path, head: &[u8]) -> io::Result<Option<String>> {
+    match in_jpeg(head) {
+        None if jpeg::cut_short(head) => Ok(in_jpeg(&fs::read(path)?)),
+        x => Ok(x),
+    }
+}
+
+/// The XMP in a JPEG's segments.
+fn in_jpeg(jpeg: &[u8]) -> Option<String> {
+    jpeg::app1(jpeg, JPEG_XMP).map(|r| String::from_utf8_lossy(&jpeg[r]).trim_end_matches('\0').to_string())
+}
+
+/// The photo's Camera Raw settings; none without XMP.
+pub fn develop_of(path: &Path) -> Result<Vec<Prop>, String> {
+    match read(path)? {
+        Some(x) if !x.is_empty() => develop(&x),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// Settings as one number, the same on every run and version (see `crate::fnv`): what a render is of, what My Style
+/// wrote.
+pub fn fingerprint(settings: &[Prop]) -> u64 {
+    crate::fnv(settings.iter().flat_map(|p| {
+        let (Prop::Attr(n, v) | Prop::Elem(n, v)) = p;
+        n.bytes().chain([0]).chain(v.bytes()).chain([0])
+    }))
 }
 
 /// Reads the photo's XMP (or an empty one), lets `change` rewrite it, and writes it back. The history keeps what it
 /// held before (see history.rs).
 pub fn update(path: &Path, change: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     let _one = WRITE.lock().unwrap();
-    let old = read(path)?;
-    let new = change(old.as_deref().unwrap_or(EMPTY))?;
     let io = |e: io::Error| e.to_string();
-    match store(path)? {
-        Store::Sidecar(side) => write_atomic(&side, new.as_bytes()).map_err(io)?,
+    let store = store(path);
+    // A JPEG is read whole, once: it's written back whole, and its XMP is taken from what's written back.
+    let jpeg = match store {
+        Store::Jpeg if crate::fs::is_local(path) => fs::read(path).map_err(io)?,
+        _ => Vec::new(),
+    };
+    let old = if jpeg.is_empty() { read(path)? } else { in_jpeg(&jpeg) };
+    let new = change(old.as_deref().unwrap_or(EMPTY))?;
+    match store {
+        Store::Sidecar(side) => write_durable(&side, new.as_bytes()).map_err(io)?,
         Store::Tiff => {
             if old.is_none() {
                 return Err("this file has no XMP block to update".into());
             }
             append_tiff(path, &packet(&new)).map_err(io)?
         }
-        Store::Jpeg => {
-            let bytes = fs::read(path).map_err(io)?;
-            write_atomic(path, &with_jpeg_xmp(&bytes, &packet(&new))?).map_err(io)?
-        }
+        Store::Jpeg => write_durable(path, &with_jpeg_xmp(&jpeg, &packet(&new))?).map_err(io)?,
         Store::Folder => labels::set(path, Some(&new))?,
     }
     crate::history::wrote(path, old.as_deref(), Some(&new));
@@ -95,7 +131,7 @@ pub fn update(path: &Path, change: impl FnOnce(&str) -> Result<String, String>) 
 
 /// Puts `xmp` back as the photo's XMP, as undo does; None: it had none, so a raw file's sidecar goes.
 pub fn restore(path: &Path, xmp: Option<&str>) -> Result<(), String> {
-    match (store(path)?, xmp) {
+    match (store(path), xmp) {
         (_, Some(x)) => update(path, |_| Ok(x.to_string())),
         (Store::Sidecar(side), None) => {
             let _one = WRITE.lock().unwrap();
@@ -460,13 +496,22 @@ fn masks(xml: &str) -> Result<Vec<(String, &str)>, String> {
     }
     let mut out: Vec<(String, &str)> = Vec::new();
     for (i, li) in items.into_iter().enumerate() {
-        let name = value(li, "crs:CorrectionName").filter(|n| !n.is_empty());
+        let name = mask_name(li);
         let name = name.map_or(format!("Mask {}", i + 1), |n| format!("Mask “{}”", quick_xml::escape::unescape(n).map_or(n.into(), |n| n.into_owned())));
         let repeats = out.iter().filter(|(n, _)| *n == name || n.starts_with(&format!("{name} ("))).count();
         out.push((if repeats > 0 { format!("{name} ({})", repeats + 1) } else { name }, li));
     }
     Ok(out)
 }
+
+/// A mask's own name (its CorrectionName, an attribute or an element, escaped as written) in its `rdf:li`; My Style
+/// tells masks apart by it too.
+pub(crate) fn mask_name(li: &str) -> Option<&str> {
+    value(li, "crs:CorrectionName").filter(|n| !n.is_empty())
+}
+
+/// What marks an AI mask (Subject, Sky, Landscape, Objects...), which Camera Raw computes for each photo.
+pub(crate) const AI_MASK: &str = "crs:What=\"Mask/Image\"";
 
 /// Data a setting points to by its digest (AI Denoise's, a creative profile's): never a setting of its own, it goes
 /// along with the settings that point to it.
@@ -555,7 +600,7 @@ pub fn set_develop(xmp: &str, sliders: &[Prop]) -> Result<String, String> {
 /// for each photo it lands on.
 pub fn pastes_ai_mask(settings: &[Prop], chosen: &[String]) -> Result<bool, String> {
     let Some(Prop::Elem(_, xml)) = settings.iter().find(|p| p.name() == MASKS) else { return Ok(false) };
-    Ok(masks(xml)?.iter().any(|(n, li)| chosen.contains(n) && li.contains("crs:What=\"Mask/Image\"")))
+    Ok(masks(xml)?.iter().any(|(n, li)| chosen.contains(n) && li.contains(AI_MASK)))
 }
 
 /// Replaces the target's settings in `chosen` (setting names, as `parts` gives them) with `settings`' (one the source
@@ -754,6 +799,28 @@ pub(crate) mod tests {
         assert_eq!(two.len(), one.len() + 5, "replaced, not added");
     }
 
+    #[test]
+    fn what_cant_be_read_isnt_written_over() {
+        let dir = std::env::temp_dir().join(format!("index-unread-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let rate = |p: &Path| update(p, |x| set_values(x, &[("xmp:Rating", Some("3".into()))]));
+        // A sidecar that isn't UTF-8 is an error, not "no settings": rating the photo would replace them.
+        let (nef, side) = (dir.join("a.NEF"), dir.join("a.xmp"));
+        fs::write(&nef, b"raw").unwrap();
+        let odd = b"<x:xmpmeta crs:Exposure2012=\"+1.00\" dc:title=\"Caf\xe9\"/>";
+        fs::write(&side, odd).unwrap();
+        assert!(rate(&nef).is_err() && fs::read(&side).unwrap() == odd);
+        // XMP after 300 KB of other segments: kept, and the rating joins it.
+        let big = [&[0xFF, 0xE2, 0xFF, 0xFF][..], &[0; 0xFFFD]].concat();
+        let jpeg = [&[0xFF, 0xD8][..], &big.repeat(5), &[0xFF, 0xDA, 0, 2, 1, 2, 3]].concat();
+        let jpg = dir.join("b.jpg");
+        fs::write(&jpg, with_jpeg_xmp(&jpeg, &packet(SIDECAR)).unwrap()).unwrap();
+        assert!(read(&jpg).unwrap().is_some_and(|x| x.contains("xmp:Label=\"Review\"")), "found past the first 256 KB");
+        rate(&jpg).unwrap();
+        assert_eq!(rating_label(&read(&jpg).unwrap().unwrap()), (3, Some("Review".into())), "the label stays");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// Rating, label and a pasted setting round-trip through copies of real files; skipped where they're absent.
     #[test]
     #[ignore = "needs the test photos (INDEX_TEST_RAW, INDEX_TEST_HDR_DNG, INDEX_TEST_JPEG)"]
@@ -778,14 +845,14 @@ pub(crate) mod tests {
             let before = fs::metadata(&copy).unwrap().len();
             update(&copy, |x| set_values(x, &[("xmp:Rating", Some("4".into())), ("xmp:Label", Some("Second".into()))])).unwrap();
             let settings = vec![Prop::Attr("crs:Exposure2012".into(), "+1.25".into())];
-            update(&copy, |x| paste(x, &settings, &["Basic tone".into()])).unwrap();
+            update(&copy, |x| paste(x, &settings, &["Exposure".into()])).unwrap();
             let xmp = read(&copy).unwrap().unwrap();
             assert_eq!(rating_label(&xmp), (4, Some("Second".into())), "{}", copy.display());
             assert!(xmp.contains("crs:Exposure2012=\"+1.25\""), "{}", copy.display());
             if copy.extension().is_some_and(|x| x.eq_ignore_ascii_case("dng")) {
                 let i = tiff::info(&copy, true).unwrap();
                 assert!(!i.previews.is_empty() && tiff::jpeg(&copy, 256).is_ok(), "previews still decode");
-                assert_eq!((i.rating, i.label.as_deref()), (4, Some("Second")));
+                assert_eq!(rating_label(&i.xmp), (4, Some("Second".into())));
             } else if !is_raw(&copy) {
                 assert!(fs::metadata(&copy).unwrap().len() > before / 2, "image data kept");
             }

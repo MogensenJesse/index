@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { file } from "../testing";
 import type { Part } from "../api";
-import { byGroup, columns, pastedOnto, presetOf, remembered } from "./PasteDialog";
+import { pastedOnto } from "../actions";
+import { byGroup, columns, presetOf, remembered } from "./PasteDialog";
 
 test("a paste marks the DNGs it changed, not the ones that failed nor other files", () => {
   const targets = [file("a.dng"), file("ab.dng"), file("c.dng"), file("d.NEF")];

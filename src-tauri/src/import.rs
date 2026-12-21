@@ -13,7 +13,7 @@ use crate::{convert, fs};
 const DEPTH: usize = 4;
 
 /// The photos and videos under `source`'s DCIM folder (or under `source` without one), each read like a folder's.
-pub fn scan(source: &Path, cache: &fs::MetaCache) -> Vec<fs::FileEntry> {
+pub fn scan(source: &Path, cache: &crate::listing::MetaCache) -> Vec<crate::listing::FileEntry> {
     let dcim = source.join("DCIM");
     let mut dirs = vec![(if dcim.is_dir() { dcim } else { source.to_path_buf() }, 0)];
     let mut found = Vec::new();
@@ -21,7 +21,7 @@ pub fn scan(source: &Path, cache: &fs::MetaCache) -> Vec<fs::FileEntry> {
         if depth < DEPTH {
             dirs.extend(fs::subfolders(&dir).unwrap_or_default().into_iter().map(|d| (PathBuf::from(d.path), depth + 1)));
         }
-        found.extend(fs::list(&dir, cache).unwrap_or_default().into_iter().filter(|f| f.media));
+        found.extend(crate::listing::list(&dir, cache).unwrap_or_default().into_iter().filter(|f| f.media));
     }
     found
 }

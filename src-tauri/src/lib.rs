@@ -11,6 +11,7 @@ mod history;
 mod import;
 mod jpeg;
 mod labels;
+mod listing;
 mod mcp;
 mod photoshop;
 mod preview;
@@ -28,7 +29,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tauri::{Emitter, Manager, State};
 use vips_pipeline::VipsRuntime;
@@ -39,29 +40,47 @@ struct AppState {
     /// The folder on screen; the poller reports when its files change.
     watched: Mutex<PathBuf>,
     /// Metadata already read, so the folder's reloads stay cheap.
-    meta: &'static fs::MetaCache,
+    meta: &'static listing::MetaCache,
     /// Where grid thumbnails of raw and JPEG files are kept.
     thumbs: PathBuf,
-    /// A DNG conversion runs; one at a time.
-    converting: AtomicBool,
-    /// An export runs; one at a time.
-    exporting: AtomicBool,
-    /// My Style runs; one run at a time.
-    styling: AtomicBool,
-    /// Photos are being copied from a card; one import at a time. `stop_import` asks it to stop after this file.
-    importing: AtomicBool,
+    /// Asks the import that runs to stop after this file.
     stop_import: AtomicBool,
     /// Develop settings copied with Ctrl+Alt+C, waiting to be pasted.
     clip: Mutex<Vec<xmp::Prop>>,
-    /// The app's settings folder (the last folder shown is remembered there).
+    /// The app's settings folder (the open tabs are remembered there).
     config: PathBuf,
-    /// When the page was last told to reload the folder, and whether another reload waits for the poller.
-    reload: Mutex<(Option<Instant>, bool)>,
 }
 
 /// A file whose bytes aren't what its type promises.
 pub(crate) fn bad(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
+}
+
+/// FNV-1a: the same on every run and version (std's hasher isn't), for what's kept: render names, My Style's memory,
+/// History's fingerprints.
+pub(crate) fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
+    bytes.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// One at a time each: a DNG conversion (an import that converts counts as one), an export, a My Style run, an import.
+static CONVERTING: AtomicBool = AtomicBool::new(false);
+static EXPORTING: AtomicBool = AtomicBool::new(false);
+static STYLING: AtomicBool = AtomicBool::new(false);
+static IMPORTING: AtomicBool = AtomicBool::new(false);
+
+/// One of those flags, taken; dropping it (after a panic too) lets the next run start.
+struct Busy(&'static AtomicBool);
+
+impl Busy {
+    fn take(flag: &'static AtomicBool, taken: &str) -> Result<Busy, String> {
+        if flag.swap(true, Ordering::SeqCst) { Err(taken.into()) } else { Ok(Busy(flag)) }
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 /// libvips starts with the first export, preview shrink or My Style run and stays up.
@@ -85,39 +104,44 @@ fn each(paths: &[String], f: impl Fn(&Path) -> Result<(), String>) -> Vec<String
 /// Sets the rating (-1 rejected to 5) and/or the label ("" removes it) in each file's XMP. Returns the failures.
 #[tauri::command]
 async fn set_meta(paths: Vec<String>, rating: Option<i64>, label: Option<String>) -> Result<Vec<String>, String> {
+    let said = describe(rating, label.as_deref())?;
     let mut values = Vec::new();
     if let Some(r) = rating {
-        if !(-1..=5).contains(&r) {
-            return Err(format!("rating {r} is out of range"));
-        }
         values.push(("xmp:Rating", Some(r.to_string())));
     }
-    let mut said = Vec::new();
-    match rating {
-        Some(-1) => said.push("Reject".to_string()),
-        Some(0) => said.push("No rating".into()),
-        Some(r) => said.push(format!("Rating {}", "★".repeat(r as usize))),
-        None => {}
-    }
     if let Some(l) = label {
-        said.push(if l.is_empty() { "No label".into() } else { format!("Label {l}") });
         values.push(("xmp:Label", Some(l).filter(|l| !l.is_empty())));
     }
     blocking(move || {
-        let _op = history::begin(said.join(", "));
+        let _op = history::begin(said);
         each(&paths, |p| xmp::update(p, |x| xmp::set_values(x, &values)))
     })
     .await
 }
 
+/// What a change of rating (-1 rejected to 5) and/or label ("" removes it) is called in History; a rating out of range
+/// is an error.
+fn describe(rating: Option<i64>, label: Option<&str>) -> Result<String, String> {
+    let mut said = Vec::new();
+    match rating {
+        None => {}
+        Some(-1) => said.push("Reject".to_string()),
+        Some(0) => said.push("No rating".into()),
+        Some(r @ 1..=5) => said.push(format!("Rating {}", "★".repeat(r as usize))),
+        Some(r) => return Err(format!("Rating {r} is out of range: -1 to 5.")),
+    }
+    match label {
+        None => {}
+        Some("") => said.push("No label".into()),
+        Some(l) => said.push(format!("Label {l}")),
+    }
+    Ok(said.join(", "))
+}
+
 /// Copies the photo's Camera Raw settings; returns the settings found as (group, setting, pasted by default).
 #[tauri::command]
 async fn copy_develop(path: String, state: State<'_, AppState>) -> Result<Vec<(&'static str, String, bool)>, String> {
-    let settings = blocking(move || {
-        let xmp = xmp::read(Path::new(&path))?.unwrap_or_default();
-        if xmp.is_empty() { Ok(Vec::new()) } else { xmp::develop(&xmp) }
-    })
-    .await??;
+    let settings = blocking(move || xmp::develop_of(Path::new(&path))).await??;
     if settings.is_empty() {
         return Err("this photo has no Camera Raw settings to copy".into());
     }
@@ -227,17 +251,16 @@ async fn subfolders(path: String) -> Result<Vec<fs::Folder>, String> {
     blocking(move || fs::subfolders(Path::new(&path)).map_err(|e| e.to_string())).await?
 }
 
-/// Photos of `folder` read after its listing came back (`fs::list_soon`).
+/// Photos of `folder` read after its listing came back (`listing::list_soon`).
 #[derive(Clone, serde::Serialize)]
 struct FilesRead {
     folder: String,
-    files: Vec<fs::FileEntry>,
+    files: Vec<listing::FileEntry>,
 }
 
-/// The folder's files; a newly opened folder is also remembered for the next start. Photos not read within 0.3 s
-/// follow in "files-read" events while the folder stays open.
+/// The folder's files. Photos not read within 0.3 s follow in "files-read" events while the folder stays open.
 #[tauri::command]
-async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileEntry>, String> {
+async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<listing::FileEntry>, String> {
     let name = path.clone();
     let path = PathBuf::from(path);
     // Watched from the start: a slow folder's listing can finish after the one opened next.
@@ -246,11 +269,11 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileE
     let files = blocking(move || {
         let (meta, watcher, here) = (handle.state::<AppState>().meta, handle.clone(), folder.clone());
         let go_on = move || *watcher.state::<AppState>().watched.lock().unwrap() == here;
-        let read = move |mut files: Vec<fs::FileEntry>| {
+        let read = move |mut files: Vec<listing::FileEntry>| {
             camera_raw::stamp(&mut files);
             let _ = handle.emit("files-read", FilesRead { folder: name.clone(), files });
         };
-        let mut files = fs::list_soon(&folder, meta, Duration::from_millis(300), go_on, read)?;
+        let mut files = listing::list_soon(&folder, meta, Duration::from_millis(300), go_on, read)?;
         camera_raw::stamp(&mut files);
         Ok::<_, std::io::Error>(files)
     })
@@ -259,7 +282,7 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<fs::FileE
     Ok(files)
 }
 
-/// The tabs to start with: last run's whose folders still exist, else the folder shown last, else Pictures.
+/// The tabs to start with: last run's whose folders still exist, else Pictures.
 // Async (off the window's thread): checking folders on a sleeping NAS can take seconds.
 #[tauri::command]
 async fn start_tabs(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<fs::SavedTabs, String> {
@@ -297,7 +320,7 @@ async fn cards() -> Vec<String> {
 
 /// The photos and videos on a card (or in a folder) to import, read like a folder's (see import.rs).
 #[tauri::command]
-async fn scan_card(source: String, state: State<'_, AppState>) -> Result<Vec<fs::FileEntry>, String> {
+async fn scan_card(source: String, state: State<'_, AppState>) -> Result<Vec<listing::FileEntry>, String> {
     let meta = state.meta;
     blocking(move || import::scan(Path::new(&source), meta)).await
 }
@@ -326,24 +349,18 @@ async fn import_files(pairs: Vec<(String, String)>, dng: Option<convert::Compres
     if pairs.iter().any(|(s, t)| !s.is_file() || !t.is_absolute()) {
         return Err("Some photos are no longer on the card.".into());
     }
-    if state.importing.swap(true, Ordering::SeqCst) {
-        return Err("An import is already running.".into());
-    }
-    if exe.is_some() && state.converting.swap(true, Ordering::SeqCst) {
-        state.importing.store(false, Ordering::SeqCst);
-        return Err("A conversion to DNG is already running. Wait for it, or choose Don't convert.".into());
-    }
+    let importing = Busy::take(&IMPORTING, "An import is already running.")?;
+    let converting = match exe {
+        Some(_) => Some(Busy::take(&CONVERTING, "A conversion to DNG is already running. Wait for it, or choose Don't convert.")?),
+        None => None,
+    };
     state.stop_import.store(false, Ordering::SeqCst);
     std::thread::spawn(move || {
-        let state = app.state::<AppState>();
-        import::run(&pairs, exe.as_ref().map(|(e, c)| (e.as_path(), *c)), &state.stop_import, |p| {
+        let _busy = (importing, converting);
+        import::run(&pairs, exe.as_ref().map(|(e, c)| (e.as_path(), *c)), &app.state::<AppState>().stop_import, |p| {
             let _ = app.emit("import-progress", p);
         });
         folder_changed(&app); // the open folder may be one the photos went to
-        if exe.is_some() {
-            state.converting.store(false, Ordering::SeqCst); // set by this import above
-        }
-        state.importing.store(false, Ordering::SeqCst);
     });
     Ok(())
 }
@@ -357,47 +374,52 @@ fn stop_import(state: State<'_, AppState>) {
 /// Converts raw files of one folder to DNG in the background, with `convert-progress` events; the originals move to
 /// an Originals subfolder. Only runs after the user confirmed in the app.
 #[tauri::command]
-async fn convert_to_dng(paths: Vec<String>, compression: convert::Compression, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+async fn convert_to_dng(paths: Vec<String>, compression: convert::Compression, app: tauri::AppHandle) -> Result<(), String> {
     let exe = convert::converter().ok_or(convert::MISSING)?;
     let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| fs::is_raw(p) && p.is_file()).collect();
     if files.iter().any(|f| f.parent() != files[0].parent()) {
         return Err("Pick raw files from one folder.".into());
     }
-    if state.converting.swap(true, Ordering::SeqCst) {
-        return Err("A conversion is already running.".into());
-    }
-    std::thread::spawn(move || {
-        convert::run(&exe, &files, compression, |p| {
-            let _ = app.emit("convert-progress", p);
-            folder_changed(&app); // new DNGs in, originals out: the open folder reloads
-        });
-        app.state::<AppState>().converting.store(false, Ordering::SeqCst);
-    });
+    let busy = Busy::take(&CONVERTING, "A conversion is already running.")?;
+    std::thread::spawn(move || run_convert(&app, busy, &exe, &files, compression));
     Ok(())
+}
+
+/// Converts `files` with `convert-progress` events, the open folder reloading as they go, and returns how it went.
+/// Waits till it's done: the command runs it in a thread of its own, Claude's tool waits for it.
+fn run_convert(app: &tauri::AppHandle, _busy: Busy, exe: &Path, files: &[PathBuf], compression: convert::Compression) -> convert::Progress {
+    let last = Mutex::new(convert::Progress::default());
+    convert::run(exe, files, compression, |p| {
+        let _ = app.emit("convert-progress", p);
+        folder_changed(app); // new DNGs in, originals out
+        *last.lock().unwrap() = p.clone();
+    });
+    last.into_inner().unwrap()
 }
 
 /// Exports photos as JPEG, PNG, WebP or AVIF files into `dest` in the background, once per row, with `export-progress`
 /// events.
 /// Never overwrites a file (see export.rs).
 #[tauri::command]
-async fn export_photos(paths: Vec<String>, rows: Vec<export::Row>, dest: String, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+async fn export_photos(paths: Vec<String>, rows: Vec<export::Row>, dest: String, app: tauri::AppHandle) -> Result<(), String> {
     if paths.is_empty() || rows.is_empty() {
         return Err("Nothing to export.".into());
     }
-    if state.exporting.swap(true, Ordering::SeqCst) {
-        return Err("An export is already running.".into());
-    }
+    let busy = Busy::take(&EXPORTING, "An export is already running.")?;
     let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    std::thread::spawn(move || {
-        export::run(convert::converter().as_deref(), &files, &rows, Path::new(&dest), |p| {
-            let _ = app.emit("export-progress", p);
-            if p.finished {
-                folder_changed(&app); // the Export folder may be new in the open folder
-            }
-        });
-        app.state::<AppState>().exporting.store(false, Ordering::SeqCst);
-    });
+    std::thread::spawn(move || run_export(&app, busy, &files, &rows, Path::new(&dest)));
     Ok(())
+}
+
+/// Exports with `export-progress` events and returns how it went; waits, as `run_convert` does.
+fn run_export(app: &tauri::AppHandle, _busy: Busy, files: &[PathBuf], rows: &[export::Row], dest: &Path) -> export::Progress {
+    let last = Mutex::new(export::Progress::default());
+    export::run(convert::converter().as_deref(), files, rows, dest, |p| {
+        let _ = app.emit("export-progress", p);
+        *last.lock().unwrap() = p.clone();
+    });
+    folder_changed(app); // the Export folder may be new in the open folder
+    last.into_inner().unwrap()
 }
 
 /// Windows' folder picker, opened at `start`; None when cancelled.
@@ -545,8 +567,9 @@ async fn style_info(app: tauri::AppHandle, state: State<'_, AppState>) -> Result
 async fn run_style(cmd: String, paths: Vec<String>, app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     let dirs = style_dirs(&app, &state);
     blocking(move || {
+        let _busy = Busy::take(&STYLING, "My Style is already running.")?;
         let _op = history::begin(if cmd == "clean" { "Remove style keywords" } else { "Apply my style" }); // learn writes nothing
-        let report = style::run(&cmd, &paths, &dirs, &app.state::<AppState>().styling, &|step| drop(app.emit("style-progress", step)));
+        let report = style::run(&cmd, &paths, &dirs, &|step| drop(app.emit("style-progress", step)));
         if cmd == "apply" {
             camera_raw::queue(paths.iter().map(PathBuf::from));
         }
@@ -663,16 +686,11 @@ pub fn run() {
             mcp::serve(app.handle().clone(), &local);
             app.manage(AppState {
                 watched: Mutex::default(),
-                meta: Box::leak(Box::new(fs::MetaCache::saved_in(cache.join("meta")))), // read on in the background
+                meta: Box::leak(Box::new(listing::MetaCache::saved_in(cache.join("meta")))), // read on in the background
                 thumbs,
-                converting: AtomicBool::new(false),
-                exporting: AtomicBool::new(false),
-                styling: AtomicBool::new(false),
-                importing: AtomicBool::new(false),
                 stop_import: AtomicBool::new(false),
                 clip: Mutex::default(),
                 config,
-                reload: Mutex::default(),
             });
             // The window is built here ("create": false in tauri.conf.json) so tauri dev's gets a WebView2 folder of its
             // own. On the installed app's folder both would run on one browser process, started by whichever opened
@@ -684,18 +702,7 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || watch::poll_changes(handle));
             preview::start_workers();
-            for _ in 0..download::PARALLEL {
-                let handle = app.handle().clone();
-                std::thread::spawn(move || {
-                    download::worker(&handle.state::<download::Queue>(), |event| {
-                        let finished = event.state != "downloading";
-                        let _ = handle.emit("download", event);
-                        if finished {
-                            folder_changed(&handle); // the open folder reloads and shows the file's previews
-                        }
-                    })
-                });
-            }
+            download::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

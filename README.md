@@ -38,11 +38,12 @@ Point the build output somewhere short first: `$env:CARGO_TARGET_DIR = 'C:\build
 
 The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`src/`) shows them.
 
-- `fs.rs`: drives, folders and files on disk, with what each photo says about itself (cached per file, and per folder
-  in the app's cache folder, so a folder opened before lists without reading its photos again; a new folder lists at
-  once and its photos follow as they're read, in name order), the
-  file-type table, safe writes (temp file renamed over) and the last open folder. Never opens an online-only file
-  (QSync/OneDrive placeholder): one read would download it first. Sidecars (`.xmp`, `.acr`, `.xmp.bak`) are never listed.
+- `fs.rs`: drives, folders, the file-type table, safe writes (temp file flushed, then renamed over), the hidden JSON
+  files Index keeps in a folder, and the open tabs. `listing.rs`: a folder's files with what each photo says about
+  itself (cached per file, and per folder in the app's cache folder, so a folder opened before lists without reading
+  its photos again; a new folder lists at once and its photos follow as they're read, in name order). Neither ever
+  opens an online-only file (QSync/OneDrive placeholder): one read would download it first. Sidecars (`.xmp`, `.acr`,
+  `.xmp.bak`) are never listed.
 - `tiff.rs`: the TIFF reader for DNG and raw files: previews (JPEG, JPEG XL tiles, Nikon's camera JPEGs) and EXIF,
   also EXIF inside JPEG files. `jpeg.rs`: JPEG segments, size, scaling and encoding. `dates.rs`: EXIF/XMP dates.
 - `video.rs`: `.mp4`/`.mov` length, frame rate, size, camera and capture date from the `moov` box (a Nikon's own tags
@@ -58,12 +59,20 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   the photo. Copy/paste settings goes by Camera Raw's own settings, in its panel groups, and masks one by
   one by name (they join the target's own); what belongs to one photo (crop, spot removal, masks, lens blur, geometry,
   AI Denoise) only pastes when ticked; the data tables a setting points to go with it. Presets save a set of ticks.
-- `convert.rs`: raw to DNG with Adobe DNG Converter; the original and its sidecars (`.xmp`, `.acr`, and the `.xmp.bak`
-  My Style keeps) move to `Originals\`. Three
+  A sidecar or JPEG whose XMP can't be read in full is never written over. `labels.rs`: ratings and labels for the
+  files that can't hold XMP (videos, PNG, PSD, PDF...), per folder in a hidden `.index-labels.json`.
+- `history.rs`: undo and redo for what Index writes into photos (rating, label, paste, reset, My Style), each photo's
+  XMP from before kept per operation; a photo changed since is left as it is. Photos opened in Camera Raw are
+  snapshotted first, so what was done there can be undone too. `camera_raw.rs`: fresh previews of photos whose Camera
+  Raw settings Index changed, from a renderer installed apart; without it the photos' own previews show.
+  `gpu_watch.rs`: notices when Camera Raw will start without its GPU after being cut off, and turns it back on.
+- `mcp.rs`: Index as an MCP server, so Claude can browse, see and edit photos in the open app; what it writes goes
+  through History like your own changes.
+- `convert.rs`: raw to DNG with Adobe DNG Converter; the original and its sidecars move to `Originals\`. Three
   compressions, picked in the Convert button's ▾ and in Get photos: rounded (`quantize.rs` rounds the raw values to
   steps of one noise sigma, from the DNG's NoiseProfile, then lossless JPEG XL: about a third of the raw file),
   lossless JPEG XL, or classic lossless JPEG for apps without JPEG XL.
-  `rename.rs`: batch rename by name stem, two-phase, sidecars and `.xmp.bak` along. `stacks.rs`: stacks per folder in a hidden `.index-stacks.json`,
+  `rename.rs`: batch rename by name stem, two-phase, sidecars along. `stacks.rs`: stacks per folder in a hidden `.index-stacks.json`,
   so QSync carries them along; `filters.rs`: the folder's filters, the same way (`.index-filters.json`). `photoshop.rs`: hands photos to Photoshop's own Image
   Processor over COM, the way Bridge does (`gFilesFromBridge`). `import.rs`: Get photos from a memory card: finds its photos
   (under DCIM), copies each where `src/dialogs/importPlan.ts` planned (never over a file), then DNG. `download.rs`:
@@ -74,7 +83,8 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   best-fitting edit, with each slider and named mask strength predicted per photo and corrected by the photos you
   already edited in the folder (temperature by those in the same light; a photo only brightened to judge it counts as
   unedited, and Apply redoes its own results you haven't touched); its memory is `style.json` in the settings folder.
-  In `style/`: `rules.rs`, what counts as an edit and which settings carry over (read from XMP); `features.rs`, how a
+  In `style/`: `rules.rs`, what counts as an edit, which settings carry over (read from XMP) and the keywords My
+  Style marks photos with; `model.rs`, what's predicted per photo and the look it gets; `features.rs`, how a
   photo measured before it was edited (its raw file's camera JPEG, a DNG's original in `Originals`); `predict.rs`,
   the per-slider model (k nearest photos blended with ridge regression, chosen by testing on your own edits);
   `clip.rs`, the image model it matches photos with (open_clip ViT-B/32, LAION-2B), run on the CPU; its weights come
@@ -91,19 +101,21 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
 
 In `src/`:
 
-- `api.ts`: the Rust commands and events. `store.ts`: the app's state, the actions that change it, the settings it
-  remembers, and its wiring to the backend's events. `hooks.ts`: listening to an event, an element's size.
+- `api.ts`: the Rust commands and events. `store.ts`: the app's state, the actions that change it and the settings it
+  remembers. `connect.ts`: its wiring to the backend's events (places, the tabs from last time, folder changes,
+  downloads, memory cards). `mcp.ts`: what Claude's tools see of the app, and showing what they did. `hooks.ts`:
+  listening to an event, an element's size.
 - `arrange.ts`: what the grid shows (filters, name order, stacks), search and type-to-select matching. `format.ts`: counts, sizes, names, paths and dates.
 - `actions.ts`: rate, label, copy/paste settings, stack, open, and the file tools with drag onto a folder.
   `keys.ts`: the app-wide shortcuts. `myStyle.ts`: My Style's runs, shared by its panel and the right-click menu.
   `layout.ts`: the panels' layout, saved in localStorage, and the ⋯ menu's panel list.
-- `components/`: the title bar (`Toolbar`, with `PathBar`, `LayoutMenu` and `WindowButtons`: the window has no
-  Windows frame), the Convert button, the Content footer, notices, right-click menu, loupe, photo, zoom, tooltips
-  (every `title` shows as a kit tooltip), and the shared menu items and progress bar.
-- `dialogs/`: paste, auto-stack, rename, and Get photos (`ImportDialog`, its `ImportGrid` and `SaveOptions`; the
-  folders and names it plans in `importPlan.ts`).
-- `panels/`: the dockview panels (Favorites, Folders, Filter, Content, Preview, Metadata, My Style, Export); the grid's
-  maths in `grid.ts`. `exportSize.ts`: the Export size field ("1x", "0.5x", "1600w", "1200h", "2048px").
+- `components/`: the title bar (`Tabs`, a tab per folder, over `Toolbar`, with `PathBar`, `LayoutMenu` and
+  `WindowButtons`: the window has no Windows frame), the Convert button, notices, right-click menu, loupe, photo,
+  zoom, tooltips (every `title` shows as a kit tooltip), and the shared menu items and progress bar.
+- `dialogs/`: paste, auto-stack, rename, History, Diagnostics, updates, and Get photos (`ImportDialog`, its
+  `ImportGrid` and `SaveOptions`; the folders and names it plans in `importPlan.ts`).
+- `panels/`: the dockview panels (Favorites, Folders, Filter, Content with its `StatusBar`, Preview, Metadata, My
+  Style, Export, Settings); the grid's maths in `grid.ts`. `exportSize.ts`: the Export size field ("1x", "0.5x", "1600w", "1200h", "2048px").
 - Tests sit next to the code as `*.test.ts`; `testing.ts` builds the file entries tests use.
 
 ## UI kit
@@ -114,10 +126,10 @@ Every style comes from the kit in `src/ui/`; `src/styles.css` only lays out Inde
   `--bg-3` menus and dialogs), text in three strengths, one lime `--accent`, status colours with a soft tint each,
   the Bridge label colours, type sizes, spacing (`--space-2` to `--space-24`, named by px), control heights, icon
   sizes, durations, layers, radii. That's the Dark theme; Neutral (mid grey) and
-  Light override it (`data-theme` on `<html>`), and so does the grey accent (`data-accent`). The ⋯ menu picks them.
+  Light override it (`data-theme` on `<html>`), and so does the grey accent (`data-accent`). Settings picks them.
 - `kit.css`: the components (button and status, field and select, search, slider, checkbox, pill, menu, dialog, card
   and tabs (dockview's panels use the same rules), table, list item with place icons and twisty, breadcrumbs, title
-  bar with window buttons, empty state, status bar, toast, tooltip, progress bar and group, label, note, section head,
+  bar (folder tabs, toolbar, window buttons), Settings panel, empty state, status bar, toast, tooltip, progress bar and group, label, note, section head,
   failure list, photo tile, scrollbars). Use these classes before adding CSS.
 - `kit/*.html`: one example per component. With `pnpm dev` (or `pnpm tauri dev`) running, open
   <http://localhost:1420/kit.html> to see them all, in each theme; the build leaves the page out.

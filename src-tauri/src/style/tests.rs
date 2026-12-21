@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use super::model::*;
 use super::*;
 
 /// Learn, Apply, Clean and Reset on copies of a real DNG (with its raw original) and raw file, with the image model;
@@ -26,11 +27,11 @@ fn learns_applies_and_forgets_on_copies() {
     let nef = copy(&nef, photos.join("20260420_0139.NEF"));
     // The DNG becomes an edit with a look of its own; the NEF has no sidecar, so it's unedited.
     let look = vec![Prop::Attr("crs:Exposure2012".into(), "+0.85".into()), Prop::Attr("crs:CropTop".into(), "0.2".into())];
-    xmp::update(&dng, |x| xmp::paste(x, &look, &["Basic tone".into(), "Crop".into()])).unwrap();
+    xmp::update(&dng, |x| xmp::paste(x, &look, &["Exposure".into(), "Crop".into()])).unwrap();
     let steps = std::cell::RefCell::new(Vec::new());
     let s = |cmd: &str, paths: &[&Path]| {
         let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-        run(cmd, &paths, &dirs, &AtomicBool::new(false), &|step| steps.borrow_mut().push(step)).unwrap()
+        run(cmd, &paths, &dirs, &|step| steps.borrow_mut().push(step)).unwrap()
     };
 
     let learned = s("learn", &[&photos]);
@@ -52,11 +53,11 @@ fn learns_applies_and_forgets_on_copies() {
     let again = s("apply", &[&nef]);
     assert!(again.contains("look of 20260818_0018.dng, redone") && !again.contains("skip"), "its own untouched output is redone: {again}");
     assert!(s("learn", &[&photos]).starts_with("Learned 0 "), "unreviewed output isn't learned");
-    xmp::update(&nef, |x| xmp::paste(x, &[Prop::Attr("crs:Contrast2012".into(), "+10".into())], &["Basic tone".into()])).unwrap();
+    xmp::update(&nef, |x| xmp::paste(x, &[Prop::Attr("crs:Contrast2012".into(), "+10".into())], &["Contrast".into()])).unwrap();
     assert!(s("apply", &[&nef]).contains("skip 20260420_0139.NEF: already edited"), "never overwrites an edit");
-    xmp::update(&nef, |x| rules::keywords_changed(x, &[DENOISE], &[])).unwrap();
+    xmp::update(&nef, |x| rules::keywords_changed(x, &[rules::DENOISE], &[])).unwrap();
     assert!(s("clean", &[&nef, &dng]).ends_with("Removed helper keywords from 1 photo(s)."));
-    assert!(!std::fs::read_to_string(nef.with_extension("xmp")).unwrap().contains(DENOISE));
+    assert!(!std::fs::read_to_string(nef.with_extension("xmp")).unwrap().contains(rules::DENOISE));
     assert_eq!(info(&dirs).unwrap().learned, 1);
     assert!(s("reset", &[]).starts_with("Forgot 1 learned photo(s)."));
     assert_eq!((info(&dirs).unwrap().learned, load(&dirs.memory).unwrap().applied.len()), (0, 1));
@@ -64,7 +65,7 @@ fn learns_applies_and_forgets_on_copies() {
     // A photo only brightened to judge it is no edit: Learn skips it, Apply replaces it. Apply reads the edited photos
     // in the folder first, and says so without sounding like a Learn.
     std::fs::remove_file(nef.with_extension("xmp")).unwrap();
-    xmp::update(&nef, |x| xmp::paste(x, &[Prop::Attr("crs:Exposure2012".into(), "+2.00".into())], &["Basic tone".into()])).unwrap();
+    xmp::update(&nef, |x| xmp::paste(x, &[Prop::Attr("crs:Exposure2012".into(), "+2.00".into())], &["Exposure".into()])).unwrap();
     assert!(s("learn", &[&nef]).starts_with("Learned 0 "), "not your style");
     let applied = s("apply", &[&nef]);
     assert!(applied.contains("First read the 1 photo(s) you edited in this folder") && applied.ends_with("Applied your style to 1 photo(s)."), "{applied}");
@@ -244,7 +245,7 @@ fn real_folders() {
     let dirs = Dirs { memory: std::env::var_os("STYLE_MEMORY").map_or(dir.join("style.json"), PathBuf::from), models };
     for (cmd, path) in [("learn", learn), ("apply", apply)] {
         let start = Instant::now();
-        let report = run(cmd, &[path.to_string_lossy().into_owned()], &dirs, &AtomicBool::new(false), &|_| ()).unwrap();
+        let report = run(cmd, &[path.to_string_lossy().into_owned()], &dirs, &|_| ()).unwrap();
         eprintln!("{report}\n{cmd}: {:.1} s", start.elapsed().as_secs_f64());
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -261,7 +262,7 @@ fn evaluate_on_library() {
     let models = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap()).join(r"com.jessemogensen.index\models");
     let dirs = Dirs { memory: memory.into(), models };
     let start = Instant::now();
-    let report = run("learn", &folder.to_string_lossy().split(';').map(str::to_string).collect::<Vec<_>>(), &dirs, &AtomicBool::new(false), &|_| ()).unwrap();
+    let report = run("learn", &folder.to_string_lossy().split(';').map(str::to_string).collect::<Vec<_>>(), &dirs, &|_| ()).unwrap();
     let mut skips: BTreeMap<String, usize> = BTreeMap::new();
     for l in report.lines().filter_map(|l| l.strip_prefix("skip ")) {
         *skips.entry(l.split_once(": ").map_or(l, |(_, why)| why).to_string()).or_default() += 1;

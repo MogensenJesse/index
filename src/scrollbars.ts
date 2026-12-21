@@ -130,13 +130,17 @@ export function initScrollbars(): void {
     if (root instanceof HTMLElement && root.matches("[data-scrollbar]")) attach(root);
     for (const el of root.querySelectorAll<HTMLElement>("[data-scrollbar]")) attach(el);
   };
+  // Panes that come, and panes that become scrollable (React adds data-scrollbar to a div that was an empty state).
   new MutationObserver((records) => {
-    for (const record of records) for (const node of record.addedNodes) if (node instanceof HTMLElement) scan(node);
+    for (const record of records) {
+      if (record.type === "attributes") scan(record.target as HTMLElement);
+      else for (const node of record.addedNodes) if (node instanceof HTMLElement) scan(node);
+    }
     for (const [el, detach] of attached)
-      if (!el.isConnected) {
+      if (!el.isConnected || !el.hasAttribute("data-scrollbar")) {
         detach();
         attached.delete(el);
       }
-  }).observe(document.body, { childList: true, subtree: true });
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-scrollbar"] });
   scan(document.body);
 }

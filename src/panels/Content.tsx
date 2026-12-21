@@ -5,10 +5,10 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { chosenPaths, dragOver, dropOn, endDrag, openFiles, startDrag } from "../actions";
 import { nextIndex, typeAhead } from "../arrange";
-import { StatusBar, TILE_MAX, TILE_MIN } from "../components/StatusBar";
+import { StatusBar } from "./StatusBar";
 import { useSize } from "../hooks";
 import { chosenNow, isOutdated, useApp, useArranged, useGridItems } from "../store";
-import { GAP, PAD, gridLayout } from "./grid";
+import { GAP, PAD, TILE_MAX, TILE_MIN, gridLayout } from "./grid";
 import { FolderTile, Tile } from "./Tile";
 import { useDragSelect } from "./useDragSelect";
 
@@ -114,15 +114,6 @@ export default function Content() {
       return;
     }
     s.select(items, i, e.shiftKey ? "range" : e.ctrlKey ? "toggle" : "single");
-    // A collapsed stack is selected whole, so convert, rating and paste act on every photo in it.
-    if (e.shiftKey) return s.selectPaths([...useApp.getState().selected].flatMap(membersOf));
-    const members = isFolder(i) ? [] : membersOf(items[i].path);
-    if (members.length > 1) {
-      const next = new Set(useApp.getState().selected);
-      const on = next.has(items[i].path);
-      members.forEach((p) => (on ? next.add(p) : next.delete(p)));
-      s.selectPaths(next);
-    }
   }
 
   function onContextMenu(e: React.MouseEvent) {
@@ -135,10 +126,7 @@ export default function Content() {
       return s.setMenu({ x: e.clientX, y: e.clientY, here: true });
     }
     // Like Explorer: right-clicking outside the selection selects that item first.
-    if (!selected.has(items[i].path)) {
-      s.select(items, i, "single");
-      if (!isFolder(i)) s.selectPaths(membersOf(items[i].path));
-    }
+    if (!selected.has(items[i].path)) s.select(items, i, "single");
     s.setMenu({ x: e.clientX, y: e.clientY });
   }
 
@@ -147,10 +135,7 @@ export default function Content() {
     if (i < 0) return e.preventDefault();
     const s = useApp.getState();
     // Like Explorer: dragging an item outside the selection takes that item alone.
-    if (!selected.has(items[i].path)) {
-      s.select(items, i, "single");
-      if (!isFolder(i)) s.selectPaths(membersOf(items[i].path));
-    }
+    if (!selected.has(items[i].path)) s.select(items, i, "single");
     startDrag(e, chosenPaths());
   }
 

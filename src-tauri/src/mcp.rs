@@ -365,7 +365,7 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
         "list_photos" => {
             let folder = args["folder"].as_str().map(String::from).or_else(|| VIEW.lock().unwrap().folder.clone());
             let folder = folder.ok_or("No folder: pass one, or open one in Index.")?;
-            let files = fs::list(Path::new(&folder), state.meta).map_err(|e| e.to_string())?;
+            let files = crate::listing::list(Path::new(&folder), state.meta).map_err(|e| e.to_string())?;
             let stacks = stacks::load(Path::new(&folder)).unwrap_or_default();
             let media: Vec<_> = files.iter().filter(|f| f.media).collect();
             let offset = args["offset"].as_u64().unwrap_or(0) as usize;
@@ -414,8 +414,7 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
         }
         "get_settings" => {
             let path = args["path"].as_str().ok_or("Pass path.")?;
-            let x = xmp::read(Path::new(path))?.unwrap_or_default();
-            let settings = if x.is_empty() { Vec::new() } else { xmp::develop(&x)? };
+            let settings = xmp::develop_of(Path::new(path))?;
             let values: serde_json::Map<String, Value> = settings
                 .iter()
                 .filter_map(|p| match p {
@@ -430,29 +429,19 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
         "set_rating_label" => {
             let paths = photos(args)?;
             let (rating, label) = (args["rating"].as_i64(), args["label"].as_str().map(String::from));
-            let mut what = Vec::new();
-            match rating {
-                None => {}
-                Some(-1) => what.push("Rejected".to_string()),
-                Some(r) if (0..=5).contains(&r) => what.push(format!("Rating {}", "★".repeat(r as usize))),
-                Some(r) => return Err(format!("Rating {r} is out of range: -1 to 5.")),
+            if let Some(l) = label.as_deref().filter(|l| !l.is_empty() && !LABELS.contains(l)) {
+                return Err(format!("{l} isn't a label: {}.", LABELS.join(", ")));
             }
-            match label.as_deref() {
-                None => {}
-                Some("") => what.push("No label".into()),
-                Some(l) if LABELS.contains(&l) => what.push(format!("Label {l}")),
-                Some(l) => return Err(format!("{l} isn't a label: {}.", LABELS.join(", "))),
-            }
+            let what = crate::describe(rating, label.as_deref())?;
             if what.is_empty() {
                 return Err("Pass a rating, a label or both.".into());
             }
             let failed = block_on(crate::set_meta(paths.clone(), rating, label))?;
-            did(app, format!("{} on {}", what.join(", "), plural(paths.len(), "photo")), &failed, true)
+            did(app, format!("{what} on {}", plural(paths.len(), "photo")), &failed, true)
         }
         "paste_settings" => {
             let from = args["from"].as_str().ok_or("Pass from: the photo to copy settings from.")?;
-            let x = xmp::read(Path::new(from))?.unwrap_or_default();
-            let settings = if x.is_empty() { Vec::new() } else { xmp::develop(&x)? };
+            let settings = xmp::develop_of(Path::new(from))?;
             if settings.is_empty() {
                 return Err("That photo has no Camera Raw settings to copy.".into());
             }
@@ -542,18 +531,9 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
                 return Err("Pass rows (sizes and formats), or set up Index's Export panel.".into());
             }
             let dest = dest.unwrap_or_else(|| one_folder(&paths[..1]).map(|f| f.join("Export").to_string_lossy().into_owned()).unwrap_or_default());
-            if state.exporting.swap(true, Ordering::SeqCst) {
-                return Err("An export is already running.".into());
-            }
-            let last = Mutex::new(export::Progress::default());
+            let busy = crate::Busy::take(&crate::EXPORTING, "An export is already running.")?;
             let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-            export::run(convert::converter().as_deref(), &files, &rows, Path::new(&dest), |p| {
-                let _ = app.emit("export-progress", p);
-                *last.lock().unwrap() = p.clone();
-            });
-            state.exporting.store(false, Ordering::SeqCst);
-            crate::folder_changed(app);
-            let p = last.into_inner().unwrap();
+            let p = crate::run_export(app, busy, &files, &rows, Path::new(&dest));
             did(app, format!("Exported {} of {} to {}", p.done, plural(p.total, "photo"), p.dest), &p.failed, false)
         }
         "convert_to_dng" => {
@@ -567,18 +547,9 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
                 Some(c) => serde_json::from_value(c.clone()).map_err(|e| e.to_string())?,
                 None => VIEW.lock().unwrap().dng_compression.unwrap_or_default(),
             };
-            if state.converting.swap(true, Ordering::SeqCst) {
-                return Err("A conversion is already running.".into());
-            }
-            let last = Mutex::new(convert::Progress::default());
+            let busy = crate::Busy::take(&crate::CONVERTING, "A conversion is already running.")?;
             let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-            convert::run(&exe, &files, compression, |p| {
-                let _ = app.emit("convert-progress", p);
-                crate::folder_changed(app);
-                *last.lock().unwrap() = p.clone();
-            });
-            state.converting.store(false, Ordering::SeqCst);
-            let p = last.into_inner().unwrap();
+            let p = crate::run_convert(app, busy, &exe, &files, compression);
             let mut said = format!("Converted {} of {} to DNG; the raw files are in the Originals folder", p.done, plural(p.total, "file"));
             if !p.ai.is_empty() {
                 said += &format!(". {} had AI edits Camera Raw must update", plural(p.ai.len(), "photo"));

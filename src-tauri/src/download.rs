@@ -13,7 +13,7 @@ use crate::fs::{is_local, online_only};
 /// Downloads at once. Measured through QSync's relay (away from home): 1 at a time 0.27 MB/s, 4 at once 0.44,
 /// 8 at once 0.50, but then each photo took 20 s instead of 4. Three keeps most of the gain and photos still
 /// appear soon.
-pub const PARALLEL: usize = 3;
+const PARALLEL: usize = 3;
 
 #[derive(Default)]
 pub struct Queue {
@@ -57,6 +57,24 @@ pub struct Event {
     pub path: String,
     /// "downloading", then "done" or "failed".
     pub state: &'static str,
+}
+
+/// Starts the `PARALLEL` workers, which tell the page how each download goes (`download` events); the open folder
+/// reloads as each one ends, to show the file's previews.
+pub fn start(app: &tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    for _ in 0..PARALLEL {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            worker(&app.state::<Queue>(), |event| {
+                let finished = event.state != "downloading";
+                let _ = app.emit("download", event);
+                if finished {
+                    crate::folder_changed(&app);
+                }
+            })
+        });
+    }
 }
 
 /// Runs for the app's lifetime on its own thread (`PARALLEL` of them), taking files from `queue` and telling

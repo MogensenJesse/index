@@ -72,9 +72,9 @@ function Actual({ file, src, spot, onExit }: { file: FileEntry; src: string; spo
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      // Not the Esc of a dialog, a menu or a text field.
+      // Not the Esc of a dialog, a menu or a text field, nor in the loupe, which handles its own.
       const s = useApp.getState();
-      if (e.key !== "Escape" || s.dialog || s.menu || (e.target instanceof Element && e.target.closest("input, textarea, select"))) return;
+      if (e.key !== "Escape" || s.loupe || s.dialog || s.menu || (e.target instanceof Element && e.target.closest("input, textarea, select"))) return;
       e.preventDefault();
       onExit();
     };

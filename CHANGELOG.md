@@ -7,6 +7,20 @@
 - **Next photo after rating**: turn it on in Settings, and rating or labelling one photo moves on to the next; with several selected, the selection stays
 - **Preview cache**: choose how much room the previews Index keeps may take, from 2 to 20 GB (5 by default), and see how much they take now; past the limit, the ones you looked at longest ago are deleted, and Empty cache deletes them all
 
+### Changed
+- **My Style** no longer leaves backup files next to your photos: History already keeps what Apply replaced, and Ctrl+Z puts it back
+- **Online-only photos**: rating or labelling a DNG, JPEG or TIFF that's still in the cloud asks you to download it first, instead of downloading it while every other change waits
+
+### Fixes
+- **Batch rename and Auto-stack** act on the folder they were opened on, even when you press back or forward while they're open
+- **Safer writes**: a sidecar or JPEG whose metadata can't be read in full is no longer written over, and a photo is no longer lost when the power goes out while Index writes into it
+- **Ratings and labels** of videos, PSDs and other files no longer show those of a raw photo with the same name, rating one no longer makes Index read the others again, and a deleted file's rating no longer passes to a new file with its name
+- **My Style** no longer stays "already running" after an error, nor fails on some mixes of shoots; Convert and Export recover the same way
+- **Loupe**: Esc in a zoomed photo goes back to fit, and a second Esc closes the loupe
+- **Paste settings** shows the masks of the photo you copied from last, not the one before
+- **Stacks**: arrow keys select a collapsed stack's photos, as a click does; renaming keeps photos with accented names in their stack
+- **Grid and panels**: JPEG thumbnails in wide colour spaces (Display P3, Adobe RGB) keep their colours, Metadata, Filter, My Style and Favorites get their scrollbar, and tooltips no longer show old text
+
 ## v0.5.0
 
 ### New

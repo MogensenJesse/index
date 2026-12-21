@@ -179,7 +179,7 @@ button.pill:hover { filter: brightness(1.12); }
 .tab-row { position: relative; z-index: 1; display: flex; align-items: center; height: 44px; padding-left: var(--space-16); }
 .tab-row .logo { align-self: flex-end; width: 18px; height: 18px; margin-bottom: 11px; pointer-events: none; }
 /* 1px into the toolbar's top edge, which the tab in front covers; padded for that tab's flared corners. */
-.tab-row .tabs { align-self: stretch; align-items: flex-end; gap: var(--space-2); height: auto; min-width: 0; margin-bottom: -1px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
+.folder-tabs { display: flex; align-self: stretch; align-items: flex-end; gap: var(--space-2); min-width: 0; margin-bottom: -1px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
 .tab-row .new-tab { align-self: flex-end; margin-bottom: 6px; }
 .tab-row .drag { flex: 1; align-self: stretch; min-width: 48px; }
 .tab-row .window-buttons { margin-left: 0; }
@@ -267,17 +267,16 @@ button.pill:hover { filter: brightness(1.12); }
 .dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .dialog h2 { margin: 0 0 var(--space-6); font-size: var(--text-title-sm); line-height: 18px; font-weight: 600; font-variation-settings: "GEOM" 100; }
 .dialog p { margin: 0 0 var(--space-12); color: var(--text-2); font-size: var(--text-small); line-height: 16px; }
-.dialog label { display: flex; align-items: center; gap: var(--space-8); }
+.dialog label, .settings-panel label { display: flex; align-items: center; gap: var(--space-8); }
 .dialog label + p { margin-top: var(--space-12); }
 .dialog .row { display: flex; align-items: center; gap: var(--space-10); margin-top: var(--space-12); }
-.dialog .checks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8) var(--space-16); margin: 0 0 var(--space-6); }
 /* Checkboxes in groups: a group's box ticks its own, which unfold (twisty) indented below it, under its box. Groups sit
    in 3 fixed columns in a box of fixed height, so unfolding one moves nothing but what is below it, and the dialog
    keeps its size: what doesn't fit scrolls. */
-.dialog .checks.tree {
+.dialog .checks {
   display: grid; grid-template-columns: repeat(3, 1fr); align-items: start; gap: 0 var(--space-16);
   height: 340px; overflow-y: auto; /* 6 folded groups a column, and one of 6 settings unfolded */
-  margin-top: var(--space-20); /* apart from the row above, as the actions are below */
+  margin: var(--space-20) 0 var(--space-6); /* apart from the row above, as the actions are below */
 }
 .check-column { display: grid; }
 .check-group { display: grid; gap: var(--space-6); padding-bottom: var(--space-12); }
@@ -286,6 +285,10 @@ button.pill:hover { filter: brightness(1.12); }
 .dialog .row > form.row { margin: 0; }
 .dialog-actions { display: flex; align-items: center; gap: var(--space-8); margin-top: var(--space-20); }
 .dialog .note.error { margin-top: var(--space-10); }
+
+/* Settings panel: a column of sections, each a caption over its controls (labels as in dialogs, above). */
+.settings-panel { display: flex; flex-direction: column; gap: var(--space-16); padding: var(--space-12); }
+.settings-panel section { display: grid; gap: var(--space-8); justify-items: start; }
 
 /* Card: a panel's surface, its tabs quiet pills in the head; the focused card's active tab is lime. The app's panels
    are dockview's (.dv-*), drawn by the same rules: the theme below hands it the kit's colours. */
@@ -338,7 +341,8 @@ button.pill:hover { filter: brightness(1.12); }
 }
 .list-item:hover { background: var(--hover); }
 .list-item.current { background: var(--accent-soft); }
-.list-item .value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A row's text that takes the room left and ends in … when it doesn't fit. */
+.value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-item .count { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2);
   font-size: var(--text-small); font-variant-numeric: tabular-nums; }
 /* A drive's or known folder's icon in its colour; empty for a plain folder, keeping names in line. */

@@ -4,7 +4,7 @@ import { GLYPH, Icon } from "../icons";
 import { PANEL_LIST, isOpen, resetLayout, togglePanel } from "../layout";
 import { useApp } from "../store";
 import { checkForUpdate, useUpdates } from "../updates";
-import { TickItem } from "./Menu";
+import { MenuItem, TickItem } from "./Menu";
 
 export function LayoutMenu() {
   // Bumped when the menu opens: panel checkmarks live outside React.
@@ -17,7 +17,7 @@ export function LayoutMenu() {
           <TickItem key={p.id} checked={isOpen(p.id)} onClick={() => (togglePanel(p.id), rerender())}>{p.title}</TickItem>
         ))}
         <hr className="menu-sep" />
-        <button className="menu-item" onClick={() => (resetLayout(), rerender())}>Reset layout</button>
+        <MenuItem onClick={() => (resetLayout(), rerender())}>Reset layout</MenuItem>
         <hr className="menu-sep" />
         <UpdateItems />
       </div>
@@ -32,11 +32,11 @@ function UpdateItems() {
     <>
       <div className="menu-label">Index {version}</div>
       {update ? (
-        <button className="menu-item" onClick={() => useApp.getState().setDialog("update")}>Update to {update.version}…</button>
+        <MenuItem onClick={() => useApp.getState().setDialog("update")}>Update to {update.version}…</MenuItem>
       ) : (
-        <button className="menu-item" disabled={checking} onClick={() => checkForUpdate(false)}>{checking ? "Looking for updates…" : "Check for updates"}</button>
+        <MenuItem disabled={checking} onClick={() => checkForUpdate(false)}>{checking ? "Looking for updates…" : "Check for updates"}</MenuItem>
       )}
-      <button className="menu-item" onClick={() => useApp.getState().setDialog("diagnostics")}>Diagnostics…</button>
+      <MenuItem onClick={() => useApp.getState().setDialog("diagnostics")}>Diagnostics…</MenuItem>
     </>
   );
 }

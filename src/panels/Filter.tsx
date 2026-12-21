@@ -55,7 +55,7 @@ export default function Filter() {
               return (
                 <button
                   key={value}
-                  className="list-item filter-row"
+                  className="list-item"
                   role="checkbox"
                   aria-checked={on}
                   onClick={() => toggleFilter(facet, value)}

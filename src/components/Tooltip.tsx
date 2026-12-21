@@ -1,5 +1,6 @@
 // Tooltips in the kit's style for every element with a title, instead of Windows' own. On the first hover the title
-// moves to data-tip (so the native tip never starts) and stays the element's accessible name or description.
+// moves to data-tip (an empty title is left, so the native tip never starts) and stays the element's accessible name
+// or description.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -24,11 +25,16 @@ function hasText(el: Element): boolean {
   return [...el.childNodes].some((n) => (n instanceof Element ? !n.hasAttribute("aria-hidden") && hasText(n) : !!n.textContent?.trim()));
 }
 
-/** Moves `el`'s title to data-tip; screen readers keep it as its name (icon-only) or description. */
+/** Moves `el`'s title to data-tip; screen readers keep it as its name (icon-only) or description. A title React has
+ * taken away since (the empty one left is gone) takes its tip along. */
 function adopt(el: Element) {
   const title = el.getAttribute("title");
-  if (title === null) return;
-  el.removeAttribute("title");
+  if (title === "") return;
+  if (title === null) {
+    for (const a of ["data-tip", el.getAttribute("data-tip-aria") ?? "data-tip"]) el.removeAttribute(a);
+    return;
+  }
+  el.setAttribute("title", "");
   el.setAttribute("data-tip", title);
   const aria = el.getAttribute("data-tip-aria") ?? (el.hasAttribute("aria-label") ? null : hasText(el) ? "aria-description" : "aria-label");
   if (aria) el.setAttribute("data-tip-aria", aria), el.setAttribute(aria, title);

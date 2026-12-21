@@ -219,6 +219,7 @@ pub fn paste(hwnd: isize, dest: &Path) -> Result<String, String> {
 pub fn delete(hwnd: isize, paths: &[PathBuf], permanent: bool) -> Result<String, String> {
     let flags = if permanent { 0 } else { FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING };
     let done = shell(hwnd, FO_DELETE, paths, None, flags)?;
+    let _ = crate::labels::forget(paths.iter().filter(|p| crate::xmp::in_folder(p)).cloned());
     let n = items(paths);
     Ok(match (done, permanent) {
         (false, _) => "Nothing deleted: cancelled".into(),

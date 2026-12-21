@@ -83,8 +83,8 @@ fn parse(moov: &[u8]) -> Option<Video> {
     if gopro && v.camera.is_none() {
         v.camera = Some("GoPro".into());
     }
-    let local = text("created").map(|d| d.replacen(':', "-", 2)).or_else(|| text("com.apple.quicktime.creationdate"));
-    v.created = local.and_then(|d| Some(d.get(..19)?.replace('T', " "))).or_else(|| {
+    let apple = || Some(text("com.apple.quicktime.creationdate")?.get(..19)?.replace('T', " "));
+    v.created = text("created").and_then(|d| dates::exif(&d)).or_else(apple).or_else(|| {
         let unix = since_1904.checked_sub(2_082_844_800).filter(|&u| u > 0)?; // seconds from 1904 to 1970
         if gopro { Some(dates::iso(unix as i64)[..19].replace('T', " ")) } else { dates::local(unix) }
     });

@@ -15,9 +15,6 @@ use vips_pipeline::{Fit, ImageFormat, Output, Profile, Source};
 use crate::fs::{self, name};
 use crate::{convert, tiff};
 
-/// Files per DNG Converter run, as in convert.rs; each run's photos are then exported side by side.
-const BATCH: usize = 8;
-
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
@@ -164,7 +161,17 @@ pub fn run(exe: Option<&Path>, files: &[PathBuf], rows: &[Row], dest: &Path, rep
         // slowest photo of a batch.
         let (raws, others): (Vec<_>, Vec<_>) = files.iter().zip(&names).partition(|(f, _)| fs::is_raw(f));
         pool(&others);
-        for batch in raws.chunks(BATCH) {
+        // As many as Convert runs at once; two of the same name (from two folders) never in one run: their DNGs would
+        // share a name in the temp folder.
+        let stem = |f: &PathBuf| f.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+        let mut batches: Vec<Vec<_>> = Vec::new();
+        for r in raws {
+            match batches.last_mut() {
+                Some(b) if b.len() < convert::BATCH && !b.iter().any(|&(f, _)| stem(f) == stem(r.0)) => b.push(r),
+                _ => batches.push(vec![r]),
+            }
+        }
+        for batch in &batches {
             if let Some(exe) = exe
                 && std::fs::create_dir_all(&temp).is_ok()
             {

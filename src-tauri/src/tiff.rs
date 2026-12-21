@@ -10,7 +10,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::fs::{open_random, read_up_to};
-use crate::{bad, dates, jpeg, xmp};
+use crate::{bad, dates, jpeg};
 
 /// Raw files' camera JPEGs: offset and length in tags 513/514, the size only in the JPEG itself.
 const OLD_JPEG: u32 = 6;
@@ -145,11 +145,7 @@ impl Tiff {
         Some(v.collect())
     }
     fn rational(&mut self, ifd: &Ifd, tag: u16) -> Option<f64> {
-        let &(pos, signed) = ifd.rats.get(&tag)?;
-        let b = self.bytes(pos, 8).ok()?;
-        let (n, d) = (self.u32(&b), self.u32(&b[4..]));
-        let (n, d) = if signed { (n as i32 as f64, d as i32 as f64) } else { (n as f64, d as f64) };
-        (d != 0.0).then(|| n / d)
+        self.rationals(ifd, tag, 1)?.first().copied().filter(|v| !v.is_nan())
     }
     /// Width and height from the frame header of the JPEG at `off`.
     fn jpeg_size(&mut self, off: u64) -> Option<(u32, u32)> {
@@ -186,14 +182,8 @@ fn exif(t: &mut Tiff, ifd0: &Ifd) -> Exif {
         compensation: t.rational(&e, 37380),
         iso: e.one(34855),
         focal_length: t.rational(&e, 37386),
-        created: t.text(&e, 36867, 32).and_then(|s| exif_date(&s)),
+        created: t.text(&e, 36867, 32).and_then(|s| dates::exif(&s)),
     }
-}
-
-/// EXIF's "YYYY:MM:DD HH:MM:SS" as "YYYY-MM-DD HH:MM:SS"; None for anything else. Read by character boundaries: a
-/// broken byte from the camera arrives as a several-byte character.
-fn exif_date(s: &str) -> Option<String> {
-    Some(format!("{}-{}-{} {}", s.get(0..4)?, s.get(5..7)?, s.get(8..10)?, s.get(11..19)?))
 }
 
 /// What the camera measured besides the picture, for My Style: whether the flash fired, and the white balance it shot
@@ -262,11 +252,8 @@ pub struct Info {
     pub orientation: u32,
     /// When the previews were rendered (unix seconds), if the file says.
     pub rendered: Option<u64>,
-    /// From the file's XMP, only read when asked for (else 0 and none).
-    pub rating: i64,
-    pub label: Option<String>,
-    /// Marked for Camera Raw to update its AI edits (see style::needs_ai_update).
-    pub ai_update: bool,
+    /// The file's XMP, only read when asked for (else empty).
+    pub xmp: String,
     /// Camera, exposure and capture time: a converted DNG's file date is the conversion date, so sorting by date
     /// and stacks need the EXIF one.
     pub exif: Exif,
@@ -333,9 +320,7 @@ pub fn info(path: &Path, with_xmp: bool) -> io::Result<Info> {
     let previews = previews(&mut t, &ifd0)?;
     let rendered = t.text(&ifd0, PREVIEW_DATE, 64).and_then(|s| dates::parse_iso(&s));
     let xmp = if with_xmp { t.text(&ifd0, XMP, 16 << 20).unwrap_or_default() } else { String::new() };
-    let (rating, label) = xmp::rating_label(&xmp);
-    let ai_update = crate::style::needs_ai_update(&xmp);
-    Ok(Info { previews, orientation: ifd0.one(274).unwrap_or(1), rendered, rating, label, ai_update, exif: exif(&mut t, &ifd0) })
+    Ok(Info { previews, orientation: ifd0.one(274).unwrap_or(1), rendered, xmp, exif: exif(&mut t, &ifd0) })
 }
 
 /// A photo's preview to show: the smallest whose long edge is at least `edge` (the largest if none is).
@@ -404,13 +389,6 @@ fn decode_jxl(bytes: &[u8]) -> io::Result<(usize, usize, Vec<u8>)> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn exif_dates() {
-        assert_eq!(exif_date("2026:08:18 20:57:31").as_deref(), Some("2026-08-18 20:57:31"));
-        assert_eq!(exif_date("20\u{FFFD}6:08:18 20:57:31"), None, "a broken byte, no crash");
-        assert_eq!(exif_date("2026:08"), None);
-    }
-
     /// A NEF's two camera JPEGs (no size tags: read from the JPEG) and its EXIF; skipped where it isn't on this PC.
     #[test]
     #[ignore = "needs the test photos (INDEX_TEST_RAW)"]
@@ -462,7 +440,7 @@ mod tests {
         // A 256 px JPEG and a 1024 px JPEG XL ("Medium" previews); the fast-load-data proxies are left out.
         assert_eq!(sizes, [(256, false), (1024, true)], "{:?}", i.previews);
         assert_eq!((i.orientation, i.rendered), (1, dates::parse_iso("2025-08-04T11:16:31+02:00")));
-        assert_eq!(i.label.as_deref(), Some("Review"));
+        assert_eq!(crate::xmp::rating_label(&i.xmp).1.as_deref(), Some("Review"));
         for (edge, name) in [(256, "256"), (2048, "largest")] {
             let jpg = jpeg(&dng, edge).unwrap();
             assert_eq!(&jpg[..2], [0xFF, 0xD8], "not a JPEG");

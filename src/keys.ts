@@ -19,8 +19,8 @@ function onKey(e: KeyboardEvent) {
   const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1];
   // Navigation works everywhere; editing shortcuts not while typing or in a dialog. F5 and Ctrl+R do nothing (the
   // folder watcher keeps the grid current) but must never reload the page.
-  if (e.altKey && e.key === "ArrowLeft") s.goBack();
-  else if (e.altKey && e.key === "ArrowRight") s.goForward();
+  if (e.altKey && e.key === "ArrowLeft" && !s.dialog) s.goBack();
+  else if (e.altKey && e.key === "ArrowRight" && !s.dialog) s.goForward();
   else if (e.key === "F5" || (e.ctrlKey && e.key === "r")) {
     // swallowed
   } else if (e.ctrlKey && letter === "f") {
@@ -66,12 +66,14 @@ function onKey(e: KeyboardEvent) {
 /** The mouse's back (3) and forward (4) buttons, like Alt+Left/Right; a middle-click on a folder (data-folder: the
  * tree, Favorites, a tile, a crumb) opens it in a new tab. */
 function onMouse(e: MouseEvent) {
+  const s = useApp.getState();
   const folder = e.button === 1 && e.target instanceof Element ? e.target.closest<HTMLElement>("[data-folder]")?.dataset.folder : undefined;
-  if (e.button === 3) useApp.getState().goBack();
-  else if (e.button === 4) useApp.getState().goForward();
-  else if (folder) useApp.getState().newTab(folder);
-  else return;
+  if (e.button !== 3 && e.button !== 4 && !folder) return;
   e.preventDefault();
+  if (s.dialog) return; // a dialog works on the folder under it
+  if (e.button === 3) s.goBack();
+  else if (e.button === 4) s.goForward();
+  else if (folder) s.newTab(folder);
 }
 
 /** No autoscroll under a middle-click, as in Explorer: it would start under every click that opens a tab. */

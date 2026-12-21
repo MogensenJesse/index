@@ -75,7 +75,7 @@ export const api = {
   places: () => invoke<Places>("places"),
   subfolders: (path: string) => invoke<Folder[]>("subfolders", { path }),
   listFiles: (path: string) => invoke<FileEntry[]>("list_files", { path }),
-  /** The tabs from last time whose folders are still there (else the last folder, or Pictures), and the one in front. */
+  /** The tabs from last time whose folders are still there (else Pictures), and the one in front. */
   startTabs: () => invoke<SavedTabs>("start_tabs"),
   saveTabs: (tabs: SavedTabs) => invoke<void>("save_tabs", { tabs }),
   /** Deletes the previews Index keeps that were used longest ago, until the rest fit in `gb` GB (0: all of them). */

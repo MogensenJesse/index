@@ -109,12 +109,18 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
     let ext = fs::ext(&file);
     let raw = fs::is_raw(&file);
     let jpeg = |b: Vec<u8>| Some((jpeg::without_exif(b), "image/jpeg"));
+    let edge = match size {
+        "thumb" => EDGE,
+        "medium" => 1024,
+        "large" => LARGE,
+        _ => u32::MAX,
+    };
     // Camera Raw's render of the photo as its settings are now, when Index made one; "full" stays the photo's own.
     if let (Some(r), "thumb" | "medium" | "large") = (crate::camera_raw::rendered(&file), size) {
         let meta = std::fs::metadata(&r).ok()?;
         return match size {
             "large" => jpeg(std::fs::read(&r).ok()?),
-            _ => jpeg(cached(thumbs, &r, &meta, if size == "thumb" { EDGE } else { 1024 }, || std::fs::read(&r))?),
+            _ => jpeg(cached(thumbs, &r, &meta, edge, || std::fs::read(&r))?),
         };
     }
     if let Some(mime) = fs::web_mime(&ext) {
@@ -122,30 +128,20 @@ pub fn serve(thumbs: &Path, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
     }
     match (ext.as_str(), size) {
         // The first frame (see video.rs), kept once per size.
-        ("mp4" | "mov", "thumb" | "medium" | "large") => {
-            let edge = match size { "thumb" => EDGE, "medium" => 1024, _ => LARGE };
-            jpeg(cached(thumbs, &file, &meta, edge, || video::picture(&file))?)
-        }
+        ("mp4" | "mov", "thumb" | "medium" | "large") => jpeg(cached(thumbs, &file, &meta, edge, || video::picture(&file))?),
         // A JPEG preview is sent as it is (faster than shrinking it); a JPEG XL one is decoded once and kept.
         ("dng", "thumb" | "medium") => {
-            let edge = if size == "thumb" { EDGE } else { 1024 };
             if let Some(kept) = kept(&cache_file(thumbs, &file, &meta, edge)) {
                 return jpeg(kept);
             }
             let shown = tiff::preview(&file, edge).ok()?;
             if shown.jxl { jpeg(cached(thumbs, &file, &meta, edge, || Ok(shown.jpeg))?) } else { jpeg(shown.jpeg) }
         }
-        ("dng", "large") => jpeg(cached(thumbs, &file, &meta, LARGE, || tiff::jpeg(&file, LARGE))?),
-        ("dng", "full") => jpeg(tiff::jpeg(&file, u32::MAX).ok()?),
-        ("jpg" | "jpeg", "medium") => jpeg(cached(thumbs, &file, &meta, 1024, || std::fs::read(&file))?),
+        ("jpg" | "jpeg", "thumb" | "medium" | "large") => jpeg(cached(thumbs, &file, &meta, edge, || std::fs::read(&file))?),
         ("jpg" | "jpeg", "full") => jpeg(std::fs::read(&file).ok()?),
-        // NEF: the camera's medium JPEG (1620 px) for "medium", its full-size one for "full".
-        (_, "medium") if raw => jpeg(tiff::jpeg(&file, 1024).ok()?),
-        (_, "full") if raw => jpeg(tiff::jpeg(&file, u32::MAX).ok()?),
-        ("jpg" | "jpeg", "thumb") => jpeg(cached(thumbs, &file, &meta, EDGE, || std::fs::read(&file))?),
-        ("jpg" | "jpeg", "large") => jpeg(cached(thumbs, &file, &meta, LARGE, || std::fs::read(&file))?),
-        (_, "thumb") if raw => jpeg(cached(thumbs, &file, &meta, EDGE, || tiff::jpeg(&file, EDGE))?),
-        (_, "large") if raw => jpeg(cached(thumbs, &file, &meta, LARGE, || tiff::jpeg(&file, LARGE))?),
+        // NEF: the camera's medium JPEG (1620 px) for "medium", uncached; the full-size one for "full".
+        (_, "medium" | "full") if raw || ext == "dng" => jpeg(tiff::jpeg(&file, edge).ok()?),
+        (_, "thumb" | "large") if raw || ext == "dng" => jpeg(cached(thumbs, &file, &meta, edge, || tiff::jpeg(&file, edge))?),
         _ => None,
     }
 }
@@ -188,10 +184,9 @@ fn cached(dir: &Path, file: &Path, meta: &std::fs::Metadata, edge: u32, source: 
     let small = match jpeg::size(&source) {
         // Small already (a small JPEG, a DNG's only preview): kept as it is, which spares a JPEG XL decode next time.
         Some((w, h)) if w.max(h) <= edge => Some(source.clone()),
-        _ if edge == EDGE => jpeg::scale(&source, edge).ok(),
         _ => shrink(&source, edge).ok(),
     };
-    // A JPEG the decoder can't handle (CMYK, damaged) is shown as it is.
+    // A JPEG libvips can't read (damaged) is shown as it is.
     let Some(small) = small else { return Some(source) };
     let _ = std::fs::create_dir_all(dir).and_then(|_| fs::write_atomic(&cached, &small));
     Some(small)
@@ -360,16 +355,16 @@ mod tests {
     fn bench_folder() {
         use std::time::Instant;
         let folder = std::path::PathBuf::from(std::env::var("INDEX_BENCH").expect("INDEX_BENCH: a folder of photos"));
-        let cache = fs::MetaCache::default();
+        let cache = crate::listing::MetaCache::default();
         let t = Instant::now();
-        let files = fs::list(&folder, &cache).unwrap();
+        let files = crate::listing::list(&folder, &cache).unwrap();
         let cold = t.elapsed();
         let t = Instant::now();
-        fs::list(&folder, &cache).unwrap();
+        crate::listing::list(&folder, &cache).unwrap();
         eprintln!("list: {} files, {cold:.2?} first, {:.2?} again", files.len(), t.elapsed());
         eprintln!("list checksum: {:016x}", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), serde_json::to_string(&files).unwrap()));
         let t = Instant::now();
-        fs::signature(&folder);
+        crate::listing::signature(&folder);
         eprintln!("change check: {:.2?}", t.elapsed());
         if let Some(parent) = folder.parent() {
             let t = Instant::now();

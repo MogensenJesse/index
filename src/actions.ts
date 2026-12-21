@@ -4,9 +4,8 @@
 import type React from "react";
 import { api, type FileEntry } from "./api";
 import { stems } from "./arrange";
-import { pastedOnto } from "./dialogs/PasteDialog";
 import { basename, dirname, plural } from "./format";
-import { chosenNow, fail, nextPhoto, useApp, type MenuEntry } from "./store";
+import { chosenNow, fail, nextPhoto, notChanged, useApp, type MenuEntry } from "./store";
 
 /** Bridge's toggle: a label every chosen photo already has comes off, otherwise it goes on. */
 export function toggleLabel(label: string) {
@@ -46,18 +45,32 @@ export function pasteSettings() {
   if (chosenNow().length) s.setDialog("paste");
 }
 
+/** The DNGs among `targets` that took a change: a failure reads "name: why", so a name that merely starts another
+ * one's (a.dng, a.dng.dng) doesn't count as failed. */
+export const pastedOnto = (targets: FileEntry[], failed: string[]) => targets.filter((f) => f.dng && !failed.some((m) => m.startsWith(`${f.name}:`)));
+
+/** After new Camera Raw settings went into `files` (`failed` the ones they didn't): DNGs show their rendered preview,
+ * which Camera Raw only redoes when it saves the photo, so those are marked outdated; then it says how it went. */
+function developed(files: FileEntry[], failed: string[], done: string) {
+  const s = useApp.getState();
+  s.markPasted(pastedOnto(files, failed).map((f) => f.path));
+  s.notify(failed.length ? notChanged(failed) : done, failed.length > 0);
+  s.refresh();
+}
+
+/** Pastes the copied settings named in `chosen` onto these photos. */
+export async function pasteOnto(files: FileEntry[], chosen: string[]) {
+  const failed = await api.pasteDevelop(files.map((f) => f.path), chosen);
+  developed(files, failed, `Pasted settings onto ${plural(files.length, "photo")}. Previews update once Camera Raw saves them (open, change anything, Done)`);
+}
+
 /** Camera Raw's defaults again on the chosen photos, crop too; Ctrl+Z undoes it. */
 export async function resetSettings() {
-  const s = useApp.getState();
   const files = chosenNow().filter((f) => f.media && !f.video);
   if (!files.length) return;
   try {
     const failed = await api.resetDevelop(files.map((f) => f.path));
-    // DNGs show their rendered preview, which Camera Raw only redoes when it saves the photo.
-    s.markPasted(pastedOnto(files, failed).map((f) => f.path));
-    if (failed.length) s.notify(`${failed.length} not reset. ${failed[0]}`, true);
-    else s.notify(`Reset ${plural(files.length, "photo")} to Camera Raw's defaults. Ctrl+Z undoes it`);
-    s.refresh();
+    developed(files, failed, `Reset ${plural(files.length, "photo")} to Camera Raw's defaults. Ctrl+Z undoes it`);
   } catch (e) {
     fail(e);
   }
@@ -79,8 +92,7 @@ export async function markAiUpdated() {
   if (!files.length) return;
   try {
     const failed = await api.aiUpdated(files.map((f) => f.path));
-    if (failed.length) s.notify(`${failed.length} not changed. ${failed[0]}`, true);
-    else s.notify(`${plural(files.length, "photo")} off AI edits to update`);
+    s.notify(failed.length ? notChanged(failed) : `${plural(files.length, "photo")} off AI edits to update`, failed.length > 0);
     s.refresh();
   } catch (e) {
     fail(e);

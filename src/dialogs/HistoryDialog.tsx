@@ -14,7 +14,7 @@ export function HistoryDialog() {
   useEffect(() => void (open && load()), [open]);
 
   return (
-    <dialog ref={ref} className="dialog history" onClose={close} aria-labelledby="history-title">
+    <dialog ref={ref} className="dialog" onClose={close} aria-labelledby="history-title">
       <h2 id="history-title">History</h2>
       <p className="dim">
         What Index wrote into photos, newest first. Undo puts back what each photo held before, unless it changed since.

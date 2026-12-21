@@ -4,7 +4,7 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
 use crate::dates;
-use crate::xmp::{NS_CRS, NS_XMP, OWN, Prop, attrs, develop, edit, props, value};
+use crate::xmp::{self, NS_CRS, NS_XMP, OWN, Prop, attrs, develop, edit, props, value};
 
 const NS_DC: (&str, &str) = ("dc", "http://purl.org/dc/elements/1.1/");
 /// Settings that belong to one photo's content (crop, straightening): never part of a style.
@@ -70,7 +70,7 @@ pub fn denoised(settings: &[Prop]) -> bool {
 
 /// Whether these settings hold an AI mask (Subject, Sky, Landscape, Objects...).
 pub fn has_ai_mask(settings: &[Prop]) -> bool {
-    settings.iter().any(|p| matches!(p, Prop::Elem(_, xml) if xml.contains("crs:What=\"Mask/Image\"")))
+    settings.iter().any(|p| matches!(p, Prop::Elem(_, xml) if xml.contains(xmp::AI_MASK)))
 }
 
 /// Whether a mask correction's attribute is one of its strengths: its amount, or a `crs:Local…` slider.
@@ -85,8 +85,8 @@ pub fn corrections(settings: &[Prop]) -> Vec<(String, Vec<(String, f32)>)> {
     let Some(seq) = group.child_mut("rdf:Seq") else { return Vec::new() };
     seq.trees_mut()
         .map(|li| {
+            let name = xmp::mask_name(&li.to_xml()).unwrap_or_default().to_string();
             let node = li.node_mut();
-            let name = node.attr("crs:CorrectionName").unwrap_or_default().to_string();
             let values = node.attrs.iter().filter(|(k, _)| strength(k)).filter_map(|(k, v)| Some((k.clone(), v.trim_start_matches('+').parse().ok()?)));
             (name, values.collect())
         })
@@ -102,8 +102,8 @@ pub fn set_corrections(settings: &mut [Prop], values: &[(String, String, f32)]) 
         }
         let mut group = Tree::parse(xml)?;
         for li in group.child_mut("rdf:Seq").into_iter().flat_map(|s| s.trees_mut()) {
+            let name = xmp::mask_name(&li.to_xml()).unwrap_or_default().to_string();
             let node = li.node_mut();
-            let name = node.attr("crs:CorrectionName").unwrap_or_default().to_string();
             for (k, v) in node.attrs.iter_mut() {
                 if let Some((_, _, value)) = values.iter().find(|(c, a, _)| *c == name && a == k) {
                     *v = format!("{}", (value * 10_000.0).round() / 10_000.0);
@@ -151,6 +151,30 @@ pub fn apply_style(xmp: &str, settings: &[Prop], keywords: &[&str], redo: bool) 
     add.push(Prop::Attr("xmp:MetadataDate".into(), dates::now_iso()));
     let styled = edit(xmp, |n| n.starts_with("crs:") || n == "xmp:MetadataDate", &add, &[NS_CRS, NS_XMP])?;
     keywords_changed(&styled, keywords, &[])
+}
+
+/// The keyword My Style marks photos with that need Denoise.
+pub const DENOISE: &str = "needs-denoise";
+/// Marks photos whose copied AI masks Camera Raw must recompute (Update AI Settings).
+pub const AI_UPDATE: &str = "update-ai-mask";
+
+/// The XMP with the keyword that lists the photo under "AI edits to update" (and in Bridge's Keywords).
+pub fn mark_ai_update(xmp: &str) -> Result<String, String> {
+    keywords_changed(xmp, &[AI_UPDATE], &[])
+}
+
+/// The XMP without that keyword: Camera Raw updated the photo's AI edits.
+pub fn unmark_ai_update(xmp: &str) -> Result<String, String> {
+    keywords_changed(xmp, &[], &[AI_UPDATE])
+}
+
+pub fn needs_ai_update(xmp: &str) -> bool {
+    xmp.contains(&format!(">{AI_UPDATE}<"))
+}
+
+/// The XMP without the keywords My Style marks its work with.
+pub fn unmark(xmp: &str) -> Result<String, String> {
+    keywords_changed(xmp, &[], &[DENOISE, AI_UPDATE])
 }
 
 /// The XMP with `add` among its keywords and `remove` gone from them (unchanged when nothing changes).

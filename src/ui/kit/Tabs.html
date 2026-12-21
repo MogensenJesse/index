@@ -1,0 +1,21 @@
+<!-- @dsCard group="Navigation" height=110 -->
+<!-- The title bar's top row: the app icon, a tab per folder (the one in front grows out of the toolbar below), +, and
+     the window buttons. -->
+<div style="padding-bottom: 8px; border-radius: var(--radius-lg); background: var(--bg-0)">
+  <div class="tab-row">
+    <img class="logo" src="/src-tauri/icons/128x128.png" alt="" />
+    <div class="folder-tabs" role="tablist">
+      <div class="folder-tab" role="tab" aria-selected="false"><span class="icon place" style="color: var(--place-pictures)">&#xE8B9;</span><span class="name">Pictures</span><button class="close" title="Close tab"><span class="icon">&#xE8BB;</span></button></div>
+      <div class="folder-tab" role="tab" aria-selected="true"><span class="icon place">&#xE8B7;</span><span class="name">_RAW</span><button class="close" title="Close tab"><span class="icon">&#xE8BB;</span></button></div>
+      <div class="folder-tab" role="tab" aria-selected="false"><span class="icon place" style="color: var(--place-cloud)">&#xE753;</span><span class="name">QSync</span><button class="close" title="Close tab"><span class="icon">&#xE8BB;</span></button></div>
+    </div>
+    <button class="btn ghost icon sm new-tab" title="New tab"><span class="icon">&#xE710;</span></button>
+    <div class="drag"></div>
+    <div class="window-buttons">
+      <button title="Minimize"><span class="icon">&#xE921;</span></button>
+      <button title="Maximize"><span class="icon">&#xE922;</span></button>
+      <button class="close" title="Close"><span class="icon">&#xE8BB;</span></button>
+    </div>
+  </div>
+  <div class="toolbar"><div class="drag"></div></div>
+</div>

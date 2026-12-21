@@ -1,0 +1,20 @@
+<!-- @dsCard group="Containers" height=330 -->
+<!-- The Settings panel: a column of sections, each a caption over its controls. -->
+<div class="settings-panel" style="max-width: 320px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--bg-1)">
+  <section>
+    <h3 class="t-caption">Appearance</h3>
+    <label class="label"><span>Theme</span><select class="field select"><option>Dark</option><option>Neutral grey</option><option>Light</option></select></label>
+    <label class="label"><input type="checkbox" class="check" /> Grey accent</label>
+  </section>
+  <section>
+    <h3 class="t-caption">Rating and labels</h3>
+    <label class="label"><input type="checkbox" class="check" checked /> Go to the next photo after rating or labelling</label>
+    <p class="note">Only with one photo selected: with several, the selection stays.</p>
+  </section>
+  <section>
+    <h3 class="t-caption">Preview cache</h3>
+    <label class="label"><span>Limit</span><select class="field select"><option>2 GB</option><option selected>5 GB</option><option>10 GB</option><option>20 GB</option></select></label>
+    <p class="note">Using 1.8 GB. Index keeps previews so photos show at once; past the limit, the ones you looked at longest ago are deleted.</p>
+    <button class="btn">Empty cache</button>
+  </section>
+</div>

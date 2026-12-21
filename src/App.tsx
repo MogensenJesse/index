@@ -26,8 +26,9 @@ import Metadata from "./panels/Metadata";
 import Preview from "./panels/Preview";
 import Settings from "./panels/Settings";
 import Style from "./panels/Style";
+import { connect } from "./connect";
 import { connectClaude } from "./mcp";
-import { connect, useApp } from "./store";
+import { useApp } from "./store";
 import { checkForUpdate } from "./updates";
 
 /** A crash in one panel shows in that panel, instead of blanking the whole window. */

@@ -24,6 +24,12 @@ pub fn parse_iso(s: &str) -> Option<u64> {
     u64::try_from(days * 86400 + h * 3600 + mi * 60 + se - zone).ok()
 }
 
+/// EXIF's "YYYY:MM:DD HH:MM:SS" (a video's too, which may have a T) as "YYYY-MM-DD HH:MM:SS"; None for anything
+/// else. Read by character boundaries: a broken byte from the camera arrives as a several-byte character.
+pub fn exif(s: &str) -> Option<String> {
+    Some(format!("{}-{}-{} {}", s.get(0..4)?, s.get(5..7)?, s.get(8..10)?, s.get(11..19)?))
+}
+
 /// Unix seconds (UTC) as this PC's local time, "YYYY-MM-DD HH:MM:SS", with that date's daylight saving time.
 pub fn local(unix: u64) -> Option<String> {
     use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
@@ -61,6 +67,14 @@ pub fn now_iso() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exif_dates() {
+        assert_eq!(exif("2026:08:18 20:57:31").as_deref(), Some("2026-08-18 20:57:31"));
+        assert_eq!(exif("2026:08:18T20:57:31+02:00").as_deref(), Some("2026-08-18 20:57:31"));
+        assert_eq!(exif("20\u{FFFD}6:08:18 20:57:31"), None, "a broken byte, no crash");
+        assert_eq!(exif("2026:08"), None);
+    }
 
     #[test]
     fn iso_dates_both_ways() {

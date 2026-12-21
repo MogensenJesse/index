@@ -216,16 +216,6 @@ export function mergeSaved<T extends Kept>(saved: unknown, current: T): T {
   return { ...current, ...s, importOptions: { ...current.importOptions, ...s.importOptions } };
 }
 
-/** Settings saved by an older version, brought up to version 2. */
-export function migrateSaved(saved: unknown, version: number) {
-  // Paste choices were per group before 2 (pasteOff, once a localStorage entry of its own): start at the safe default.
-  const { pasteOff: _, ...s } = saved as Kept & { pasteOff?: string[] };
-  globalThis.localStorage?.removeItem("paste-groups-off");
-  const o = s.importOptions;
-  if (version < 1 && o) s.importOptions = { ...o, dng: true, folderTemplate: o.folderTemplate.split("{name}").join("{shoot}") };
-  return s;
-}
-
 export const useApp = create<AppState>()(
   persist(
     (set, get) => {
@@ -371,7 +361,7 @@ export const useApp = create<AppState>()(
           try {
             const failed = await api.setMeta(paths, change.rating, change.label === undefined ? undefined : (change.label ?? ""));
             if (failed.length) {
-              get().notify(`${failed.length} not changed. ${failed[0]}`, true);
+              get().notify(notChanged(failed), true);
               get().refresh(); // shows what the files really hold
             }
           } catch (e) {
@@ -480,18 +470,24 @@ export const useApp = create<AppState>()(
         select: (visible, index, mode) => {
           const path = visible[index]?.path;
           if (!path) return;
-          const { selected, anchor } = get();
+          const s = get();
+          // A collapsed stack stands for all its photos, so rating, convert and paste act on every one.
+          const { stackOf } = arranged(s);
+          const whole = (p: string) => {
+            const stack = stackOf.get(p);
+            return stack && !s.expanded.has(stack.key) ? stack.files.map((f) => f.path) : [p];
+          };
           if (mode === "toggle") {
-            const next = new Set(selected);
-            const removed = next.delete(path);
-            if (!removed) next.add(path);
+            const next = new Set(s.selected);
+            const removed = next.has(path);
+            for (const p of whole(path)) removed ? next.delete(p) : next.add(p);
             set({ selected: next, anchor: path, lead: removed ? ([...next].pop() ?? null) : path });
-          } else if (mode === "range" && anchor) {
-            const from = Math.max(0, visible.findIndex((f) => f.path === anchor));
+          } else if (mode === "range" && s.anchor) {
+            const from = Math.max(0, visible.findIndex((f) => f.path === s.anchor));
             const [a, b] = from < index ? [from, index] : [index, from];
-            set({ selected: new Set(visible.slice(a, b + 1).map((f) => f.path)), lead: path });
+            set({ selected: new Set(visible.slice(a, b + 1).flatMap((f) => whole(f.path))), lead: path });
           } else {
-            set({ selected: new Set([path]), anchor: path, lead: path });
+            set({ selected: new Set(whole(path)), anchor: path, lead: path });
           }
         },
         selectAll: (visible) => set({ selected: new Set(visible.map((f) => f.path)) }),
@@ -545,12 +541,10 @@ export const useApp = create<AppState>()(
       name: "index",
       // The tabs are remembered by the app itself (see startTabs), not here.
       partialize: kept,
-      // 1: Get photos converts to DNG unless you say not to, and its custom name is {shoot} (it was {name} in folders).
-      // 2: paste choices are per setting, not per group.
+      // 2 since the first release (Get photos converts to DNG by default, paste choices are per setting).
       version: 2,
       storage: savedWhenChanged(),
       merge: mergeSaved,
-      migrate: migrateSaved,
     },
   ),
 );
@@ -581,81 +575,14 @@ export function gridNow(): { path: string }[] {
   return [...s.folders, ...arranged(s).ordered];
 }
 
-/** Wires the store to the backend: the places and start folder, then the events that change what's shown. Returns
- * what undoes it. */
-export function connect() {
-  const places = () => api.places().then((places) => useApp.setState({ places }), fail);
-  places();
-  api.prunePreviews(useApp.getState().previewCache).catch(() => {});
-  // The tabs from last time whose folders are still there, else the last folder or Pictures; saved as they change.
-  let started = false;
-  api
-    .startTabs()
-    .then(({ folders, active }) => {
-      if (!folders.length) return;
-      useApp.setState({ tabs: folders.map((folder, id) => ({ id, folder })), tab: active });
-      useApp.getState().open(folders[active]);
-    }, fail)
-    .finally(() => (started = true));
-  let saveSoon: ReturnType<typeof setTimeout> | undefined;
-  const saveTabs = () => {
-    const s = useApp.getState();
-    const open = s.tabs.filter((t) => tabFolder(s, t));
-    api.saveTabs({ folders: open.map((t) => tabFolder(s, t)!), active: Math.max(0, open.findIndex((t) => t.id === s.tab)) }).catch(() => {});
-  };
-  const offTabs = useApp.subscribe((s, p) => {
-    if (!started || (s.tabs === p.tabs && s.tab === p.tab && s.folder === p.folder)) return;
-    clearTimeout(saveSoon);
-    saveSoon = setTimeout(saveTabs, 300);
-  });
-  const offs = [
-    api.onFolderChanged(() => useApp.getState().refresh()),
-    api.onDownload((e) => useApp.getState().onDownload(e)),
-    api.onFilesRead((e) => useApp.getState().onFilesRead(e)),
-    api.onPreviewsUpdated((path, rendered) => useApp.setState({ files: useApp.getState().files.map((f) => (f.path === path ? { ...f, rendered } : f)) })),
-    api.onDrivesChanged(places),
-    api.onCardInserted((drive) =>
-      useApp.getState().notify(`Memory card in ${drive.slice(0, 2)}`, false, { label: "Get photos", run: () => useApp.getState().setDialog("import") }),
-    ),
-  ];
-  // Camera Raw cut off while starting on the GPU (Photoshop killed, crashed) starts without it from then on, slower and
-  // without saying why. Looked for at start and whenever Index comes back to the front; said once per finding.
-  let gpuSaid = "";
-  const checkGpu = () =>
-    api.gpuOff().then((apps) => {
-      const said = apps.join(" and ");
-      if (said && said !== gpuSaid) {
-        const s = useApp.getState();
-        s.notify(`Camera Raw in ${said} will start without the GPU next time: it was cut off while starting on it`, false, {
-          label: "Turn the GPU back on",
-          run: () => api.gpuOn().then(() => s.notify("Camera Raw will use the GPU again"), fail),
-        });
-      }
-      gpuSaid = said;
-    }, () => {});
-  checkGpu();
-  window.addEventListener("focus", checkGpu);
-  // "Download selected": the chosen online-only photos download, instead of whatever was still waiting.
-  const offSelect = useApp.subscribe((s, prev) => {
-    if (s.downloadMode !== "selected" || s.selected === prev.selected) return;
-    const paths = chosenNow().filter(awaitsDownload).map((f) => f.path);
-    // Selecting among photos on this PC, with nothing waiting to download, has nothing to ask the backend.
-    if (paths.length || Object.values(s.fetching).includes("queued")) s.queueDownloads(paths);
-  });
-  return () => {
-    window.removeEventListener("focus", checkGpu);
-    clearTimeout(saveSoon);
-    offTabs();
-    offSelect();
-    offs.forEach((off) => off.then((unlisten) => unlisten()));
-  };
-}
-
 /** A tab's folder: the store's own for the tab in front. */
 export const tabFolder = (s: { tab: number; folder: string | null }, t: Tab) => (t.id === s.tab ? s.folder : t.folder);
 
 /** Shows what went wrong in the status bar: where a failed call to Windows or the backend ends up. */
 export const fail = (e: unknown) => useApp.getState().notify(String(e), true);
+
+/** What a write says when some photos weren't changed: how many, and the first reason ("name: why"). */
+export const notChanged = (failed: string[]) => `${failed.length} not changed. ${failed[0]}`;
 
 /** The selected files, or every file when nothing is selected. */
 export function chosenOrAll() {

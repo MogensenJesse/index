@@ -18,7 +18,7 @@ pub(crate) const ORIGINALS: &str = "Originals";
 /// Files per DNG Converter run: progress moves after each run. With -mp a run converts its files in parallel.
 /// Measured on 8 local NEFs (8-core PC): 6 per run without -mp 12.5 s, 8 per run with -mp 7.4 s, two -mp runs of 4
 /// at once 6.6 s. ponytail: run two batches at once (threads + shared progress) if the last ~10% matters.
-const BATCH: usize = 8;
+pub(crate) const BATCH: usize = 8;
 
 /// What the app says when a job needs DNG Converter and `converter` finds none.
 pub const MISSING: &str = "Adobe DNG Converter wasn't found. Install it (free, from adobe.com), then try again.";
@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(result, (true, 2, 1, true, false, true), "{:?}", p.failed);
         assert_eq!(p.ai, [first.with_extension("dng").to_string_lossy()], "the photo with AI edits is listed");
         assert!(i.previews.last().is_some_and(|p| p.width.max(p.height) > 2048), "no full-size preview");
-        assert_eq!(i.label.as_deref(), Some("Approved"), "sidecar label carried into the DNG");
+        assert_eq!(crate::xmp::rating_label(&i.xmp).1.as_deref(), Some("Approved"), "sidecar label carried into the DNG");
         // Rounded under the noise: under half the NEF (lossless JPEG XL alone stays near 70%).
         assert!(sizes.0 < sizes.1 / 2, "DNG {} bytes for a {} byte NEF", sizes.0, sizes.1);
     }

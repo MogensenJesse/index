@@ -11,7 +11,7 @@ const SHOWN = 12; // rows in the preview table
 
 export function RenameDialog() {
   const folder = useApp((s) => s.folder);
-  const { open, ref, close } = useDialog("rename");
+  const { open, ref, close } = useDialog("rename", true);
   const [template, setTemplate] = useState("{date}_{n}");
   const [start, setStart] = useState(1);
   const [digits, setDigits] = useState(4);

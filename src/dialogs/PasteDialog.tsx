@@ -1,15 +1,12 @@
 // Which copied Camera Raw settings to paste: each as ticked last time, else its default (what belongs to one photo,
 // like its crop or masks, stays off). Groups fold; presets save a set of ticks by name.
-import { useState } from "react";
-import { api, type FileEntry, type Part } from "../api";
+import { useEffect, useState } from "react";
+import { pasteOnto } from "../actions";
+import type { Part } from "../api";
 import { plural } from "../format";
 import { GLYPH, Icon } from "../icons";
 import { chosenNow, fail, useApp, type PasteChoice } from "../store";
 import { useDialog } from "./useDialog";
-
-/** The DNGs among `targets` that took the paste: a failure reads "name: why", so a name that merely starts another
- * one's (a.dng, a.dng.dng) doesn't count as failed. */
-export const pastedOnto = (targets: FileEntry[], failed: string[]) => targets.filter((f) => f.dng && !failed.some((m) => m.startsWith(`${f.name}:`)));
 
 /** Parts by panel group, in their order (the copy lists a group's settings together). */
 export function byGroup(parts: Part[]) {
@@ -49,6 +46,8 @@ export function PasteDialog() {
   const [unfolded, setUnfolded] = useState<string[]>([]);
   const [naming, setNaming] = useState<string | null>(null); // the new preset's name, while typing it
   const [busy, setBusy] = useState(false);
+  // Settings copied from another photo start from what's remembered: its masks aren't this one's.
+  useEffect(() => setChoice(useApp.getState().pasteChoice), [clip]);
 
   if (!clip) return null;
   const targets = open ? chosenNow() : [];
@@ -70,16 +69,10 @@ export function PasteDialog() {
   };
 
   async function paste() {
-    const s = useApp.getState();
-    s.setPasteChoice(remembered(choice, clip!.parts));
+    useApp.getState().setPasteChoice(remembered(choice, clip!.parts));
     setBusy(true);
     try {
-      const failed = await api.pasteDevelop(targets.map((f) => f.path), on);
-      // DNGs show their rendered preview, which Camera Raw only redoes when it saves the photo: mark them outdated.
-      s.markPasted(pastedOnto(targets, failed).map((f) => f.path));
-      if (failed.length) s.notify(`${failed.length} not changed. ${failed[0]}`, true);
-      else s.notify(`Pasted settings onto ${plural(targets.length, "photo")}. Previews update once Camera Raw saves them (open, change anything, Done)`);
-      s.refresh();
+      await pasteOnto(targets, on);
       close();
     } catch (e) {
       fail(e);
@@ -144,7 +137,7 @@ export function PasteDialog() {
           </form>
         )}
       </div>
-      <div className="checks tree" data-scrollbar>
+      <div className="checks" data-scrollbar>
         {columns(byGroup(clip.parts)).map((column, i) => (
           <div key={i} className="check-column">
             {column.map(([group, parts]) => {

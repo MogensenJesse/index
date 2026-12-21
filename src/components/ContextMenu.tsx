@@ -4,13 +4,14 @@
 // Elsewhere (folder tabs, panel tabs, the tree, Favorites, the path, text fields) it shows the list it was given.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { copyFiles, copySettings, copyText, deleteChosen, newFolder, imageProcessor, openFiles, pasteFiles, pasteSettings, markAiUpdated, rate, resetSettings, stackChosen, startRename, toggleLabel, undo, unstackChosen, updateAiEdits } from "../actions";
+import { chosenPaths, copyFiles, copySettings, copyText, deleteChosen, newFolder, imageProcessor, openFiles, pasteFiles, pasteSettings, markAiUpdated, rate, resetSettings, stackChosen, startRename, toggleLabel, undo, unstackChosen, updateAiEdits } from "../actions";
 import { api, type FileEntry, type HistoryEntry } from "../api";
 import { LABELS, LABEL_COLORS } from "../arrange";
 import { plural } from "../format";
 import { showPanel } from "../layout";
 import { chosenNow, fail, useApp } from "../store";
 import { TIP, loadLearned, style, styleable, useStyle } from "../myStyle";
+import { MenuItem } from "./Menu";
 
 export function ContextMenu() {
   const at = useApp((s) => s.menu);
@@ -64,10 +65,7 @@ export function ContextMenu() {
       <div ref={ref} className="menu context" role="menu" style={{ left: at.x, top: at.y }}>
         {at.items.map((e, i) =>
           e ? (
-            <button key={i} className="menu-item" role="menuitem" disabled={e.disabled} onMouseDown={(ev) => ev.preventDefault()} onClick={() => (close(), e.run())}>
-              <span className="grow">{e.label}</span>
-              {e.keys && <span className="kbd">{e.keys}</span>}
-            </button>
+            <MenuItem key={i} keys={e.keys} disabled={e.disabled} onClick={() => (close(), e.run())}>{e.label}</MenuItem>
           ) : (
             <hr key={i} className="menu-sep" />
           ),
@@ -78,13 +76,10 @@ export function ContextMenu() {
   if (!folder) return null;
   const photos = at.here ? [] : chosenNow();
   const subs = at.here ? [] : folders.filter((f) => selected.has(f.path));
-  const paths = at.here ? [folder] : [...subs.map((f) => f.path), ...photos.map((f) => f.path)];
+  const paths = at.here ? [folder] : chosenPaths();
   if (!paths.length) return null;
   const item = (label: ReactNode, keys: string, run: () => void, disabled = false) => (
-    <button className="menu-item" role="menuitem" disabled={disabled} onClick={() => (close(), run())}>
-      <span className="grow">{label}</span>
-      <span className="kbd">{keys}</span>
-    </button>
+    <MenuItem keys={keys} disabled={disabled} onClick={() => (close(), run())}>{label}</MenuItem>
   );
   const copyPaths = () => copyText(paths.join("\r\n"), paths.length > 1 ? `Copied ${paths.length} paths` : `Copied ${paths[0]}`);
   const pinnable = at.here || (subs.length === 1 && !photos.length);
@@ -133,11 +128,9 @@ export function ContextMenu() {
           {item("Reject", "Alt+Del", () => rate(-1))}
           <hr className="menu-sep" />
           {LABELS.map((l, i) => (
-            <button key={l} className="menu-item" role="menuitem" onClick={() => (close(), toggleLabel(l))}>
-              <span className="dot" style={{ background: LABEL_COLORS[l] }} />
-              <span className="grow">{l}</span>
-              <span className="kbd">{i < 4 ? `Ctrl+${i + 6}` : ""}</span>
-            </button>
+            <MenuItem key={l} icon={<span className="dot" style={{ background: LABEL_COLORS[l] }} />} keys={i < 4 ? `Ctrl+${i + 6}` : ""} onClick={() => (close(), toggleLabel(l))}>
+              {l}
+            </MenuItem>
           ))}
           <hr className="menu-sep" />
           {item("Copy Camera Raw settings", "Ctrl+Alt+C", copySettings)}
@@ -169,14 +162,10 @@ function UndoItems({ close }: { close: () => void }) {
   useEffect(() => void Promise.all([api.undoTarget(), api.redoTarget()]).then(setTargets, () => {}), []);
   return (
     <>
-      <button className="menu-item" role="menuitem" disabled={!back} onClick={() => (close(), undo())}>
-        <span className="grow">{back ? `Undo ${back.label}` : "Undo"}</span>
-        <span className="kbd">Ctrl+Z</span>
-      </button>
-      <button className="menu-item" role="menuitem" disabled={!again} onClick={() => (close(), undo(null, true, true))}>
-        <span className="grow">{again ? `Redo ${again.label.replace(/^Undo /, "")}` : "Redo"}</span>
-        <span className="kbd">Ctrl+Y</span>
-      </button>
+      <MenuItem keys="Ctrl+Z" disabled={!back} onClick={() => (close(), undo())}>{back ? `Undo ${back.label}` : "Undo"}</MenuItem>
+      <MenuItem keys="Ctrl+Y" disabled={!again} onClick={() => (close(), undo(null, true, true))}>
+        {again ? `Redo ${again.label.replace(/^Undo /, "")}` : "Redo"}
+      </MenuItem>
     </>
   );
 }
@@ -190,9 +179,7 @@ function StyleSection({ photos, folders, close }: { photos: FileEntry[]; folders
   const raws = photos.filter(styleable).map((f) => f.path);
   if (!raws.length && !folders.length) return null;
   const item = (label: string, run: () => void, disabled = false, title?: string) => (
-    <button className="menu-item" role="menuitem" disabled={busy || disabled} title={title} onClick={() => (close(), run())}>
-      <span className="grow">{label}</span>
-    </button>
+    <MenuItem disabled={busy || disabled} title={title} onClick={() => (close(), run())}>{label}</MenuItem>
   );
   return (
     <>

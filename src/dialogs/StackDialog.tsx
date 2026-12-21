@@ -6,7 +6,7 @@ import { chosenOrAll, useApp } from "../store";
 import { useDialog } from "./useDialog";
 
 export function StackDialog() {
-  const { open, ref, close } = useDialog("stack");
+  const { open, ref, close } = useDialog("stack", true);
   const [gap, setGap] = useState(5);
   const files = useMemo(() => {
     if (!open) return [];

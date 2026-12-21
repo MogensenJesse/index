@@ -112,7 +112,7 @@ export function Tabs() {
   return (
     <div className="tab-row" data-tauri-drag-region>
       <img className="logo" src={logo} alt="" />
-      <div ref={strip} className="tabs" role="tablist" onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
+      <div ref={strip} className="folder-tabs" role="tablist" onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
         {tabs.map((t) => {
           const path = tabFolder({ tab: front, folder }, t);
           return (

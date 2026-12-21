@@ -24,7 +24,7 @@ pub(crate) fn invalid(stem: &str) -> Option<String> {
 }
 
 /// The rest of `name` after the photo name `stem`, kept as written (".NEF"), when the file is that photo's: stem.ext,
-/// or the settings My Style replaced (see fs::xmp_backup: stem.xmp.bak, stem.dng.xmp.bak).
+/// or the settings My Style once replaced (see fs::xmp_backup: stem.xmp.bak, stem.dng.xmp.bak).
 fn ext_of<'a>(name: &'a str, stem: &str) -> Option<&'a str> {
     let (head, rest) = (name.get(..stem.len())?, name.get(stem.len()..)?);
     let lower = rest.to_ascii_lowercase();

@@ -131,23 +131,13 @@ fn plugin() -> Option<PathBuf> {
     std::env::var_os("CommonProgramFiles").map(|c| PathBuf::from(c).join(PLUGIN)).filter(|p| p.is_file())
 }
 
-/// FNV-1a: the same on every run, so kept renders keep their names.
-fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
-    bytes.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
-}
-
 fn path_key(photo: &Path) -> u64 {
-    fnv(photo.to_string_lossy().to_lowercase().into_bytes())
+    crate::fnv(photo.to_string_lossy().to_lowercase().into_bytes())
 }
 
 /// The photo's Camera Raw settings as a number: a render is of these.
 fn settings_key(photo: &Path) -> Option<u64> {
-    let x = xmp::read(photo).ok()?.unwrap_or_default();
-    let settings = if x.is_empty() { Vec::new() } else { xmp::develop(&x).ok()? };
-    Some(fnv(settings.iter().flat_map(|p| {
-        let (xmp::Prop::Attr(n, v) | xmp::Prop::Elem(n, v)) = p;
-        n.bytes().chain([0]).chain(v.bytes()).chain([0])
-    })))
+    Some(xmp::fingerprint(&xmp::develop_of(photo).ok()?))
 }
 
 fn file(dir: &Path, photo: u64, settings: u64) -> PathBuf {
@@ -166,7 +156,7 @@ pub fn rendered(photo: &Path) -> Option<PathBuf> {
 
 /// Listed photos with a render of their settings now get its time in `rendered`, which their preview URLs carry. One
 /// rendered before and changed since (in Camera Raw) renders again.
-pub fn stamp(files: &mut [fs::FileEntry]) {
+pub fn stamp(files: &mut [crate::listing::FileEntry]) {
     for f in files.iter_mut().filter(|f| f.preview.is_some() && !f.online) {
         let photo = Path::new(&f.path);
         if !RENDERED.lock().unwrap().contains(&path_key(photo)) {

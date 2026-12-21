@@ -93,7 +93,9 @@ impl Library {
         // Folds by shoot when there are a few; otherwise runs in time, so a burst of frames can't grade itself.
         let n = rows.len();
         let shoots: std::collections::BTreeSet<usize> = rows.iter().map(|&r| self.shoot[r]).collect();
-        let fold = |i: usize| if shoots.len() >= 3 { self.shoot[rows[i]] % FOLDS } else { i * FOLDS / n };
+        // By the shoot's place among these, not its number: shoots 0, 5 and 10 would all be one fold, with none left
+        // to learn from.
+        let fold = |i: usize| if shoots.len() >= 3 { shoots.range(..self.shoot[rows[i]]).count() % FOLDS } else { i * FOLDS / n };
         let (mut by_usual, mut by_knn, mut by_ridge) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
         for f in 0..FOLDS {
             let train: Vec<usize> = (0..n).filter(|&i| fold(i) != f).collect();
@@ -328,6 +330,21 @@ mod tests {
         // Without shoots, folds are runs in time: only the bursts on a fold's edge leak.
         let fit = Library::new(&rows, &[], 0.0, &vec![0; rows.len()]).fit(&y);
         assert!(fit.miss > 1.0, "bursts graded themselves: miss {}", fit.miss);
+    }
+
+    #[test]
+    fn shoots_that_share_a_number_mod_folds_still_fit() {
+        // Values only in shoots 0, 5 and 10 of 11.
+        let mut s = 5;
+        let (mut rows, mut y, mut shoot) = (Vec::new(), Vec::new(), Vec::new());
+        for b in 0..11 {
+            for _ in 0..10 {
+                rows.push(vec![noise(&mut s)]);
+                y.push((b % 5 == 0).then(|| noise(&mut s)));
+                shoot.push(b);
+            }
+        }
+        assert!(Library::new(&rows, &[], 0.0, &shoot).fit(&y).miss.is_finite());
     }
 
     #[test]

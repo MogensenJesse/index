@@ -2,8 +2,7 @@
 import type { CSSProperties } from "react";
 import { formatBytes, plural } from "../format";
 import { useApp, useArranged, useChosen } from "../store";
-
-export const [TILE_MIN, TILE_MAX] = [96, 320]; // tile size range, px
+import { TILE_MAX, TILE_MIN } from "./grid";
 
 export function StatusBar() {
   const folder = useApp((s) => s.folder);

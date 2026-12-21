@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { FileEntry } from "./api";
 import { file as photo } from "./testing";
 import { IMPORT_DEFAULTS } from "./dialogs/importPlan";
-import { filledIn, gridNow, mergeSaved, migrateSaved, nextPhoto, unchanged, useApp } from "./store";
+import { filledIn, gridNow, mergeSaved, nextPhoto, unchanged, useApp } from "./store";
 
 const items = ["a", "b", "c", "d", "e"].map((p) => ({ path: p }));
 const state = () => {
@@ -36,6 +36,24 @@ describe("selection", () => {
     expect(state()).toEqual({ selected: "bcd", anchor: "b", lead: "d" });
     select(items, 0, "range");
     expect(state()).toEqual({ selected: "ab", anchor: "b", lead: "a" });
+  });
+
+  test("a collapsed stack is selected whole, by a click or a key; an open one photo by photo", () => {
+    const [a, b, c] = ["a.jpg", "b.jpg", "c.jpg"].map((n) => photo(n));
+    const names = () => [...useApp.getState().selected].map((p) => p.slice(p.lastIndexOf("\\") + 1)).sort();
+    useApp.setState({ files: [a, b, c], stacks: [["a", "b"]], expanded: new Set() });
+    const { select } = useApp.getState();
+    select([a, c], 0, "single");
+    expect(names()).toEqual(["a.jpg", "b.jpg"]);
+    select([a, c], 1, "toggle");
+    select([a, c], 0, "toggle");
+    expect(names()).toEqual(["c.jpg"]);
+    select([a, c], 1, "range");
+    expect(names()).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+    useApp.setState({ expanded: new Set(["a"]) });
+    select([a, b, c], 0, "single");
+    expect(names()).toEqual(["a.jpg"]);
+    useApp.setState({ files: [], stacks: [], expanded: new Set() });
   });
 
   test("selectPaths keeps the lead unless given one", () => {
@@ -86,18 +104,6 @@ test("rating one photo goes to the next when that's on; not the last, not severa
 });
 
 describe("saved settings", () => {
-
-  test("settings from before version 1 turn DNG on and name the custom folder {shoot}", () => {
-    const old = { importOptions: { ...IMPORT_DEFAULTS, dng: false, folderTemplate: "{yyyy} {mm} {name}\\_RAW" } };
-    const now = migrateSaved(old, 0);
-    expect(now.importOptions.dng).toBe(true);
-    expect(now.importOptions.folderTemplate).toBe("{yyyy} {mm} {shoot}\\_RAW");
-  });
-
-  test("paste choices per group, from before version 2, give way to the safe default", () => {
-    const now = migrateSaved({ thumbSize: 200, pasteOff: ["Crop"] }, 1);
-    expect(now).toEqual({ thumbSize: 200 });
-  });
 
   test("a choice added since the settings were saved starts at its default; saved ones are kept", () => {
     const current = useApp.getState();

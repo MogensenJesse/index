@@ -90,6 +90,10 @@ jobs:
 
       - run: pnpm test
 
+      # The Rust tests, in release like the build below so they share its compiled crates; the ones that need this
+      # PC's test photos are #[ignore]d
+      - run: cargo test --release --manifest-path src-tauri/Cargo.toml --lib
+
       # The updater's files (the installer's signature and latest.json) are made for releases only, so a local build
       # needs no signing key
       - name: Make the updater's files too

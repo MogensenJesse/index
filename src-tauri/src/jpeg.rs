@@ -1,4 +1,4 @@
-//! JPEG bytes: the segments before the image data (EXIF, XMP, frame size), and decoding smaller and encoding.
+//! JPEG bytes: the segments before the image data (EXIF, XMP, frame size), and encoding.
 use std::io;
 use std::ops::Range;
 use std::path::Path;
@@ -31,6 +31,12 @@ pub fn segments(b: &[u8]) -> Vec<(u8, Range<usize>)> {
         i += 2 + len;
     }
     out
+}
+
+/// Whether `head` (the start of a JPEG) ends among the segments before the image data, so more may follow past it.
+pub fn cut_short(head: &[u8]) -> bool {
+    let end = segments(head).last().map_or(2, |(_, r)| r.end);
+    head.starts_with(&[0xFF, 0xD8]) && !matches!(head.get(end..end + 2), Some([0xFF, 0xDA | 0xD9]))
 }
 
 /// The payload after `prefix` of the first APP1 segment that starts with it ("Exif\0\0", or XMP's namespace).
@@ -76,38 +82,15 @@ pub fn encode(rgb: &[u8], width: u16, height: u16, quality: u8) -> io::Result<Ve
     Ok(out)
 }
 
-/// The JPEG decoded at the smallest scale (1/2, 1/4, 1/8) that keeps its long edge at least `edge`, re-encoded.
-pub fn scale(jpeg: &[u8], edge: u32) -> io::Result<Vec<u8>> {
-    let mut d = jpeg_decoder::Decoder::new(jpeg);
-    d.read_info().map_err(|e| bad(e.to_string()))?;
-    let info = d.info().ok_or_else(|| bad("no JPEG header"))?;
-    let long = info.width.max(info.height) as f64;
-    if long > edge as f64 {
-        let f = edge as f64 / long;
-        d.scale((info.width as f64 * f).ceil() as u16, (info.height as f64 * f).ceil() as u16).map_err(|e| bad(e.to_string()))?;
-    }
-    let pixels = d.decode().map_err(|e| bad(e.to_string()))?;
-    let info = d.info().ok_or_else(|| bad("no JPEG header"))?;
-    let channels = match info.pixel_format {
-        jpeg_decoder::PixelFormat::RGB24 => 3,
-        jpeg_decoder::PixelFormat::L8 => 1,
-        other => return Err(bad(format!("{other:?} JPEG"))),
-    };
-    encode(&rgb(pixels, channels), info.width, info.height, 85)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A JPEG made here: its frame size reads back, scaling keeps the long edge at least the asked size, and an
-    /// APP1 segment is found by its prefix.
+    /// A JPEG made here: its frame size reads back, and an APP1 segment is found by its prefix.
     #[test]
-    fn size_scale_and_app1() {
+    fn size_and_app1() {
         let big = encode(&vec![128; 400 * 300 * 3], 400, 300, 80).unwrap();
         assert_eq!(size(&big), Some((400, 300)));
-        let small = scale(&big, 100).unwrap();
-        assert!(size(&small).is_some_and(|(w, h)| w.max(h) >= 100 && w < 400 && h < 300), "{:?}", size(&small));
         let mut with_app1 = big[..2].to_vec();
         with_app1.extend([0xFF, 0xE1, 0, 8]);
         with_app1.extend(b"Exif\0\0");

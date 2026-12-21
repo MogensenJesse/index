@@ -2,8 +2,6 @@
 //! folder in a hidden `.index-labels.json`, by file name, so every file type can be rated and labelled. Only Index
 //! reads it. Index's own renames, moves and copies take a file's entry along; Explorer's don't.
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -27,38 +25,32 @@ fn key(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().to_lowercase()
 }
 
-fn load(folder: &Path) -> Result<Entries, String> {
-    match fs::read_to_string(folder.join(FILE)) {
-        Ok(text) => serde_json::from_str::<Saved>(&text).map(|s| s.files).map_err(|e| format!("{FILE} is damaged: {e}")),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Entries::new()),
-        Err(e) => Err(e.to_string()),
-    }
+/// The folder's entries.
+pub fn load(folder: &Path) -> Result<Entries, String> {
+    Ok(crate::fs::load_json::<Saved>(&folder.join(FILE))?.map_or_else(Entries::new, |s| s.files))
 }
 
 /// Saves the entries; none left removes the file.
 fn save(folder: &Path, files: Entries) -> Result<(), String> {
-    let path = folder.join(FILE);
-    let io = |e: std::io::Error| format!("couldn't save the labels: {e}");
-    if files.is_empty() {
-        return match fs::remove_file(&path) {
-            Err(e) if e.kind() != ErrorKind::NotFound => Err(io(e)),
-            _ => Ok(()),
-        };
-    }
-    let text = serde_json::to_string_pretty(&Saved { version: 1, files }).map_err(|e| e.to_string())?;
-    crate::fs::write_hidden(&path, text.as_bytes()).map_err(io)
+    let saved = (!files.is_empty()).then_some(Saved { version: 1, files });
+    crate::fs::save_json(&folder.join(FILE), saved.as_ref()).map_err(|e| format!("couldn't save the labels: {e}"))
 }
 
-/// Changes the entries of each folder the paths are in, one load and save per folder.
-fn change(paths: impl IntoIterator<Item = PathBuf>, mut edit: impl FnMut(&Path, &mut Entries)) -> Result<(), String> {
-    let _one = LOCK.lock().unwrap();
+/// The paths by the folder they're in.
+fn by_folder(paths: impl IntoIterator<Item = PathBuf>) -> HashMap<PathBuf, Vec<PathBuf>> {
     let mut folders: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     for p in paths {
         if let Some(dir) = p.parent() {
             folders.entry(dir.to_path_buf()).or_default().push(p);
         }
     }
-    for (dir, paths) in folders {
+    folders
+}
+
+/// Changes the entries of each folder the paths are in, one load and save per folder.
+fn change(paths: impl IntoIterator<Item = PathBuf>, mut edit: impl FnMut(&Path, &mut Entries)) -> Result<(), String> {
+    let _one = LOCK.lock().unwrap();
+    for (dir, paths) in by_folder(paths) {
         let mut files = load(&dir)?;
         let before = files.clone();
         paths.iter().for_each(|p| edit(p, &mut files));
@@ -87,18 +79,22 @@ pub fn set(path: &Path, xmp: Option<&str>) -> Result<(), String> {
 // ponytail: a copy where Windows' clash dialog said Skip still gives the file already there the copied one's entry.
 pub fn carry(paths: &[PathBuf], dest: &Path, copy: bool) -> Result<(), String> {
     let mut found = Vec::new();
-    for p in paths {
-        if let Some(x) = get(p)? {
-            found.push((p.clone(), x));
-        }
+    for (dir, paths) in by_folder(paths.iter().filter(|p| crate::xmp::in_folder(p)).cloned()) {
+        let files = load(&dir)?;
+        found.extend(paths.into_iter().filter_map(|p| Some((files.get(&key(&p))?.clone(), p))));
     }
-    let arrived: Vec<_> = found.iter().filter_map(|(p, x)| Some((dest.join(p.file_name()?), x))).filter(|(to, _)| to.exists()).collect();
+    let arrived: Vec<_> = found.iter().filter_map(|(x, p)| Some((dest.join(p.file_name()?), x))).filter(|(to, _)| to.exists()).collect();
     let xmp: HashMap<String, &String> = arrived.iter().map(|(to, x)| (key(to), *x)).collect();
     change(arrived.iter().map(|(to, _)| to.clone()), |p, files| drop(files.insert(key(p), xmp[&key(p)].clone())))?;
     if !copy {
-        change(found.into_iter().map(|(p, _)| p).filter(|p| !p.exists()), |p, files| drop(files.remove(&key(p))))?;
+        forget(found.into_iter().map(|(_, p)| p))?;
     }
     Ok(())
+}
+
+/// Drops the entries of those files that are gone (moved away, deleted), so a new file of the same name starts clean.
+pub fn forget(paths: impl IntoIterator<Item = PathBuf>) -> Result<(), String> {
+    change(paths.into_iter().filter(|p| !p.exists()), |p, files| drop(files.remove(&key(p))))
 }
 
 /// After files were renamed in their folder (`(from, to)`): each entry follows its file.
@@ -126,6 +122,7 @@ pub fn renamed(moves: &[(PathBuf, PathBuf)]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::os::windows::fs::MetadataExt;
 
     fn folder(name: &str, files: &[&str]) -> PathBuf {
@@ -170,6 +167,9 @@ mod tests {
         fs::rename(&b, dest.join("b.png")).unwrap();
         carry(&[b.clone()], &dest, false).unwrap();
         assert_eq!((get(&b).unwrap(), get(&dest.join("b.png")).unwrap().unwrap()), (None, "A".into()));
+        fs::remove_file(&a).unwrap();
+        forget([a.clone(), dest.join("b.png")]).unwrap();
+        assert_eq!((get(&a).unwrap(), get(&dest.join("b.png")).unwrap().unwrap()), (None, "A".into()), "only a file that's gone");
         fs::remove_dir_all(&dir).unwrap();
         fs::remove_dir_all(&dest).unwrap();
     }

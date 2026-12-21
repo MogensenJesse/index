@@ -5,6 +5,8 @@
 export const PAD = 12;
 export const GAP = 8;
 export const EXTRA = 18;
+/** The tile size range, px. */
+export const [TILE_MIN, TILE_MAX] = [96, 320];
 
 /** Columns, tile width and row height for a grid `width` px wide whose tiles are at least `size` px: tiles stretch to
  * fill the row. */
