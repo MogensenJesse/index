@@ -165,7 +165,7 @@ async fn reset_develop(paths: Vec<String>) -> Result<Vec<String>, String> {
 /// Renames by name stem (each `(old, new)`), sidecars and same-name files along.
 #[tauri::command]
 async fn rename_files(folder: String, pairs: Vec<(String, String)>) -> Result<(), String> {
-    blocking(move || rename::run(Path::new(&folder), &pairs)).await?
+    blocking(move || files::rename_all(Path::new(&folder), pairs, "Batch rename")).await?
 }
 
 #[tauri::command]
@@ -188,7 +188,7 @@ async fn save_filters(folder: String, filters: filters::Filters) -> Result<(), S
 #[tauri::command]
 async fn save_stacks(folder: String, stacks: Vec<Vec<String>>) -> Result<(), String> {
     let folder = PathBuf::from(folder);
-    blocking(move || if folder.is_dir() { stacks::save(&folder, &stacks) } else { Err("folder not found".into()) }).await?
+    blocking(move || if folder.is_dir() { stacks::change(&folder, &stacks) } else { Err("folder not found".into()) }).await?
 }
 
 /// Pastes the chosen copied settings onto each file. Previews keep the old look until Camera Raw
@@ -394,7 +394,11 @@ fn run_convert(app: &tauri::AppHandle, _busy: Busy, exe: &Path, files: &[PathBuf
         folder_changed(app); // new DNGs in, originals out
         *last.lock().unwrap() = p.clone();
     });
-    last.into_inner().unwrap()
+    let p = last.into_inner().unwrap();
+    let folder = files.first().and_then(|f| f.parent());
+    let made = files.iter().filter(|f| f.with_extension("dng").is_file() && !f.exists()).count();
+    history::note("Convert to DNG", folder, made, "Index can't undo a conversion: the raw files are in the Originals folder".into());
+    p
 }
 
 /// Exports photos as JPEG, PNG, WebP or AVIF files into `dest` in the background, once per row, with `export-progress`
@@ -539,9 +543,14 @@ async fn redo_target() -> Result<Option<history::Entry>, String> {
 
 /// Undoes operation `id`, or (none) what Ctrl+Z undoes; what Camera Raw did only when `sure`, else it asks.
 #[tauri::command]
-async fn undo(id: Option<u64>, sure: bool, redo: bool) -> Result<history::Undo, String> {
+async fn undo(id: Option<u64>, sure: bool, redo: bool, app: tauri::AppHandle) -> Result<history::Undo, String> {
+    let hwnd = hwnd(&app);
     blocking(move || {
-        let undone = if redo { history::redo()? } else { history::undo(id, sure)? };
+        // Its changes are one operation only once it's done: until then this would undo the one before.
+        if id.is_none() && STYLING.load(Ordering::SeqCst) {
+            return Err("My Style is still working: undo when it's done.".into());
+        }
+        let undone = if redo { history::redo(hwnd)? } else { history::undo(id, sure, hwnd)? };
         camera_raw::queue(undone.restored.iter().map(PathBuf::from));
         Ok(undone)
     })
@@ -568,7 +577,7 @@ async fn run_style(cmd: String, paths: Vec<String>, app: tauri::AppHandle, state
     let dirs = style_dirs(&app, &state);
     blocking(move || {
         let _busy = Busy::take(&STYLING, "My Style is already running.")?;
-        let _op = history::begin(if cmd == "clean" { "Remove style keywords" } else { "Apply my style" }); // learn writes nothing
+        let _op = history::begin_long(if cmd == "clean" { "Remove style keywords" } else { "Apply my style" }); // learn writes nothing
         let report = style::run(&cmd, &paths, &dirs, &|step| drop(app.emit("style-progress", step)));
         if cmd == "apply" {
             camera_raw::queue(paths.iter().map(PathBuf::from));

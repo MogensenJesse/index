@@ -28,6 +28,16 @@ pub fn save(folder: &Path, stacks: &[Vec<String>]) -> Result<(), String> {
     crate::fs::save_json(&folder.join(FILE), saved.as_ref()).map_err(|e| format!("couldn't save stacks: {e}"))
 }
 
+/// Saves the stacks as an operation Ctrl+Z can undo.
+pub fn change(folder: &Path, stacks: &[Vec<String>]) -> Result<(), String> {
+    let before = load(folder)?;
+    save(folder, stacks)?;
+    let after = load(folder)?;
+    let label = if after.len() < before.len() { "Unstack" } else { "Stack" };
+    crate::history::did(label, crate::history::Files::Stacked { folder: folder.to_path_buf(), before, after });
+    Ok(())
+}
+
 /// Follows a rename: each stem in `pairs` (old, new) gets its new name.
 pub fn remap(folder: &Path, pairs: &[(String, String)]) -> Result<(), String> {
     let mut stacks = load(folder)?;

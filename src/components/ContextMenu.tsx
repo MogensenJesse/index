@@ -170,7 +170,9 @@ function UndoItems({ close }: { close: () => void }) {
   useEffect(() => void Promise.all([api.undoTarget(), api.redoTarget()]).then(setTargets, () => {}), []);
   return (
     <>
-      <MenuItem keys="Ctrl+Z" disabled={!back} onClick={() => (close(), undo())}>{back ? `Undo ${back.label}` : "Undo"}</MenuItem>
+      <MenuItem keys="Ctrl+Z" disabled={!back || !!back.advice} title={back?.advice ? `${back.label}: ${back.advice}` : undefined} onClick={() => (close(), undo())}>
+        {back && !back.advice ? `Undo ${back.label}` : "Undo"}
+      </MenuItem>
       <MenuItem keys="Ctrl+Y" disabled={!again} onClick={() => (close(), undo(null, true, true))}>
         {again ? `Redo ${again.label.replace(/^Undo /, "")}` : "Redo"}
       </MenuItem>

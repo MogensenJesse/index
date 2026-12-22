@@ -8,11 +8,15 @@
 - **Preview cache**: choose how much room the previews Index keeps may take, from 2 to 20 GB (5 by default), and see how much they take now; past the limit, the ones you looked at longest ago are deleted, and Empty cache deletes them all
 
 ### Changed
+- **Undo** with Ctrl+Z also takes back renames, batch renames, moves and stacks, and Ctrl+Y does them again; after a delete, copy, new folder or conversion it tells you where to look instead of undoing an older rating
+- **Undo** reaches back to when you started Index; History has everything before that, and now shows which folder each change was in
 - **My Style** no longer leaves backup files next to your photos: History already keeps what Apply replaced, and Ctrl+Z puts it back
 - **Loupe** shows the photo's stars and label, and rating, labelling and Delete there change only the photo you see, even with several selected or a stack collapsed
 - **Online-only photos**: rating or labelling a DNG, JPEG or TIFF that's still in the cloud asks you to download it first, instead of downloading it while every other change waits
 
 ### Fixes
+- **Undo** no longer gets stuck on a photo you deleted or renamed since, and Ctrl+Z right after a big rating undoes that one, not the change before it
+- **Delete** says what was really deleted when you cancel halfway, and no longer mentions the Recycle Bin for network drives, which have none
 - **Rating and deleting**: when the photo you rate, delete or stack leaves the grid, the next one is selected, instead of the arrow keys starting over at the top of the folder, or the loupe disappearing
 - **Keyboard**: the arrow keys move in the grid wherever you clicked last, ratings and Ctrl+Z also work right after you moved a slider or ticked a box, and Shift+click no longer selects from the top when its first photo is gone
 - **Batch rename and Auto-stack** act on the folder they were opened on, even when you press back or forward while they're open

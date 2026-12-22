@@ -22,6 +22,11 @@ pub fn is_local(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| !online_only(&m))
 }
 
+/// The drive or share a path is on answers, so what isn't there is really gone.
+pub fn reachable(path: &Path) -> bool {
+    path.ancestors().last().is_some_and(Path::exists)
+}
+
 /// On a network share: a UNC path, or a drive letter mapped to one.
 pub fn on_network(path: &Path) -> bool {
     use std::path::{Component, Prefix};

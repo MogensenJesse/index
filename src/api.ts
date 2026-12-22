@@ -2,6 +2,23 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ExportSize } from "./exportSize";
 
+// What photos hold changes one thing at a time, in the order pressed, so a second rating never lands before the first
+// and Ctrl+Z undoes the change just made; it also waits for the renames, moves and deletes still going.
+let last: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(run: () => Promise<T>) => {
+  const mine = last.then(run);
+  last = mine.catch(() => {});
+  return mine;
+};
+const jobs = new Set<Promise<unknown>>();
+const fileJob = <T>(job: Promise<T>) => {
+  jobs.add(job);
+  const done = () => void jobs.delete(job);
+  job.then(done, done);
+  return job;
+};
+const undoing = (args: { id: number | null; sure: boolean; redo: boolean }) => inTurn(() => Promise.allSettled(jobs).then(() => invoke<UndoResult>("undo", args)));
+
 /** thumb: grid tiles (512 px); medium: big tiles (about 1,000 px); large: Preview and the loupe (2,048 px); full: zoom. */
 export type Size = "thumb" | "medium" | "large" | "full" | "video";
 
@@ -119,38 +136,38 @@ export const api = {
   /** What a running My Style is doing: downloading the model, how many photos are done. */
   onStyleProgress: (handler: (step: StyleProgress) => void) => listen<StyleProgress>("style-progress", (e) => handler(e.payload)),
   /** Takes the photos off "AI edits to update" (Camera Raw updated them); returns failures. */
-  aiUpdated: (paths: string[]) => invoke<string[]>("ai_updated", { paths }),
+  aiUpdated: (paths: string[]) => inTurn(() => invoke<string[]>("ai_updated", { paths })),
   /** Puts files and folders on the Windows clipboard, to paste here or in Explorer; cut: to move them. */
   copyFiles: (paths: string[], cut: boolean) => invoke<void>("copy_files", { paths, cut }),
   /** Pastes the clipboard's files into the folder, moved when they were cut; resolves to what happened. */
-  pasteFiles: (dest: string) => invoke<string>("paste_files", { dest }),
+  pasteFiles: (dest: string) => fileJob(invoke<string>("paste_files", { dest })),
   /** Moves (copy: copies) files and folders into the folder; resolves to what happened. */
-  moveFiles: (paths: string[], dest: string, copy: boolean) => invoke<string>("move_files", { paths, dest, copy }),
+  moveFiles: (paths: string[], dest: string, copy: boolean) => fileJob(invoke<string>("move_files", { paths, dest, copy })),
   /** To the Recycle Bin, or (permanent) deleted for good once Windows has asked; resolves to what happened. */
-  deleteFiles: (paths: string[], permanent: boolean) => invoke<string>("delete_files", { paths, permanent }),
+  deleteFiles: (paths: string[], permanent: boolean) => fileJob(invoke<string>("delete_files", { paths, permanent })),
   /** Makes "New folder" (or "New folder (2)"...) in the folder; resolves to its path. */
   newFolder: (parent: string) => invoke<string>("new_folder", { parent }),
   /** Renames a folder, or a photo with its sidecar (name without the extension); resolves to the new path. */
-  renameItem: (path: string, name: string) => invoke<string>("rename_item", { path, name }),
+  renameItem: (path: string, name: string) => fileJob(invoke<string>("rename_item", { path, name })),
   /** Selects the file or folder in Explorer; inside: opens the folder itself. */
   reveal: (path: string, inside = false) => invoke<void>("reveal", { path, inside }),
   /** The clipboard's text, read by the app (the webview's own clipboard API asks the user first). */
   clipboardText: () => invoke<string | null>("clipboard_text"),
   /** Writes rating (-1..5) and/or label ("" removes it) into each file's XMP; returns "name: reason" failures. */
-  setMeta: (paths: string[], rating?: number, label?: string) => invoke<string[]>("set_meta", { paths, rating, label }),
+  setMeta: (paths: string[], rating?: number, label?: string) => inTurn(() => invoke<string[]>("set_meta", { paths, rating, label })),
   /** Copies a photo's Camera Raw settings; returns the settings found, in Camera Raw's panel order. */
   copyDevelop: (path: string) => invoke<Part[]>("copy_develop", { path }),
   /** Renames by name stem ([old, new] pairs); sidecars and same-name files move along. */
-  renameFiles: (folder: string, pairs: [string, string][]) => invoke<void>("rename_files", { folder, pairs }),
+  renameFiles: (folder: string, pairs: [string, string][]) => fileJob(invoke<void>("rename_files", { folder, pairs })),
   loadStacks: (folder: string) => invoke<string[][]>("load_stacks", { folder }),
-  saveStacks: (folder: string, stacks: string[][]) => invoke<void>("save_stacks", { folder, stacks }),
+  saveStacks: (folder: string, stacks: string[][]) => inTurn(() => invoke<void>("save_stacks", { folder, stacks })),
   /** The folder's filters as last left (saved in the folder), ticked values per facet. */
   loadFilters: (folder: string) => invoke<Record<string, string[]>>("load_filters", { folder }),
   saveFilters: (folder: string, filters: Record<string, string[]>) => invoke<void>("save_filters", { folder, filters }),
   /** Camera Raw's defaults again on each photo, crop and masks too; returns failures. */
-  resetDevelop: (paths: string[]) => invoke<string[]>("reset_develop", { paths }),
+  resetDevelop: (paths: string[]) => inTurn(() => invoke<string[]>("reset_develop", { paths })),
   /** Pastes the chosen copied settings (by name, as in Part); returns failures. */
-  pasteDevelop: (paths: string[], chosen: string[]) => invoke<string[]>("paste_develop", { paths, chosen }),
+  pasteDevelop: (paths: string[], chosen: string[]) => inTurn(() => invoke<string[]>("paste_develop", { paths, chosen })),
   /** The apps ("Photoshop", "Lightroom") whose Camera Raw starts without the GPU next time: it was cut off while
    * starting on it. gpuOn lets it use the GPU again. */
   gpuOff: () => invoke<string[]>("gpu_off"),
@@ -159,7 +176,7 @@ export const api = {
   diagnostics: () => invoke<Diagnostics>("diagnostics"),
   /** Starts a Camera Raw helper to see that it answers; how long that took (seconds). */
   checkHelper: () => invoke<number>("check_helper"),
-  /** What Index wrote into photos (ratings, labels, pasted settings, My Style, reset), newest first. */
+  /** What Index changed (ratings, labels, settings, renames, moves, stacks...), newest first. */
   history: () => invoke<HistoryEntry[]>("history_list"),
   /** What Ctrl+Z would undo now, if anything. */
   undoTarget: () => invoke<HistoryEntry | null>("undo_target"),
@@ -167,9 +184,9 @@ export const api = {
   redoTarget: () => invoke<HistoryEntry | null>("redo_target"),
   /** Undoes the operation (none: what Ctrl+Z undoes). Putting back what Camera Raw did only when `sure`; else the
    * answer's `ask` says how many photos it would change. */
-  undo: (id: number | null, sure: boolean) => invoke<UndoResult>("undo", { id, sure, redo: false }),
+  undo: (id: number | null, sure: boolean) => undoing({ id, sure, redo: false }),
   /** Ctrl+Y: does again what the newest undo took back. */
-  redo: () => invoke<UndoResult>("undo", { id: null, sure: true, redo: true }),
+  redo: () => undoing({ id: null, sure: true, redo: true }),
   onDownload: (handler: (e: DownloadEvent) => void) => listen<DownloadEvent>("download", (e) => handler(e.payload)),
   /** What Index shows, for Claude's tools (mcp.rs): their photos when Claude names none, and the Export and DNG settings. */
   mcpView: (view: McpView) => invoke<void>("mcp_view", { view }),
@@ -231,11 +248,12 @@ export interface Diagnostics {
   exe: string;
 }
 
-/** One thing Index wrote into photos (history.rs). */
+/** One thing Index changed (history.rs). */
 export interface HistoryEntry {
   /** Milliseconds since 1970. */
   id: number;
   label: string;
+  /** How many photos (or `files`: files, folders or stacked photos). */
   photos: number;
   /** Undone already: nothing left to undo. */
   undone: boolean;
@@ -243,6 +261,12 @@ export interface HistoryEntry {
   undoes: number | null;
   /** What the photos held before they went to Camera Raw. */
   snapshot: boolean;
+  /** The folder it was in; none in entries from before v0.6. */
+  folder: string | null;
+  /** It changed files or stacks, not what photos hold. */
+  files: boolean;
+  /** Undo can't take it back: what to do instead. */
+  advice: string | null;
 }
 
 export interface UndoResult {
@@ -252,10 +276,18 @@ export interface UndoResult {
   redo: boolean;
   /** A Camera Raw snapshot asks first: how many photos it would put back. Nothing was done yet. */
   ask: number | null;
-  /** Paths put back. */
+  /** It can't be undone here: what to do instead. Nothing was done. */
+  advice: string | null;
+  /** It was about files or stacks, not what photos hold. */
+  files: boolean;
+  /** How many were put back. */
+  count: number;
+  /** Photos whose settings, rating and label were put back. */
   restored: string[];
   /** Names of photos changed since, left as they are. */
   changed: string[];
+  /** Names of those no longer where they were (deleted, renamed or moved since). */
+  gone: string[];
   /** "name: reason" per photo that couldn't be put back. */
   failed: string[];
 }

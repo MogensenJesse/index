@@ -62,8 +62,10 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   A sidecar or JPEG whose XMP can't be read in full is never written over. `labels.rs`: ratings and labels for the
   files that can't hold XMP (videos, PNG, PSD, PDF...), per folder in a hidden `.index-labels.json`.
 - `history.rs`: undo and redo for what Index writes into photos (rating, label, paste, reset, My Style), each photo's
-  XMP from before kept per operation; a photo changed since is left as it is. Photos opened in Camera Raw are
-  snapshotted first, so what was done there can be undone too. `camera_raw.rs`: fresh previews of photos whose Camera
+  XMP from before kept per operation; a photo changed since is left as it is. Renames, moves and stacks go back too,
+  never over another file; a delete, copy, new folder or conversion is only noted, so Ctrl+Z says where to look
+  instead of undoing something older. Ctrl+Z reaches back to when Index started, the History dialog further. Photos
+  opened in Camera Raw are snapshotted first, so what was done there can be undone too. `camera_raw.rs`: fresh previews of photos whose Camera
   Raw settings Index changed, from a renderer installed apart; without it the photos' own previews show.
   `gpu_watch.rs`: notices when Camera Raw will start without its GPU after being cut off, and turns it back on.
 - `mcp.rs`: Index as an MCP server, so Claude can browse, see and edit photos in the open app; what it writes goes

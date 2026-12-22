@@ -129,7 +129,7 @@ export function openFiles(paths: string[]) {
     .finally(() => clearTimeout(slow));
 }
 
-/** Ctrl+Z, the menu and History: undoes what Index wrote (none: the latest). Putting back what Camera Raw did asks first.
+/** Ctrl+Z, the menu and History: undoes what Index did (none: the latest). Putting back what Camera Raw did asks first.
  * `redo` (Ctrl+Y): does again what the newest undo took back. */
 export async function undo(id: number | null = null, sure = false, redo = false) {
   const s = useApp.getState();
@@ -143,8 +143,11 @@ export async function undo(id: number | null = null, sure = false, redo = false)
         run: () => undo(u.id, true),
       });
     }
-    const said = [`${u.redo ? "Redid" : "Undid"} ${u.label} on ${plural(u.restored.length, "photo")}`];
-    if (u.changed.length) said.push(`${plural(u.changed.length, "photo")} changed since, left as ${u.changed.length === 1 ? "it is" : "they are"}`);
+    if (u.advice) return s.notify(`${u.label}: ${u.advice}. Older changes are in History.`, false, { label: "History", run: () => s.setDialog("history") });
+    const thing = u.files ? "item" : "photo";
+    const said = [`${u.redo ? "Redid" : "Undid"} ${u.label} on ${plural(u.count, thing)}`];
+    if (u.changed.length) said.push(`${plural(u.changed.length, thing)} changed since, left as ${u.changed.length === 1 ? "it is" : "they are"}`);
+    if (u.gone.length) said.push(`${u.gone.length === 1 ? `${u.gone[0]} is` : `${u.gone.length} are`} no longer there`);
     if (u.failed.length) said.push(`${u.failed.length} not ${u.redo ? "redone" : "undone"}. ${u.failed[0]}`);
     s.notify(said.join(". "), u.failed.length > 0);
     if (!u.redo) {

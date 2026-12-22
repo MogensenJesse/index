@@ -32,6 +32,26 @@ fn ext_of<'a>(name: &'a str, stem: &str) -> Option<&'a str> {
     (head.eq_ignore_ascii_case(stem) && ours).then_some(rest)
 }
 
+/// The (old, new) renames that can go ahead in `folder`; those whose new name another photo has, and the old names no
+/// file has anymore. Undo asks: it puts back what it can.
+#[allow(clippy::type_complexity)]
+pub fn possible(folder: &Path, pairs: Vec<(String, String)>) -> (Vec<(String, String)>, Vec<(String, String)>, Vec<String>) {
+    let names: Vec<String> = fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let there = |stem: &str| names.iter().any(|n| ext_of(n, stem).is_some());
+    let (mut left, gone): (Vec<_>, Vec<_>) = pairs.into_iter().partition(|(old, _)| there(old));
+    let mut taken = Vec::new();
+    // One that stays keeps its name from another, which then stays too: until none is added.
+    loop {
+        let leaving: HashSet<String> = left.iter().map(|(old, _)| old.to_lowercase()).collect();
+        let (free, stay): (Vec<_>, Vec<_>) = left.into_iter().partition(|(_, new)| leaving.contains(&new.to_lowercase()) || !there(new));
+        left = free;
+        if stay.is_empty() {
+            return (left, taken, gone.into_iter().map(|(old, _)| old).collect());
+        }
+        taken.extend(stay);
+    }
+}
+
 /// Renames each `(old stem, new stem)` in `folder`, with every file of that stem, then updates the stacks file.
 pub fn run(folder: &Path, pairs: &[(String, String)]) -> Result<(), String> {
     if let Some(why) = pairs.iter().find_map(|(_, new)| invalid(new)) {
@@ -123,6 +143,17 @@ mod tests {
         let after = ["X.NEF", "X.xmp", "X.xmp.bak", "E.dng", "E.dng.xmp.bak", "A.b.jpg"].map(|n| content(&dir, n));
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(after, ["A.NEF", "A.xmp", "A.xmp.bak", "D.dng", "D.dng.xmp.bak", "A.b.jpg"]);
+    }
+
+    /// Undoing A→B, B→C, D→E when someone made a new "A" and E is gone: only what can go back does.
+    #[test]
+    fn what_can_be_renamed_back() {
+        let dir = folder(&["B.NEF", "C.NEF", "A.jpg", "x.1", "x.2", "x.3", "x.4"]);
+        let back = [("B", "A"), ("C", "B"), ("E", "D")].map(|(o, n)| (o.to_string(), n.to_string()));
+        let (free, taken, gone) = possible(&dir, back.to_vec());
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(free.is_empty(), "C can't take B's name while B stays: {free:?}");
+        assert_eq!((taken.len(), gone), (2, vec!["E".to_string()]));
     }
 
     #[test]

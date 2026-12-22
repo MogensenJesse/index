@@ -17,8 +17,8 @@ use windows_sys::Win32::UI::Shell::{
     FOF_RENAMEONCOLLISION, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
 };
 
-use crate::fs;
 use crate::win::wide;
+use crate::{fs, history};
 
 const CF_HDROP: u32 = 15;
 const DROPEFFECT_COPY: u32 = 1;
@@ -168,14 +168,49 @@ fn shell(hwnd: isize, func: u32, paths: &[PathBuf], dest: Option<&Path>, flags: 
     if code != 0 { Err(format!("Windows couldn't finish that (error {code:#x})")) } else { Ok(true) }
 }
 
-/// "3 items", counting what the grid shows: a sidecar that came along (from the clipboard) isn't one.
-fn items(paths: &[PathBuf]) -> String {
-    let hidden = |p: &&PathBuf| fs::is_sidecar(&p.to_string_lossy());
-    let n = match paths.iter().filter(|p| !hidden(p)).count() {
+/// How many items the grid shows of these: a sidecar that came along (from the clipboard) isn't one.
+fn count(paths: &[PathBuf]) -> usize {
+    match paths.iter().filter(|p| !fs::is_sidecar(&p.to_string_lossy())).count() {
         0 => paths.len(), // only sidecars: count them after all
         n => n,
-    };
-    if n == 1 { "1 item".into() } else { format!("{n} items") }
+    }
+}
+
+/// "3 items", counted so.
+fn items(paths: &[PathBuf]) -> String {
+    match count(paths) {
+        1 => "1 item".into(),
+        n => format!("{n} items"),
+    }
+}
+
+/// Undoes a move or a folder's rename: each (now, was) back to where it was, which is free. Returns those that went
+/// back and why the rest didn't.
+pub fn put_back(hwnd: isize, pairs: &[(PathBuf, PathBuf)]) -> (Vec<(PathBuf, PathBuf)>, Vec<String>) {
+    let mut why = Vec::new();
+    let (moved, renamed): (Vec<_>, Vec<_>) = pairs.iter().partition(|(now, was)| now.file_name() == was.file_name());
+    for (now, was) in renamed {
+        if let Err(e) = std::fs::rename(now, was) {
+            why.push(format!("{}: {e}", fs::name(now)));
+        }
+    }
+    let mut homes: Vec<&Path> = moved.iter().filter_map(|(_, was)| was.parent()).collect();
+    homes.sort();
+    homes.dedup();
+    for home in homes {
+        let mine: Vec<PathBuf> = moved.iter().filter(|(_, was)| was.parent() == Some(home)).map(|(now, _)| now.clone()).collect();
+        // Made again if it's gone: the shell would take a missing folder for the file's new name.
+        let result = std::fs::create_dir_all(home)
+            .map_err(|e| format!("{}: {e}", home.display()))
+            .and_then(|()| shell(hwnd, FO_MOVE, &mine, Some(home), FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR));
+        let _ = crate::labels::carry(&mine, home, false);
+        match result {
+            Ok(true) => {}
+            Ok(false) => why.push("cancelled".into()),
+            Err(e) => why.push(e),
+        }
+    }
+    (pairs.iter().filter(|(_, was)| was.exists()).cloned().collect(), why)
 }
 
 fn in_folder(path: &Path, folder: &Path) -> bool {
@@ -189,6 +224,10 @@ pub fn transfer(hwnd: isize, paths: &[PathBuf], dest: &Path, copy: bool) -> Resu
     if !copy && other.is_empty() {
         return Ok(("They're already in this folder".into(), true));
     }
+    // What undo can take back: only names that were free, as a file that replaced another can't be told from it after.
+    let photos_only = |p: &&PathBuf| !fs::is_sidecar(&p.to_string_lossy());
+    let free: Vec<(PathBuf, PathBuf)> =
+        other.iter().filter(photos_only).filter_map(|p| Some((p.clone(), dest.join(p.file_name()?)))).filter(|(_, to)| !to.exists()).collect();
     let flags = FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR;
     let done = if copy {
         shell(hwnd, FO_COPY, &other, Some(dest), flags)? && shell(hwnd, FO_COPY, &same, Some(dest), flags | FOF_RENAMEONCOLLISION)?
@@ -198,6 +237,16 @@ pub fn transfer(hwnd: isize, paths: &[PathBuf], dest: &Path, copy: bool) -> Resu
     // Labels of files that keep them in the folder go along; the files are where they are, whatever this says.
     let _ = crate::labels::carry(&other, dest, copy);
     let n = items(if copy { paths } else { &other });
+    if copy {
+        let count = if done { count(paths) } else { free.iter().filter(|(_, to)| to.exists()).count() };
+        history::note("Copy", Some(dest), count, format!("Index doesn't undo a copy: delete the copies in {} yourself", fs::name(dest)));
+    } else {
+        let moved: Vec<_> = free.into_iter().filter(|(from, to)| to.exists() && !from.exists()).collect();
+        if moved.is_empty() && done {
+            history::note("Move", Some(dest), count(&other), format!("Index can't undo this move: the files replaced others in {}", fs::name(dest)));
+        }
+        history::did(&format!("Move to {}", fs::name(dest)), history::Files::Moved(moved));
+    }
     let verb = if copy { "Copied" } else { "Moved" };
     Ok((if done { format!("{verb} {n}") } else { format!("{verb} part of {n}: cancelled") }, done))
 }
@@ -215,17 +264,22 @@ pub fn paste(hwnd: isize, dest: &Path) -> Result<String, String> {
 }
 
 /// Deletes the files and folders: to the Recycle Bin without asking, as Explorer does, or (`permanent`) for good once
-/// Windows has asked. Too big for the Recycle Bin, Windows asks before deleting for good.
+/// Windows has asked. Too big for the Recycle Bin, or on a network drive, which has none, Windows asks before deleting
+/// for good.
 pub fn delete(hwnd: isize, paths: &[PathBuf], permanent: bool) -> Result<String, String> {
     let flags = if permanent { 0 } else { FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING };
     let done = shell(hwnd, FO_DELETE, paths, None, flags)?;
     let _ = crate::labels::forget(paths.iter().filter(|p| crate::xmp::in_folder(p)).cloned());
-    let n = items(paths);
-    Ok(match (done, permanent) {
-        (false, _) => "Nothing deleted: cancelled".into(),
-        (true, true) => format!("Deleted {n}"),
-        (true, false) => format!("Moved {n} to the Recycle Bin"),
-    })
+    let gone: Vec<PathBuf> = paths.iter().filter(|p| !p.exists()).cloned().collect();
+    if gone.is_empty() {
+        return if done { Err("Windows deleted nothing".into()) } else { Ok("Nothing deleted: cancelled".into()) };
+    }
+    let (n, binned) = (items(&gone), !permanent && !fs::on_network(&gone[0]));
+    let they = if count(&gone) == 1 { "It's" } else { "They're" };
+    let advice = if binned { format!("{they} in the Recycle Bin: restore {n} there") } else { format!("Undo can't bring back {n} deleted for good") };
+    history::note("Delete", gone[0].parent(), count(&gone), advice);
+    let said = if binned { format!("Moved {n} to the Recycle Bin") } else { format!("Deleted {n}") };
+    Ok(if done { said } else { format!("{said}, then cancelled") })
 }
 
 /// Makes "New folder" in `parent` ("New folder (2)" when taken, and so on), as Explorer does.
@@ -233,7 +287,10 @@ pub fn new_folder(parent: &Path) -> Result<PathBuf, String> {
     for n in 1..1000 {
         let path = parent.join(if n == 1 { "New folder".into() } else { format!("New folder ({n})") });
         match std::fs::create_dir(&path) {
-            Ok(()) => return Ok(path),
+            Ok(()) => {
+                history::note("New folder", Some(parent), 1, "Index doesn't undo a new folder: delete it if you don't need it".into());
+                return Ok(path);
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(format!("Couldn't make a folder in {}: {e}", parent.display())),
         }
@@ -256,12 +313,23 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf, String> {
             return Err(format!("{name} already exists"));
         }
         std::fs::rename(path, &to).map_err(|e| format!("Couldn't rename: {e}"))?;
+        if to != path {
+            history::did("Rename", history::Files::Moved(vec![(path.to_path_buf(), to.clone())]));
+        }
         return Ok(to);
     }
     let file = path.file_name().unwrap_or_default().to_string_lossy();
     let (stem, ext) = file.rsplit_once('.').map_or((file.as_ref(), ""), |(s, e)| (s, e));
-    crate::rename::run(dir, &[(stem.to_string(), name.to_string())])?;
+    rename_all(dir, vec![(stem.to_string(), name.to_string())], "Rename")?;
     Ok(dir.join(if ext.is_empty() { name.to_string() } else { format!("{name}.{ext}") }))
+}
+
+/// Renames by (old, new) name stem (see rename.rs), as one operation Ctrl+Z can undo.
+pub fn rename_all(folder: &Path, mut pairs: Vec<(String, String)>, label: &str) -> Result<(), String> {
+    pairs.retain(|(old, new)| old != new);
+    crate::rename::run(folder, &pairs)?;
+    history::did(label, history::Files::Renamed { folder: folder.to_path_buf(), pairs });
+    Ok(())
 }
 
 #[cfg(test)]

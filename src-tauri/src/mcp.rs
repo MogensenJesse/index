@@ -23,7 +23,7 @@ use crate::{AppState, camera_raw, convert, export, fs, history, preview, stacks,
 const PROTOCOL: &str = "2025-06-18";
 const INSTRUCTIONS: &str = "Index is the user's photo browser (like Adobe Bridge) on Windows. Paths are full Windows paths. \
 Tools that take `paths` work on the photos selected in Index when it's left out. Changes to photos (rating, label, \
-Camera Raw settings, My Style) are recorded in Index's History: the undo tool, or Ctrl+Z in Index, takes them back. \
+Camera Raw settings, My Style) and to stacks are recorded in Index's History: the undo tool, or Ctrl+Z in Index, takes them back. \
 Export and DNG conversion make new files, which undo doesn't remove.";
 /// The labels Index offers, as Bridge names them.
 const LABELS: &[&str] = &["Select", "Second", "Approved", "Review", "To Do"];
@@ -112,7 +112,7 @@ fn tools() -> Value {
         tool("get_settings", "A photo's Camera Raw settings (name and value; masks, curves and the like only by their part name), and the part names paste_settings takes.", true, json!({
             "path": { "type": "string" },
         })),
-        tool("history", "What Index wrote into photos, newest first, with the id undo takes.", true, json!({
+        tool("history", "What Index changed, newest first, with the id undo takes; an entry with `advice` can't be undone.", true, json!({
             "limit": { "type": "integer", "minimum": 1, "description": "Default 20" },
         })),
         tool("set_rating_label", "Sets the rating and/or the label of photos.", false, json!({
@@ -131,7 +131,7 @@ fn tools() -> Value {
         })),
         tool("reset_settings", "Puts photos back to Camera Raw's defaults, crop and masks included; rating, label and keywords stay.", false, json!({ "paths": paths })),
         tool("apply_my_style", "Applies the user's learned style (My Style) to photos that have no edits of their own yet, and reports what it did.", false, json!({ "paths": paths })),
-        tool("undo", "Undoes the last change Index wrote into photos, or the History entry with this id. A photo changed since is left as it is.", false, json!({
+        tool("undo", "Undoes the last change made since Index started (ratings, labels, settings, stacks, and the user's own renames and moves), or the History entry with this id. A photo changed since is left as it is.", false, json!({
             "id": { "type": "integer" },
         })),
         tool("redo", "Does again what the last undo took back.", false, json!({})),
@@ -493,10 +493,16 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
             did(app, format!("Applied My Style: {report}"), &[], true)
         }
         "undo" | "redo" => {
-            let u = block_on(crate::undo(args["id"].as_u64(), true, name == "redo"))?;
-            let mut said = format!("{} {} on {}", if u.redo { "Redid" } else { "Undid" }, u.label, plural(u.restored.len(), "photo"));
+            let u = block_on(crate::undo(args["id"].as_u64(), true, name == "redo", app.clone()))?;
+            if let Some(advice) = u.advice {
+                return Err(format!("{}: {advice}.", u.label));
+            }
+            let mut said = format!("{} {} on {}", if u.redo { "Redid" } else { "Undid" }, u.label, plural(u.count, if u.files { "item" } else { "photo" }));
             if !u.changed.is_empty() {
                 said += &format!("; {} changed since, left as they are", plural(u.changed.len(), "photo"));
+            }
+            if !u.gone.is_empty() {
+                said += &format!("; {} no longer there", u.gone.len());
             }
             did(app, said, &u.failed, false)
         }
@@ -516,9 +522,9 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
             } else {
                 all.retain(|s| !s.iter().any(|x| mine.contains(x)));
             }
-            stacks::save(&folder, &all)?;
+            stacks::change(&folder, &all)?;
             let said = if name == "stack" { format!("Stacked {}", plural(paths.len(), "photo")) } else { format!("Took apart {}", plural(before - all.len(), "stack")) };
-            did(app, said, &[], false)
+            did(app, said, &[], true)
         }
         "export" => {
             let paths = photos(args)?;
