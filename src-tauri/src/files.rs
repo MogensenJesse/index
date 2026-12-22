@@ -275,8 +275,7 @@ pub fn delete(hwnd: isize, paths: &[PathBuf], permanent: bool) -> Result<String,
         return if done { Err("Windows deleted nothing".into()) } else { Ok("Nothing deleted: cancelled".into()) };
     }
     let (n, binned) = (items(&gone), !permanent && !fs::on_network(&gone[0]));
-    let they = if count(&gone) == 1 { "It's" } else { "They're" };
-    let advice = if binned { format!("{they} in the Recycle Bin: restore {n} there") } else { format!("Undo can't bring back {n} deleted for good") };
+    let advice = if binned { format!("restore {n} from the Recycle Bin") } else { "Index can't bring back what's deleted for good".into() };
     history::note("Delete", gone[0].parent(), count(&gone), advice);
     let said = if binned { format!("Moved {n} to the Recycle Bin") } else { format!("Deleted {n}") };
     Ok(if done { said } else { format!("{said}, then cancelled") })
