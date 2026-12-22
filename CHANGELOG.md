@@ -3,47 +3,36 @@
 ## Unreleased
 
 ### New
-- **Stop** button for converting to DNG, exporting and My Style: it stops after the photos being worked on, and what's done stays
+- **Settings** panel, opened with Ctrl+, or from the ⋯ menu: the theme, next photo after rating and the preview cache in one place
+- **Next photo after rating**: turn it on in Settings, and rating or labelling one photo moves on to the next
+- **Preview cache**: choose how much room the previews Index keeps may take, from 2 to 20 GB, or empty it
+- **Stop** button for converting to DNG, exporting and My Style; what's done stays, and closing Index during one of these asks first
 - **Get photos** remembers what it copied: put the same card in again, and only the new photos are ticked
-- **Settings** panel, opened with Ctrl+, or from the ⋯ menu, at the right of the window: the theme, the options below and the preview cache in one place
-- **Next photo after rating**: turn it on in Settings, and rating or labelling one photo moves on to the next; with several selected, the selection stays
-- **Preview cache**: choose how much room the previews Index keeps may take, from 2 to 20 GB (5 by default), and see how much they take now; past the limit, the ones you looked at longest ago are deleted, and Empty cache deletes them all
 
 ### Changed
-- **Messages** that need reading (errors, instructions, ones with a button) stay until you close them, list every photo that failed and why, and show inside the open dialog instead of behind it
+- **Undo** with Ctrl+Z also takes back renames, moves and stacks, and after a delete, copy or conversion tells you where to look; it reaches back to when you started Index, and History has everything older, now with its folder
+- **Loupe** shows the photo's stars and label, and rating, labelling and Delete there change only the photo you see
+- **Export** always has a photo's current look, also after My Style, a paste or a reset, without opening it in Camera Raw first
+- **Messages** that need reading stay until you close them, list every photo that failed, and show in front of an open dialog
 - **Filters**: an empty grid and the status bar say when photos are hidden, with Clear filters right there
-- **Right-click menu**: videos, PDFs and other files no longer get Camera Raw actions, and Export counts only the photos it can export
-- **Undo** with Ctrl+Z also takes back renames, batch renames, moves and stacks, and Ctrl+Y does them again; after a delete, copy, new folder or conversion it tells you where to look instead of undoing an older rating
-- **Undo** reaches back to when you started Index; History has everything before that, and now shows which folder each change was in
-- **Export** always has a photo's current look: DNGs edited by My Style, a paste, a reset or Claude no longer need opening in Camera Raw first, and an undo counts too
-- **My Style** no longer leaves backup files next to your photos: History already keeps what Apply replaced, and Ctrl+Z puts it back
-- **Loupe** shows the photo's stars and label, and rating, labelling and Delete there change only the photo you see, even with several selected or a stack collapsed
-- **Online-only photos**: rating or labelling a DNG, JPEG or TIFF that's still in the cloud asks you to download it first, instead of downloading it while every other change waits
+- **Right-click menu**: videos, PDFs and other files no longer get Camera Raw actions, and Export counts only photos
+- **Online-only photos**: rating or labelling a DNG, JPEG or TIFF that's still in the cloud asks you to download it first
+- **My Style** no longer leaves backup files next to your photos: Ctrl+Z puts back what Apply replaced
 
 ### Fixes
-- **Folder tree** shows folders you made, renamed or moved right away, and lists a branch again each time you open it, so a drive that was asleep no longer stays empty
-- **Favorites, tabs and back** follow a folder you rename or move in Index
-- **Tabs** on a drive or NAS that's off when Index starts stay open instead of disappearing
-- **Folders that don't open** say why in plain words, with Try again and Unpin from Favorites, and a typed path is recognised whatever its capitals
-- **Renaming**: F5 no longer reloads the app and right-click shows the text menu; a file dropped on Index from Explorer no longer replaces the app
-- **Downloads**: with "all" on, photos hidden by a filter and photos that arrive later download too; the button now says what's on ("Downloads: all"), and online-only photos are called that whichever service they're in
-- **Copy Camera Raw settings** in the right-click menu copies from the photo you right-clicked, not the one you clicked last
-- **Tooltips** show in front of dialogs and menus
-- **Opening** hundreds of photos at once says that's too many, instead of that Photoshop wasn't found
-- **Get photos**: Stop also works while converting to DNG, and when some photos fail, only those stay ticked, so trying again no longer copies the rest twice
-- **Closing Index** while it copies, converts, exports or edits photos asks first, then finishes the photos it's on instead of leaving them half done
-- **Undo** no longer gets stuck on a photo you deleted or renamed since, and Ctrl+Z right after a big rating undoes that one, not the change before it
-- **Delete** says what was really deleted when you cancel halfway, and no longer mentions the Recycle Bin for network drives, which have none
-- **Rating and deleting**: when the photo you rate, delete or stack leaves the grid, the next one is selected, instead of the arrow keys starting over at the top of the folder, or the loupe disappearing
-- **Keyboard**: the arrow keys move in the grid wherever you clicked last, ratings and Ctrl+Z also work right after you moved a slider or ticked a box, and Shift+click no longer selects from the top when its first photo is gone
-- **Batch rename and Auto-stack** act on the folder they were opened on, even when you press back or forward while they're open
-- **Safer writes**: a sidecar or JPEG whose metadata can't be read in full is no longer written over, and a photo is no longer lost when the power goes out while Index writes into it
-- **Ratings and labels** of videos, PSDs and other files no longer show those of a raw photo with the same name, rating one no longer makes Index read the others again, and a deleted file's rating no longer passes to a new file with its name
-- **My Style** no longer stays "already running" after an error, nor fails on some mixes of shoots; Convert and Export recover the same way
-- **Loupe**: Esc in a zoomed photo goes back to fit, and a second Esc closes the loupe; Ctrl+Z undoes instead of zooming
-- **Paste settings** shows the masks of the photo you copied from last, not the one before
-- **Stacks**: arrow keys select a collapsed stack's photos, as a click does; renaming keeps photos with accented names in their stack
-- **Grid and panels**: JPEG thumbnails in wide colour spaces (Display P3, Adobe RGB) keep their colours, Metadata, Filter, My Style and Favorites get their scrollbar, and tooltips no longer show old text
+- **Rating and deleting** keep your place: when a photo leaves the grid, the next one is selected
+- **Keyboard**: the arrow keys, ratings and Ctrl+Z work wherever you clicked last, and in the loupe Ctrl+Z undoes instead of zooming
+- **Undo** no longer gets stuck on a photo that's gone, and right after a big rating it undoes that one, not the change before it
+- **Get photos**: Stop also works while converting to DNG, and trying again after a failure no longer copies the rest twice
+- **Folders**: the tree stays up to date, favorites and tabs follow a folder you rename or move, tabs on a drive that's off stay open, and a folder that doesn't open says why
+- **Downloads**: with "all" on, photos hidden by a filter and photos that arrive later download too
+- **Safer writes**: a sidecar or JPEG whose metadata can't be read in full is no longer written over, and a power cut no longer costs you a photo Index was writing into
+- **Ratings and labels** of videos, PSDs and other files no longer mix with those of a raw photo of the same name
+- **Batch rename and Auto-stack** act on the folder they were opened on, and renaming keeps photos with accented names in their stack
+- **My Style**, Convert and Export no longer stay "already running" after an error
+
+### Other
+- **Smaller fixes**: right colours in thumbnails of Display P3 and Adobe RGB photos, tooltips in front of dialogs, Copy Camera Raw settings from the photo you right-clicked, and F5 or a dropped file no longer reloads the app
 
 ## v0.5.0
 
