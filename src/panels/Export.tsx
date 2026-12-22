@@ -4,6 +4,7 @@
 import { memo, useState, type CSSProperties } from "react";
 import { create } from "zustand";
 import { api, type ExportFormat, type ExportProfile, type ExportProgress } from "../api";
+import { isPhoto } from "../arrange";
 import { SIZE_PRESETS, parseSize } from "../exportSize";
 import { basename, plural } from "../format";
 import { TickItem, menuBelow } from "../components/Menu";
@@ -83,7 +84,7 @@ export default function Export() {
   const rows = useApp((s) => s.exportRows);
   const dest = useApp((s) => s.exportDest);
   const folder = useApp((s) => s.folder);
-  const chosen = useChosen();
+  const chosen = useChosen().filter(isPhoto);
   const progress = useExport((s) => s.progress);
   const [error, setError] = useState<string | null>(null);
 

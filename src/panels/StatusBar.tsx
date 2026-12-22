@@ -19,7 +19,7 @@ export function StatusBar() {
     <footer className="statusbar">
       <span>
         {folder && plural(folders + ordered.length, "item")}
-        {hidden > 0 && `, ${hidden} hidden`}
+        {hidden > 0 && <>, {hidden} hidden (<button className="btn link" title="Show the photos the filters hide" onClick={() => useApp.getState().clearFilters()}>Clear filters</button>)</>}
         {picked > 0 && `, ${picked} selected`}
         {chosen.length > 0 && ` – ${formatBytes(chosen.reduce((n, f) => n + f.bytes, 0))}`}
       </span>

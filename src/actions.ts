@@ -3,7 +3,7 @@
 // the store and reports in the status bar.
 import type React from "react";
 import { api, type FileEntry } from "./api";
-import { stems } from "./arrange";
+import { isPhoto, stems } from "./arrange";
 import { basename, dirname, plural } from "./format";
 import { chosenNow, fail, nextPhoto, notChanged, useApp, type MenuEntry } from "./store";
 
@@ -29,7 +29,7 @@ export function rate(rating: number) {
 export async function copySettings() {
   const s = useApp.getState();
   const { lead, files } = s;
-  if (!lead || !files.some((f) => f.path === lead)) return; // a folder has no settings
+  if (!lead || !files.some((f) => f.path === lead && isPhoto(f))) return s.notify("Select a photo to copy its Camera Raw settings", true);
   try {
     s.setClip({ from: basename(lead), parts: await api.copyDevelop(lead) });
     s.notify(`Copied Camera Raw settings from ${basename(lead)}`);
@@ -42,13 +42,13 @@ export async function copySettings() {
 export function pasteSettings() {
   const s = useApp.getState();
   if (!s.clip) return s.notify("Copy settings from a photo first (Ctrl+Alt+C)", true);
-  if (chosenNow().length) s.setDialog("paste");
+  if (chosenNow().some(isPhoto)) s.setDialog("paste");
 }
 
 /** Says how it went after new Camera Raw settings went into photos (`failed` the ones they didn't). */
 function developed(failed: string[], done: string) {
   const s = useApp.getState();
-  s.notify(failed.length ? notChanged(failed) : done, failed.length > 0);
+  failed.length ? notChanged(failed) : s.notify(done);
   s.refresh();
 }
 
@@ -60,7 +60,7 @@ export async function pasteOnto(files: FileEntry[], chosen: string[]) {
 
 /** Camera Raw's defaults again on the chosen photos, crop too; Ctrl+Z undoes it. */
 export async function resetSettings() {
-  const files = chosenNow().filter((f) => f.media && !f.video);
+  const files = chosenNow().filter(isPhoto);
   if (!files.length) return;
   try {
     const failed = await api.resetDevelop(files.map((f) => f.path));
@@ -76,7 +76,7 @@ export async function updateAiEdits(files: FileEntry[]) {
   const marked = files.filter((f) => f.aiUpdate && !f.online).map((f) => f.path);
   if (!marked.length) return s.notify(`None of these ${plural(files.length, "photo")} have AI edits to update`);
   if (await openFiles(marked))
-    s.notify(`Opened ${plural(marked.length, "photo")} in Camera Raw: select them all in the filmstrip, right-click, Update AI Settings, then Done. Back here, right-click them: Mark AI edits as updated.`);
+    s.notify(`Opened ${plural(marked.length, "photo")} in Camera Raw: select them all in the filmstrip, right-click, Update AI Settings, then Done. Back here, right-click them: Mark AI edits as updated.`, false, undefined, { keep: true });
 }
 
 /** Takes the chosen photos off "AI edits to update"; Ctrl+Z puts them back on. */
@@ -86,7 +86,7 @@ export async function markAiUpdated() {
   if (!files.length) return;
   try {
     const failed = await api.aiUpdated(files.map((f) => f.path));
-    s.notify(failed.length ? notChanged(failed) : `${plural(files.length, "photo")} off AI edits to update`, failed.length > 0);
+    failed.length ? notChanged(failed) : s.notify(`Marked the AI edits of ${plural(files.length, "photo")} as updated`);
     s.refresh();
   } catch (e) {
     fail(e);
@@ -137,13 +137,13 @@ export async function undo(id: number | null = null, sure = false, redo = false)
         run: () => undo(u.id, true),
       });
     }
-    if (u.advice) return s.notify(`${u.label}: ${u.advice}. Older changes are in History.`, false, { label: "History", run: () => s.setDialog("history") });
+    if (u.advice) return s.notify(`${u.label}: ${u.advice}. Older changes are in History.`, false, { label: "History", run: () => s.setDialog("history") }, { keep: false });
     const thing = u.files ? "item" : "photo";
     const said = [`${u.redo ? "Redid" : "Undid"} ${u.label} on ${plural(u.count, thing)}`];
     if (u.changed.length) said.push(`${plural(u.changed.length, thing)} changed since, left as ${u.changed.length === 1 ? "it is" : "they are"}`);
     if (u.gone.length) said.push(`${u.gone.length === 1 ? `${u.gone[0]} is` : `${u.gone.length} are`} no longer there`);
-    if (u.failed.length) said.push(`${u.failed.length} not ${u.redo ? "redone" : "undone"}. ${u.failed[0]}`);
-    s.notify(said.join(". "), u.failed.length > 0);
+    if (u.failed.length) said.push(`${u.failed.length} not ${u.redo ? "redone" : "undone"}`);
+    s.notify(said.join(". "), u.failed.length > 0, undefined, { list: u.failed });
     s.refresh();
   } catch (e) {
     fail(e);

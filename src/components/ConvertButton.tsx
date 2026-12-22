@@ -72,7 +72,7 @@ export function ConvertButton() {
       <>
         <button className="btn ghost warn" popoverTarget="convert-problem">
           <Icon glyph={GLYPH.warning} />{" "}
-          {error ? "Couldn't convert" : problems.length ? `${problems.length} not converted` : `${ai.length} need AI edits updated`}
+          {error ? "Couldn't convert" : problems.length ? `${problems.length} not converted` : `${ai.length} with AI edits to update`}
         </button>
         <div id="convert-problem" popover="auto" className="menu">
           {problems.length > 0 && <FailedList items={problems} />}
@@ -80,8 +80,8 @@ export function ConvertButton() {
             <>
               <p className="note">
                 {plural(ai.length, "photo")} had AI edits (masks, Remove, Denoise), which DNG Converter doesn't
-                carry over. In Camera Raw, click Update AI edits on each, then Done. The Filter panel lists them under AI
-                edits to update until you mark them updated.
+                carry over. In Camera Raw, select them all in the filmstrip, right-click, Update AI Settings, then Done. The
+                Filter panel lists them under AI edits to update until you mark them as updated.
               </p>
               <FailedList items={ai.map(basename)} />
             </>

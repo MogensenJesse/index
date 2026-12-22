@@ -21,6 +21,9 @@ export const LABEL_COLORS: Record<string, string> = {
 };
 export const LABELS = Object.keys(LABEL_COLORS);
 
+/** A photo, which Camera Raw opens and Export takes: not a video, nor another file (PDF, document). */
+export const isPhoto = (f: FileEntry) => f.media && !f.video;
+
 /** An online-only photo: it downloads before it can show (QSync placeholders). Other files never download. */
 export const awaitsDownload = (f: FileEntry) => f.online && f.media;
 

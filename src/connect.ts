@@ -38,7 +38,7 @@ export function connect() {
     api.onFilesRead((e) => useApp.getState().onFilesRead(e)),
     api.onSettingsChanged((changes) => useApp.getState().settingsChanged(changes)),
     api.onPreviewsUpdated((path, rendered) => useApp.setState({ files: useApp.getState().files.map((f) => (f.path === path ? { ...f, rendered } : f)) })),
-    api.onClosing(() => useApp.getState().notify("Closing once the photos being worked on are done…")),
+    api.onClosing(() => useApp.getState().notify("Closing once the photos being worked on are done…", false, undefined, { keep: true })),
     api.onDrivesChanged(places),
     api.onCardInserted((drive) =>
       useApp.getState().notify(`Memory card in ${drive.slice(0, 2)}`, false, { label: "Get photos", run: () => useApp.getState().setDialog("import") }),

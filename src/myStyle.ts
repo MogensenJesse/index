@@ -46,8 +46,8 @@ async function run(cmd: "learn" | "apply" | "clean" | "reset", paths: string[], 
     useStyle.setState({ report });
     const lines = report.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("skip "));
     const summary = lines.find((l) => /^(Applied|Learned|Removed|Forgot)/.test(l)) ?? lines.pop() ?? "Done";
-    const ai = lines.find((l) => l.includes("AI masks to update"))?.split(":")[0];
-    s.notify(ai ? `${summary} ${ai}: filter by AI edits to update, then right-click: Update AI edits in Camera Raw.` : summary);
+    const ai = lines.find((l) => l.includes("AI edits to update"))?.split(":")[0];
+    s.notify(ai ? `${summary} ${ai}: filter by AI edits to update, then right-click: Update AI edits in Camera Raw.` : summary, false, undefined, { keep: !!ai });
   } catch (e) {
     useStyle.setState({ report: String(e) });
     fail(e);

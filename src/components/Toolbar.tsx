@@ -9,7 +9,7 @@ import { ConvertButton } from "./ConvertButton";
 import { LayoutMenu } from "./LayoutMenu";
 import { PathBar } from "./PathBar";
 
-/** Online-only photos (QSync): download all of the folder's, or only the ones you select. */
+/** Online-only photos (QSync, OneDrive): download all of the folder's, or only the ones you select. */
 function DownloadToggle() {
   const mode = useApp((s) => s.downloadMode);
   const any = useApp((s) => s.files.some(awaitsDownload));
@@ -24,7 +24,7 @@ function DownloadToggle() {
         : "Downloading only the online-only photos you select. Click to download every one in this folder."}
       onClick={() => useApp.getState().setDownloadMode(all ? "selected" : "all")}
     >
-      <Icon glyph={GLYPH.cloud} /> {all ? "Download all" : "Download selected"}
+      <Icon glyph={GLYPH.cloud} /> Downloads: {all ? "all" : "selected"}
     </button>
   );
 }

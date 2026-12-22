@@ -311,7 +311,7 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
     }
     report.push(format!("Applied your style to {done} photo(s){}.", stopped()));
     if ai > 0 {
-        report.push(format!("{ai} of them have AI masks to update: in Camera Raw select them in the filmstrip, right-click, Update AI Settings."));
+        report.push(format!("{ai} of them have AI edits to update: in Camera Raw select them in the filmstrip, right-click, Update AI Settings."));
     }
     Ok(())
 }

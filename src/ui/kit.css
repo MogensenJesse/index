@@ -365,7 +365,7 @@ button.pill:hover { filter: brightness(1.12); }
 }
 .statusbar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-/* Toast: a passing notice (done, or what went wrong) at the bottom centre, over everything. It leaves by itself. */
+/* Toast: a notice (done, or what went wrong) at the bottom centre, over everything. A passing one leaves by itself. */
 .toast {
   position: fixed; left: 50%; bottom: 56px; z-index: var(--z-toast); translate: -50% 0; /* clear of the panel footers */
   display: flex; align-items: center; gap: var(--space-8); max-width: min(560px, calc(100vw - 48px)); padding: var(--space-8) var(--space-12);
@@ -373,12 +373,13 @@ button.pill:hover { filter: brightness(1.12); }
   font-size: var(--text-small); overflow-wrap: anywhere; pointer-events: none; animation: toast-in var(--dur) var(--ease);
 }
 .toast.error .icon { color: var(--danger); }
-.toast .btn { pointer-events: auto; }
+.toast .btn, .toast .failed { pointer-events: auto; }
+.toast .failed { max-height: 160px; margin-top: var(--space-6); overflow-y: auto; }
 @keyframes toast-in { from { opacity: 0; translate: -50% 6px; } }
 
 /* Tooltip: what a control does, after a short hover or on keyboard focus (Tooltip.tsx shows one for every title). */
 .tooltip {
-  position: fixed; left: 0; top: 0; z-index: var(--z-tip); max-width: 280px; padding: var(--space-4) var(--space-8); pointer-events: none;
+  position: fixed; inset: 0 auto auto 0; margin: 0; max-width: 280px; padding: var(--space-4) var(--space-8); pointer-events: none;
   border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-3); box-shadow: var(--shadow-sm);
   color: var(--text-1); font-size: var(--text-small); line-height: 1.4; animation: tooltip-in var(--dur-fast) var(--ease);
 }

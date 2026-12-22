@@ -10,6 +10,9 @@
 - **Preview cache**: choose how much room the previews Index keeps may take, from 2 to 20 GB (5 by default), and see how much they take now; past the limit, the ones you looked at longest ago are deleted, and Empty cache deletes them all
 
 ### Changed
+- **Messages** that need reading (errors, instructions, ones with a button) stay until you close them, list every photo that failed and why, and show inside the open dialog instead of behind it
+- **Filters**: an empty grid and the status bar say when photos are hidden, with Clear filters right there
+- **Right-click menu**: videos, PDFs and other files no longer get Camera Raw actions, and Export counts only the photos it can export
 - **Undo** with Ctrl+Z also takes back renames, batch renames, moves and stacks, and Ctrl+Y does them again; after a delete, copy, new folder or conversion it tells you where to look instead of undoing an older rating
 - **Undo** reaches back to when you started Index; History has everything before that, and now shows which folder each change was in
 - **Export** always has a photo's current look: DNGs edited by My Style, a paste, a reset or Claude no longer need opening in Camera Raw first, and an undo counts too
@@ -18,6 +21,10 @@
 - **Online-only photos**: rating or labelling a DNG, JPEG or TIFF that's still in the cloud asks you to download it first, instead of downloading it while every other change waits
 
 ### Fixes
+- **Downloads**: with "all" on, photos hidden by a filter and photos that arrive later download too; the button now says what's on ("Downloads: all"), and online-only photos are called that whichever service they're in
+- **Copy Camera Raw settings** in the right-click menu copies from the photo you right-clicked, not the one you clicked last
+- **Tooltips** show in front of dialogs and menus
+- **Opening** hundreds of photos at once says that's too many, instead of that Photoshop wasn't found
 - **Get photos**: Stop also works while converting to DNG, and when some photos fail, only those stay ticked, so trying again no longer copies the rest twice
 - **Closing Index** while it copies, converts, exports or edits photos asks first, then finishes the photos it's on instead of leaving them half done
 - **Undo** no longer gets stuck on a photo you deleted or renamed since, and Ctrl+Z right after a big rating undoes that one, not the change before it

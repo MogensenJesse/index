@@ -24,7 +24,7 @@ export function connectClaude() {
   const offs = [
     api.onMcpDid(({ text, undo: undoable }) => {
       const s = useApp.getState();
-      s.notify(`Claude: ${text}`, false, undoable ? { label: "Undo", run: () => undo() } : undefined);
+      s.notify(`Claude: ${text}`, false, undoable ? { label: "Undo", run: () => undo() } : undefined, { keep: false }); // later, Undo would be about your own change
       s.refresh();
     }),
     // Shown in a tab of its own, or the one already on that folder: the folder you're in stays as it is.

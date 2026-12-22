@@ -30,11 +30,13 @@ export interface Tab {
   saved?: TabState;
 }
 
-/** A passing message (done, or what went wrong), with a button when there's something to do about it. */
+/** A message (done, or what went wrong), with a button when there's something to do about it. */
 export interface Notice {
   text: string;
   error: boolean;
   action?: { label: string; run: () => void };
+  /** What failed, a line each. */
+  list?: string[];
 }
 
 interface AppState {
@@ -113,7 +115,8 @@ interface AppState {
   /** Replaces the folder's stacks and saves them into the folder. */
   setStacks: (stacks: string[][]) => Promise<void>;
   toggleStack: (key: string) => void;
-  notify: (text: string, error?: boolean, action?: Notice["action"]) => void;
+  /** Shows a notice instead of the one there. Errors and those with a button stay until dismissed; `keep` says otherwise. */
+  notify: (text: string, error?: boolean, action?: Notice["action"], more?: { list?: string[]; keep?: boolean }) => void;
   dismissNotice: () => void;
   /** Get photos' choices (see importPlan.ts), remembered. */
   importOptions: ImportOptions;
@@ -272,7 +275,8 @@ export const useApp = create<AppState>()(
           const [listed, folders] = await Promise.all([api.listFiles(path), api.subfolders(path).catch(() => [] as Folder[])]);
           if (get().folder !== path || n < shown) return; // ignore answers for a folder already left, or outdated
           shown = n;
-          const files = unchanged(get().files, filledIn(listed, read));
+          const before = get().files;
+          const files = unchanged(before, filledIn(listed, read));
           // A DNG whose preview Camera Raw rendered after the change is up to date again; one gone from this folder
           // (deleted, renamed, moved) is forgotten.
           const outdated = { ...get().outdated };
@@ -285,10 +289,16 @@ export const useApp = create<AppState>()(
           done.forEach((p) => delete outdated[p]);
           set({ files, folders, loading: false, ...(done.length ? { outdated } : {}) });
           if (get().fetchedFor !== path) {
-            // First listing of this folder: in "all" mode its online-only photos download in grid order (a new
-            // folder starts unfiltered). Either way this drops what another folder still had waiting.
+            // First listing of this folder: in "all" mode its online-only photos download, in grid order. Either way
+            // this drops what another folder still had waiting.
             set({ fetchedFor: path });
-            get().queueDownloads(get().downloadMode === "all" ? orderedNow().filter(awaitsDownload).map((f) => f.path) : []);
+            get().queueDownloads(get().downloadMode === "all" ? toDownload() : []);
+          } else if (get().downloadMode === "all") {
+            // Those that came in since join the queue; not one that was on this PC, which you made online-only yourself.
+            const { fetching } = get();
+            const had = new Set(before.map((f) => f.path));
+            const added = toDownload().filter((p) => !had.has(p) && !fetching[p]);
+            if (added.length) get().queueDownloads([...Object.keys(fetching).filter((p) => fetching[p] === "queued"), ...added]);
           }
         } catch (e) {
           if (get().folder === path) set({ error: String(e), loading: false });
@@ -352,10 +362,10 @@ export const useApp = create<AppState>()(
           if (!expanded.delete(key)) expanded.add(key);
           set({ expanded });
         },
-        notify: (text, error = false, action) => {
-          const notice = { text, error, action };
+        notify: (text, error = false, action, { list, keep = error || !!action } = {}) => {
+          const notice = { text, error, action, list };
           set({ notice });
-          setTimeout(() => get().notice === notice && set({ notice: null }), error || action ? 8000 : 4000);
+          if (!keep) setTimeout(() => get().notice === notice && set({ notice: null }), action ? 8000 : 4000);
         },
         setMeta: async (paths, change) => {
           const before = get().files;
@@ -364,7 +374,7 @@ export const useApp = create<AppState>()(
           try {
             const failed = await api.setMeta(paths, change.rating, change.label === undefined ? undefined : (change.label ?? ""));
             if (failed.length) {
-              get().notify(notChanged(failed), true);
+              notChanged(failed);
               get().refresh(); // shows what the files really hold
             }
           } catch (e) {
@@ -538,7 +548,7 @@ export const useApp = create<AppState>()(
         },
         setDownloadMode: (downloadMode) => {
           set({ downloadMode });
-          get().queueDownloads((downloadMode === "all" ? orderedNow() : chosenNow()).filter(awaitsDownload).map((f) => f.path));
+          get().queueDownloads(downloadMode === "all" ? toDownload() : chosenNow().filter(awaitsDownload).map((f) => f.path));
         },
         queueDownloads: (paths) => {
           // Running, finished and failed downloads keep their state; anything still waiting is replaced.
@@ -598,8 +608,16 @@ export const tabFolder = (s: { tab: number; folder: string | null }, t: Tab) => 
 /** Shows what went wrong in the status bar: where a failed call to Windows or the backend ends up. */
 export const fail = (e: unknown) => useApp.getState().notify(String(e), true);
 
-/** What a write says when some photos weren't changed: how many, and the first reason ("name: why"). */
-export const notChanged = (failed: string[]) => `${failed.length} not changed. ${failed[0]}`;
+/** Says which photos a write didn't change ("name: why" each). */
+export const notChanged = (failed: string[]) =>
+  failed.length === 1 ? fail(`Not changed: ${failed[0]}`) : useApp.getState().notify(`${failed.length} photos not changed`, true, undefined, { list: failed });
+
+/** The folder's online-only photos: in grid order, then those the filters hide. */
+function toDownload() {
+  const shown = orderedNow();
+  const has = new Set(shown);
+  return [...shown, ...useApp.getState().files.filter((f) => !has.has(f))].filter(awaitsDownload).map((f) => f.path);
+}
 
 /** The selected files, or every file when nothing is selected. */
 export function chosenOrAll() {

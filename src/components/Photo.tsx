@@ -87,11 +87,11 @@ export function Photo({ file, sizes }: { file: FileEntry; sizes: Size[] }) {
   if (file.pending) return <span className="reading" title="Reading this photo" />;
   // "done" but still listed online-only: the reload that shows the downloaded file hasn't arrived yet.
   if (fetch === "downloading" || (fetch === "done" && file.online))
-    return <Note glyph={GLYPH.cloudDownload} text="Downloading…" title="Downloading from your NAS" busy />;
+    return <Note glyph={GLYPH.cloudDownload} text="Downloading…" title="Downloading from your cloud or NAS" busy />;
   if (fetch === "queued") return <Note glyph={GLYPH.cloud} text="Waiting to download" title="Downloads three photos at a time, in grid order" />;
   if (fetch === "failed")
-    return <Note glyph={GLYPH.warning} text="Download failed" title="QSync couldn't fetch it. Is the NAS reachable? Click the folder again to retry." />;
-  if (file.online) return <Note glyph={GLYPH.cloud} text="On NAS" title="Only on your NAS. It downloads when you select it, or open the folder with Download all on." />;
+    return <Note glyph={GLYPH.warning} text="Download failed" title="Your sync app (QSync, OneDrive...) couldn't fetch it. Is it running and connected? Click the folder again to retry." />;
+  if (file.online) return <Note glyph={GLYPH.cloud} text="Online-only" title="Not on this PC yet. It downloads when you select it, or by itself with Downloads: all." />;
   return <span className="none">No preview</span>;
 }
 

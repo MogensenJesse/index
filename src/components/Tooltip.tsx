@@ -47,6 +47,7 @@ export function Tooltip() {
   useLayoutEffect(() => {
     const el = box.current;
     if (!tip || !el) return;
+    el.showPopover(); // over an open dialog or menu
     const { x, y } = place(tip.rect, el.getBoundingClientRect(), { width: innerWidth, height: innerHeight });
     el.style.translate = `${x}px ${y}px`;
   }, [tip]);
@@ -110,5 +111,5 @@ export function Tooltip() {
     };
   }, []);
 
-  return tip && createPortal(<div ref={box} className="tooltip" role="tooltip">{tip.text}</div>, document.body);
+  return tip && createPortal(<div ref={box} popover="manual" className="tooltip" role="tooltip">{tip.text}</div>, document.body);
 }

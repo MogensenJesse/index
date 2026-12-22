@@ -64,6 +64,7 @@ pub fn read(path: &Path) -> Result<Option<String>, String> {
             Err(e) => Err(format!("couldn't read {}: {e}", crate::fs::name(&side))),
         },
         Store::Folder => labels::get(path),
+        _ if !path.exists() => Err("it isn't there anymore".into()),
         _ if !crate::fs::is_local(path) => Err("it's online-only: download it first".into()),
         Store::Tiff => tiff::xmp(path).map_err(io),
         Store::Jpeg => jpeg_xmp(path, &jpeg::head(path).map_err(io)?).map_err(io),

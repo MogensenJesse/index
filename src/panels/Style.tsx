@@ -69,7 +69,7 @@ export default function Style() {
         <h3 className="t-caption">Camera Raw</h3>
         <div className="btn-row">
           <button className="btn" disabled={busy || !maskTargets.some((f) => f.aiUpdate)} title="Opens the photos whose AI edits Camera Raw must update"
-            onClick={() => updateAiEdits(maskTargets)}>AI edits to update</button>
+            onClick={() => updateAiEdits(maskTargets)}>Update AI edits</button>
           <button className="btn" disabled={busy || !raws.length} title={TIP.clean} onClick={() => style.clean(raws)}>Remove keywords</button>
         </div>
       </section>

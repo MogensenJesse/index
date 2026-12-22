@@ -127,6 +127,7 @@ export default function Content() {
     }
     // Like Explorer: right-clicking outside the selection selects that item first.
     if (!selected.has(items[i].path)) s.select(items, i, "single");
+    else useApp.setState({ lead: items[i].path }); // Copy settings takes this photo's
     s.setMenu({ x: e.clientX, y: e.clientY });
   }
 
@@ -190,6 +191,7 @@ export default function Content() {
           : !count
             ? "No photos match the filters"
             : null;
+  const filtered = !!folder && !error && !!total && !count;
 
   return (
     <div className="panel content">
@@ -217,7 +219,13 @@ export default function Content() {
         {...drag.handlers}
       >
         {message ? (
-          <div className="empty-state">{message}</div>
+          <div className="empty-state">
+            {message}
+            {filtered && (
+              // Enter and Space press it, rather than open what's selected
+              <button className="btn sm" onKeyDown={(e) => e.stopPropagation()} onClick={() => useApp.getState().clearFilters()}>Clear filters</button>
+            )}
+          </div>
         ) : (
           width > 0 && (
             <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>

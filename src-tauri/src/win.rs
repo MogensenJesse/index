@@ -68,6 +68,11 @@ pub fn open(paths: &[String]) -> Result<(), String> {
     let (photos, others): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|p| fs::opens_in_camera_raw(p));
     if !photos.is_empty() {
         let params = photos.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" ");
+        // Windows starts a program with at most this much text, and says no more than that it couldn't.
+        let (len, most) = (params.encode_utf16().count(), 32_000);
+        if len > most {
+            return Err(format!("{} photos are too many to open at once: select {} or fewer.", photos.len(), photos.len() * most / len / 10 * 10));
+        }
         if !shell_open("Photoshop.exe", Some(&params)) {
             return Err("Photoshop wasn't found. Camera Raw opens through Photoshop; install it, then try again.".into());
         }

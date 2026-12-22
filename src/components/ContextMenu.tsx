@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import { chosenPaths, copyFiles, copySettings, copyText, deleteChosen, newFolder, imageProcessor, openFiles, pasteFiles, pasteSettings, markAiUpdated, rate, resetSettings, stackChosen, startRename, toggleLabel, undo, unstackChosen, updateAiEdits } from "../actions";
 import { api, type FileEntry, type HistoryEntry } from "../api";
-import { LABELS, LABEL_COLORS } from "../arrange";
+import { LABELS, LABEL_COLORS, isPhoto } from "../arrange";
 import { plural } from "../format";
 import { showPanel } from "../layout";
 import { chosenNow, fail, useApp } from "../store";
@@ -85,6 +85,8 @@ export function ContextMenu() {
   const copyPaths = () => copyText(paths.join("\r\n"), paths.length > 1 ? `Copied ${paths.length} paths` : `Copied ${paths[0]}`);
   const pinnable = at.here || (subs.length === 1 && !photos.length);
   const raws = photos.filter((f) => f.raw).map((f) => f.path);
+  // Videos, PDFs and the like get what works on any file: open, rate, label, stack, rename.
+  const real = photos.filter(isPhoto);
   const { newTab, dngCompression } = useApp.getState();
   const pinned = useApp.getState().pinned.includes(paths[0]);
   return createPortal(
@@ -93,9 +95,9 @@ export function ContextMenu() {
       {subs.length === 1 && !photos.length && item("Open in new tab", "Middle-click", () => newTab(subs[0].path))}
       {subs.length > 1 && !photos.length && item(`Open ${subs.length} in new tabs`, "", () => subs.reduce((p, f) => p.then(() => newTab(f.path)), Promise.resolve()))}
       {at.here && item("Open in new tab", "Ctrl+T", () => newTab())}
-      {photos.length > 0 && item("Open in Camera Raw", "Enter", () => openFiles(photos.map((f) => f.path)))}
-      {photos.length > 0 && item("Open in Image Processor…", "", () => imageProcessor(photos.map((f) => f.path)))}
-      {photos.length > 0 && item("Export…", "", () => {
+      {photos.length > 0 && item(real.length === photos.length ? "Open in Camera Raw" : "Open", "Enter", () => openFiles(photos.map((f) => f.path)))}
+      {real.length > 0 && item("Open in Image Processor…", "", () => imageProcessor(real.map((f) => f.path)))}
+      {real.length > 0 && item("Export…", "", () => {
         if (loupe) {
           // The panel exports the selection: the loupe's photo.
           useApp.getState().selectPaths([photos[0].path], photos[0].path);
@@ -141,16 +143,16 @@ export function ContextMenu() {
             </MenuItem>
           ))}
           <hr className="menu-sep" />
-          {item("Copy Camera Raw settings", "Ctrl+Alt+C", copySettings)}
-          {item("Paste Camera Raw settings…", "Ctrl+Alt+V", pasteSettings, !clip)}
-          {item("Reset settings to default", "", resetSettings)}
-          {photos.some((f) => f.aiUpdate) && (
+          {real.length > 0 && (
             <>
-              {item("Update AI edits in Camera Raw", "", () => updateAiEdits(photos))}
-              {item("Mark AI edits as updated", "", markAiUpdated)}
+              {item("Copy Camera Raw settings", "Ctrl+Alt+C", copySettings)}
+              {item("Paste Camera Raw settings…", "Ctrl+Alt+V", pasteSettings, !clip)}
+              {item("Reset settings to default", "", resetSettings)}
+              {photos.some((f) => f.aiUpdate) && item("Update AI edits in Camera Raw", "", () => updateAiEdits(photos))}
+              {photos.some((f) => f.aiUpdate) && item("Mark AI edits as updated", "", markAiUpdated)}
+              <hr className="menu-sep" />
             </>
           )}
-          <hr className="menu-sep" />
           {item("Stack", "Ctrl+G", stackChosen)}
           {item("Unstack", "Ctrl+Shift+G", unstackChosen)}
           {item("Auto-stack…", "", () => setDialog("stack"))}

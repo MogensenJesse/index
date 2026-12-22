@@ -135,11 +135,10 @@
   --dur: 0.18s;
   --dur-slow: 0.3s;
 
-  /* Layers over the panels: the loupe, menus, the toast, tooltips. */
+  /* Layers over the panels: the loupe, menus, the toast. Tooltips are popovers, over everything. */
   --z-loupe: 100;
   --z-menu: 200;
   --z-toast: 300;
-  --z-tip: 400;
 }
 
 /* Neutral: mid grey, to judge photos against as in Camera Raw's and Lightroom's grey. */
