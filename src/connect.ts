@@ -36,6 +36,7 @@ export function connect() {
     api.onFolderChanged(() => useApp.getState().refresh()),
     api.onDownload((e) => useApp.getState().onDownload(e)),
     api.onFilesRead((e) => useApp.getState().onFilesRead(e)),
+    api.onSettingsChanged((changes) => useApp.getState().settingsChanged(changes)),
     api.onPreviewsUpdated((path, rendered) => useApp.setState({ files: useApp.getState().files.map((f) => (f.path === path ? { ...f, rendered } : f)) })),
     api.onDrivesChanged(places),
     api.onCardInserted((drive) =>

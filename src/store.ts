@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
-import { api, type Compression, type Part, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
+import { api, type Compression, type Part, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places, type SettingsChange } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
 import { IMPORT_DEFAULTS, type ImportOptions } from "./dialogs/importPlan";
 import { dirname, stemOf } from "./format";
@@ -67,8 +67,9 @@ interface AppState {
   fetchedFor: string | null;
   /** Online-only photos download all at once when a folder opens, or only when selected. */
   downloadMode: "all" | "selected";
-  /** DNGs that got pasted settings, with when (unix seconds): their preview is outdated until Camera Raw saves them. */
-  pasted: Record<string, number>;
+  /** DNGs whose Camera Raw settings Index changed: when (unix seconds), and the settings the preview inside still shows.
+   * It's outdated until Camera Raw saves the photo, or those settings are back. */
+  outdated: Record<string, { at: number; was: string }>;
   /** A short message in the status bar (done, or what went wrong). */
   notice: Notice | null;
   /** Right-click menu position (here: on empty space, so it's about the open folder); the open dialog; Camera Raw
@@ -156,8 +157,8 @@ interface AppState {
   setRenaming: (path: string | null) => void;
   setDialog: (dialog: Dialog | null) => void;
   setClip: (clip: AppState["clip"]) => void;
-  /** These DNGs got pasted settings now: their previews are outdated until Camera Raw saves them. */
-  markPasted: (paths: string[]) => void;
+  /** Index changed these DNGs' settings now (paste, reset, My Style, undo, Claude). */
+  settingsChanged: (changes: SettingsChange[]) => void;
   setLoupe: (loupe: boolean) => void;
   setZoom: (zoom: boolean) => void;
   onDownload: (e: DownloadEvent) => void;
@@ -191,7 +192,7 @@ export function filledIn(files: FileEntry[], read: Map<string, FileEntry>): File
 /** Paste settings ticked (true) or unticked by hand, by name; one that isn't here follows its default. */
 export type PasteChoice = Partial<Record<string, boolean>>;
 
-const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, pasted: s.pasted, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, previewCache: s.previewCache, nextAfterRating: s.nextAfterRating, pasteChoice: s.pasteChoice, pastePresets: s.pastePresets });
+const kept = (s: AppState) => ({ thumbSize: s.thumbSize, theme: s.theme, greyAccent: s.greyAccent, downloadMode: s.downloadMode, outdated: s.outdated, pinned: s.pinned, exportRows: s.exportRows, exportDest: s.exportDest, importOptions: s.importOptions, dngCompression: s.dngCompression, previewCache: s.previewCache, nextAfterRating: s.nextAfterRating, pasteChoice: s.pasteChoice, pastePresets: s.pastePresets });
 type Kept = ReturnType<typeof kept>;
 
 /** localStorage, written only when a remembered setting changed: zustand saves after every change to the store (each
@@ -212,8 +213,10 @@ function savedWhenChanged(): PersistStorage<Kept> | undefined {
 
 /** The saved settings over the defaults: a Get photos choice added since they were saved starts at its default. */
 export function mergeSaved<T extends Kept>(saved: unknown, current: T): T {
-  const s = saved as Partial<Kept>;
-  return { ...current, ...s, importOptions: { ...current.importOptions, ...s.importOptions } };
+  const { pasted = {}, ...s } = saved as Partial<Kept> & { pasted?: Record<string, number> };
+  // Up to v0.5 only when a DNG was pasted onto was kept.
+  const old = Object.fromEntries(Object.entries(pasted).map(([p, at]) => [p, { at, was: "" }]));
+  return { ...current, ...s, outdated: { ...old, ...s.outdated }, importOptions: { ...current.importOptions, ...s.importOptions } };
 }
 
 export const useApp = create<AppState>()(
@@ -270,17 +273,17 @@ export const useApp = create<AppState>()(
           if (get().folder !== path || n < shown) return; // ignore answers for a folder already left, or outdated
           shown = n;
           const files = unchanged(get().files, filledIn(listed, read));
-          // A DNG whose preview Camera Raw rendered after the paste is up to date again; one gone from this folder
+          // A DNG whose preview Camera Raw rendered after the change is up to date again; one gone from this folder
           // (deleted, renamed, moved) is forgotten.
-          const pasted = { ...get().pasted };
+          const outdated = { ...get().outdated };
           const here = new Map(files.map((f) => [f.path, f]));
           const folderKey = path.replace(/\\$/, "").toLowerCase();
-          const done = Object.keys(pasted).filter((p) => {
+          const done = Object.keys(outdated).filter((p) => {
             const f = here.get(p);
-            return f ? !isOutdated(f, pasted) : dirname(p).toLowerCase() === folderKey;
+            return f ? !isOutdated(f, outdated) : dirname(p).toLowerCase() === folderKey;
           });
-          done.forEach((p) => delete pasted[p]);
-          set({ files, folders, loading: false, ...(done.length ? { pasted } : {}) });
+          done.forEach((p) => delete outdated[p]);
+          set({ files, folders, loading: false, ...(done.length ? { outdated } : {}) });
           if (get().fetchedFor !== path) {
             // First listing of this folder: in "all" mode its online-only photos download in grid order (a new
             // folder starts unfiltered). Either way this drops what another folder still had waiting.
@@ -331,7 +334,7 @@ export const useApp = create<AppState>()(
         search: "",
         renaming: null,
         downloadMode: "all",
-        pasted: {},
+        outdated: {},
 
         setStacks: async (stacks) => {
           const { folder, stacks: before } = get();
@@ -516,9 +519,14 @@ export const useApp = create<AppState>()(
         setRenaming: (renaming) => set({ renaming }),
         setDialog: (dialog) => set({ dialog }),
         setClip: (clip) => set({ clip }),
-        markPasted: (paths) => {
-          const now = Math.floor(Date.now() / 1000);
-          set({ pasted: { ...get().pasted, ...Object.fromEntries(paths.map((p) => [p, now])) } });
+        settingsChanged: (changes) => {
+          const at = Math.floor(Date.now() / 1000);
+          const outdated = { ...get().outdated };
+          for (const [path, was, now] of changes) {
+            if (outdated[path]?.was === now) delete outdated[path]; // undone: its preview is right again
+            else outdated[path] = { at, was: outdated[path]?.was ?? was };
+          }
+          set({ outdated });
         },
         setLoupe: (loupe) => set({ loupe, zoom: false }),
         setZoom: (zoom) => set({ zoom }),
@@ -653,8 +661,8 @@ export function useGridItems(): { path: string; name: string }[] {
   return useMemo(() => [...folders, ...visible], [folders, visible]);
 }
 
-/** A DNG pasted onto whose preview Camera Raw hasn't rendered again yet. */
-export const isOutdated = (f: FileEntry, pasted: Record<string, number>) => (f.preview?.date ?? 0) < (pasted[f.path] ?? 0);
+/** A DNG whose settings Index changed and whose own preview Camera Raw hasn't rendered again yet. */
+export const isOutdated = (f: FileEntry, outdated: AppState["outdated"]) => (f.preview?.date ?? 0) < (outdated[f.path]?.at ?? 0);
 
 /** The folder's photos after filters, name order and stacks: what the grid shows and the loupe browses. */
 export const useVisible = () => useArranged().visible;

@@ -45,15 +45,9 @@ export function pasteSettings() {
   if (chosenNow().length) s.setDialog("paste");
 }
 
-/** The DNGs among `targets` that took a change: a failure reads "name: why", so a name that merely starts another
- * one's (a.dng, a.dng.dng) doesn't count as failed. */
-export const pastedOnto = (targets: FileEntry[], failed: string[]) => targets.filter((f) => f.dng && !failed.some((m) => m.startsWith(`${f.name}:`)));
-
-/** After new Camera Raw settings went into `files` (`failed` the ones they didn't): DNGs show their rendered preview,
- * which Camera Raw only redoes when it saves the photo, so those are marked outdated; then it says how it went. */
-function developed(files: FileEntry[], failed: string[], done: string) {
+/** Says how it went after new Camera Raw settings went into photos (`failed` the ones they didn't). */
+function developed(failed: string[], done: string) {
   const s = useApp.getState();
-  s.markPasted(pastedOnto(files, failed).map((f) => f.path));
   s.notify(failed.length ? notChanged(failed) : done, failed.length > 0);
   s.refresh();
 }
@@ -61,7 +55,7 @@ function developed(files: FileEntry[], failed: string[], done: string) {
 /** Pastes the copied settings named in `chosen` onto these photos. */
 export async function pasteOnto(files: FileEntry[], chosen: string[]) {
   const failed = await api.pasteDevelop(files.map((f) => f.path), chosen);
-  developed(files, failed, `Pasted settings onto ${plural(files.length, "photo")}. Previews update once Camera Raw saves them (open, change anything, Done)`);
+  developed(failed, `Pasted settings onto ${plural(files.length, "photo")}. Previews update once Camera Raw saves them (open, change anything, Done)`);
 }
 
 /** Camera Raw's defaults again on the chosen photos, crop too; Ctrl+Z undoes it. */
@@ -70,7 +64,7 @@ export async function resetSettings() {
   if (!files.length) return;
   try {
     const failed = await api.resetDevelop(files.map((f) => f.path));
-    developed(files, failed, `Reset ${plural(files.length, "photo")} to Camera Raw's defaults. Ctrl+Z undoes it`);
+    developed(failed, `Reset ${plural(files.length, "photo")} to Camera Raw's defaults. Ctrl+Z undoes it`);
   } catch (e) {
     fail(e);
   }
@@ -150,12 +144,6 @@ export async function undo(id: number | null = null, sure = false, redo = false)
     if (u.gone.length) said.push(`${u.gone.length === 1 ? `${u.gone[0]} is` : `${u.gone.length} are`} no longer there`);
     if (u.failed.length) said.push(`${u.failed.length} not ${u.redo ? "redone" : "undone"}. ${u.failed[0]}`);
     s.notify(said.join(". "), u.failed.length > 0);
-    if (!u.redo) {
-      // Their previews are as they were before the paste again.
-      const pasted = { ...useApp.getState().pasted };
-      u.restored.forEach((p) => delete pasted[p]);
-      useApp.setState({ pasted });
-    }
     s.refresh();
   } catch (e) {
     fail(e);

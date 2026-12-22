@@ -40,6 +40,8 @@ const HELLO: &str = "index";
 pub struct View {
     folder: Option<String>,
     selected: Vec<String>,
+    /// DNGs whose settings changed since their preview was rendered.
+    outdated: Vec<PathBuf>,
     /// The Export panel's rows as export_photos takes them; empty when one's size can't be read.
     export_rows: Value,
     export_dest: Option<String>,
@@ -47,7 +49,7 @@ pub struct View {
 }
 
 static VIEW: Mutex<View> =
-    Mutex::new(View { folder: None, selected: Vec::new(), export_rows: Value::Null, export_dest: None, dng_compression: None });
+    Mutex::new(View { folder: None, selected: Vec::new(), outdated: Vec::new(), export_rows: Value::Null, export_dest: None, dng_compression: None });
 static PORT: AtomicU16 = AtomicU16::new(0);
 static CLIENTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -539,8 +541,9 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
             let dest = dest.unwrap_or_else(|| one_folder(&paths[..1]).map(|f| f.join("Export").to_string_lossy().into_owned()).unwrap_or_default());
             let busy = crate::Busy::take(&crate::EXPORTING, "An export is already running.")?;
             let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-            let p = crate::run_export(app, busy, &files, &rows, Path::new(&dest));
-            did(app, format!("Exported {} of {} to {}", p.done, plural(p.total, "photo"), p.dest), &p.failed, false)
+            let outdated = VIEW.lock().unwrap().outdated.iter().cloned().collect();
+            let p = crate::run_export(app, busy, &files, &outdated, &rows, Path::new(&dest));
+            did(app, format!("Exported {} of {} to {}", p.done - p.failed.len().min(p.done), plural(p.total, "photo"), p.dest), &p.failed, false)
         }
         "convert_to_dng" => {
             let exe = convert::converter().ok_or(convert::MISSING)?;

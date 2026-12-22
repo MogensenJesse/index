@@ -96,8 +96,8 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   file's hidden sidecars always go along.
 - `export.rs`: the Export panel's job. JPEG (mozjpeg), PNG, WebP or AVIF at a size, in sRGB, Display P3 or the
   photo's own color profile, through libvips (`vips-pipeline`, shared with Image Optimizer), a photo per core at once.
-  Pixels come from the file itself (read by libvips), a DNG's Camera Raw preview, or for a raw file a DNG Converter
-  render in a temp folder (so .xmp edits are in). Every name is picked before writing starts and never overwrites: a
+  Pixels come from the file itself (read by libvips), a DNG's Camera Raw preview, or for a raw file, and a DNG
+  whose settings changed since that preview, a DNG Converter render in a temp folder (so the edits are in). Every name is picked before writing starts and never overwrites: a
   clash gets " (2)".
 - `lib.rs`: the commands (file work on the blocking pool, so a slow share holds up no other command) and setup.
 

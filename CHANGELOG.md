@@ -10,6 +10,7 @@
 ### Changed
 - **Undo** with Ctrl+Z also takes back renames, batch renames, moves and stacks, and Ctrl+Y does them again; after a delete, copy, new folder or conversion it tells you where to look instead of undoing an older rating
 - **Undo** reaches back to when you started Index; History has everything before that, and now shows which folder each change was in
+- **Export** always has a photo's current look: DNGs edited by My Style, a paste, a reset or Claude no longer need opening in Camera Raw first, and an undo counts too
 - **My Style** no longer leaves backup files next to your photos: History already keeps what Apply replaced, and Ctrl+Z puts it back
 - **Loupe** shows the photo's stars and label, and rating, labelling and Delete there change only the photo you see, even with several selected or a stack collapsed
 - **Online-only photos**: rating or labelling a DNG, JPEG or TIFF that's still in the cloud asks you to download it first, instead of downloading it while every other change waits

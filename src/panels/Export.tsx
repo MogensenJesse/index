@@ -83,14 +83,12 @@ export default function Export() {
   const rows = useApp((s) => s.exportRows);
   const dest = useApp((s) => s.exportDest);
   const folder = useApp((s) => s.folder);
-  const pasted = useApp((s) => s.pasted);
   const chosen = useChosen();
   const progress = useExport((s) => s.progress);
   const [error, setError] = useState<string | null>(null);
 
   const to = dest ?? (folder ? `${folder}\\Export` : null);
   const sizes = rows.map((r) => parseSize(r.size));
-  const outdated = chosen.filter((f) => isOutdated(f, pasted)).length;
   const running = progress && !progress.finished;
 
   async function start() {
@@ -98,7 +96,8 @@ export default function Export() {
     setError(null);
     useExport.setState({ progress: null });
     try {
-      await api.exportPhotos(chosen.map((f) => f.path), rows.map((r, i) => ({ ...r, size: sizes[i]! })), to);
+      const outdated = chosen.filter((f) => isOutdated(f, useApp.getState().outdated));
+      await api.exportPhotos(chosen.map((f) => f.path), outdated.map((f) => f.path), rows.map((r, i) => ({ ...r, size: sizes[i]! })), to);
     } catch (e) {
       setError(String(e));
     }
@@ -132,11 +131,6 @@ export default function Export() {
         )}
       </div>
 
-      {outdated > 0 && (
-        <p className="note warn">
-          <Icon glyph={GLYPH.warning} /> {plural(outdated, "preview")} out of date: open {outdated === 1 ? "it" : "them"} in Camera Raw and click Done first, or the export misses the pasted settings.
-        </p>
-      )}
       <button className="btn primary export-go" disabled={!chosen.length || !!running || sizes.some((s) => !s)} onClick={start}>
         {running ? <><Icon glyph={GLYPH.sync} spin /> Exporting · {progress.done} of {progress.total}</>
           : chosen.length ? `Export ${plural(chosen.length, "photo")}` : "Select photos to export"}

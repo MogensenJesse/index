@@ -211,6 +211,8 @@ struct Open {
     undoes: Option<u64>,
     redo: bool,
     photos: Vec<Photo>,
+    /// The DNGs whose Camera Raw settings changed: path, and the settings before and after as `xmp::fingerprint`s.
+    settings: Vec<(String, u64, u64)>,
 }
 
 thread_local! {
@@ -237,7 +239,7 @@ pub fn begin_long(label: impl Into<String>) -> Recording {
 }
 
 fn open(label: String, undoes: Option<u64>, redo: bool, turn: Option<MutexGuard<'static, ()>>) -> Recording {
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { label, undoes, redo, photos: Vec::new() }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { label, undoes, redo, photos: Vec::new(), settings: Vec::new() }));
     Recording(turn)
 }
 
@@ -268,6 +270,7 @@ fn keep(label: String, undoes: Option<u64>, redo: bool, what: Files) {
 impl Drop for Recording {
     fn drop(&mut self) {
         if let Some(op) = OPEN.with(|o| o.borrow_mut().take()) {
+            crate::camera_raw::settings_changed(&op.settings);
             save(op.label, op.undoes, op.redo, false, op.photos);
         }
     }
@@ -281,7 +284,15 @@ pub(crate) fn wrote(path: &Path, before: Option<&str>, after: Option<&str>) {
     OPEN.with(|o| {
         let mut o = o.borrow_mut();
         let Some(op) = o.as_mut() else { return };
+        let dng = fs::ext(path) == "dng";
         let path = path.to_string_lossy();
+        if dng {
+            let settings = |x: Option<&str>| x.and_then(|x| xmp::develop(x).ok()).map_or(0, |s| xmp::fingerprint(&s));
+            let (was, now) = (settings(before), settings(after));
+            if was != now {
+                op.settings.push((path.to_string(), was, now));
+            }
+        }
         // Written twice in one operation: what it held before the first write is what undo puts back.
         match op.photos.iter_mut().find(|p| p.path == path) {
             Some(p) => p.after = Some(print(after)),

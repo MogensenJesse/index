@@ -26,7 +26,7 @@ export default function Content() {
   const lead = useApp((s) => s.lead);
   const { visible, stackOf } = useArranged();
   const expanded = useApp((s) => s.expanded);
-  const pasted = useApp((s) => s.pasted);
+  const outdated = useApp((s) => s.outdated);
   const query = useApp((s) => s.search).trim();
   const renaming = useApp((s) => s.renaming);
   const scroller = useRef<HTMLDivElement>(null);
@@ -251,7 +251,7 @@ export default function Content() {
                       stackSize={stack?.files.length ?? 0}
                       stackPos={stack ? stack.files.indexOf(f) + 1 : 0}
                       stackOpen={!!stack && expanded.has(stack.key)}
-                      outdated={isOutdated(f, pasted) && !f.rendered}
+                      outdated={isOutdated(f, outdated) && !f.rendered}
                       query={query}
                       renaming={f.path === renaming}
                     />

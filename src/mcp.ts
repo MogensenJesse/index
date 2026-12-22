@@ -13,11 +13,11 @@ export function connectClaude() {
     const s = useApp.getState();
     const sizes = s.exportRows.map((r) => parseSize(r.size));
     const exportRows = sizes.every(Boolean) ? s.exportRows.map((r, i) => ({ ...r, size: sizes[i] })) : [];
-    api.mcpView({ folder: s.folder, selected: [...s.selected], exportRows, exportDest: s.exportDest, dngCompression: s.dngCompression }).catch(() => {});
+    api.mcpView({ folder: s.folder, selected: [...s.selected], outdated: Object.keys(s.outdated), exportRows, exportDest: s.exportDest, dngCompression: s.dngCompression }).catch(() => {});
   };
   send();
   const offView = useApp.subscribe((s, p) => {
-    if (s.folder === p.folder && s.selected === p.selected && s.exportRows === p.exportRows && s.exportDest === p.exportDest && s.dngCompression === p.dngCompression) return;
+    if (s.folder === p.folder && s.selected === p.selected && s.outdated === p.outdated && s.exportRows === p.exportRows && s.exportDest === p.exportDest && s.dngCompression === p.dngCompression) return;
     clearTimeout(soon);
     soon = setTimeout(send, 200);
   });

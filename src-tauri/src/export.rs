@@ -1,7 +1,7 @@
 //! Export: photos as JPEG, PNG, WebP or AVIF files at a size, through the libvips pipeline Index shares with Image
 //! Optimizer (the vips-pipeline crate: mozjpeg, libwebp, AV1, colour profiles). A JPEG or other image file is read by
-//! libvips, a DNG gives the preview Camera Raw rendered into it, and a raw file goes through DNG Converter first (into
-//! a temp folder) so its .xmp edits are in. Upright by the EXIF orientation, as exports carry no EXIF. Several photos
+//! libvips, a DNG gives the preview Camera Raw rendered into it, and a raw file, or a DNG whose settings changed since
+//! that preview, goes through DNG Converter first (into a temp folder) so its edits are in. Upright by the EXIF orientation, as exports carry no EXIF. Several photos
 //! at once; never overwrites a file.
 use std::collections::HashSet;
 use std::io;
@@ -86,12 +86,9 @@ fn preview(dng: &Path) -> io::Result<(Vec<u8>, u32)> {
     tiff::preview(dng, u32::MAX).map(|p| (p.jpeg, p.orientation))
 }
 
-/// One photo, once per row, into the files named for it. `temp` holds the DNGs rendered from raw files.
-fn export(f: &Path, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<(), String> {
-    let ext = f.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-    let dng = if ext == "dng" {
-        Some(preview(f))
-    } else if fs::is_raw(f) {
+/// One photo, once per row, into the files named for it. `temp` holds the DNGs `rendered` for this export.
+fn export(f: &Path, rendered: bool, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<(), String> {
+    let dng = if rendered {
         let dng = temp.join(f.file_name().unwrap_or_default()).with_extension("dng");
         if !dng.is_file() {
             return Err("DNG Converter didn't render it".into()); // it exits 0 even when it fails
@@ -99,6 +96,8 @@ fn export(f: &Path, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<(), 
         let read = preview(&dng);
         let _ = std::fs::remove_file(&dng);
         Some(read)
+    } else if fs::ext(f) == "dng" {
+        Some(preview(f))
     } else {
         None
     };
@@ -120,8 +119,9 @@ fn export(f: &Path, rows: &[Row], names: &[PathBuf], temp: &Path) -> Result<(), 
 }
 
 /// Exports the photos into `dest` (made if missing), several at once, reporting after each photo. `exe` is DNG
-/// Converter, for raw files.
-pub fn run(exe: Option<&Path>, files: &[PathBuf], rows: &[Row], dest: &Path, report: impl Fn(&Progress) + Sync) {
+/// Converter, for raw files and the `outdated` DNGs, whose own preview is older than their settings.
+pub fn run(exe: Option<&Path>, files: &[PathBuf], outdated: &HashSet<PathBuf>, rows: &[Row], dest: &Path, report: impl Fn(&Progress) + Sync) {
+    let renders = |f: &PathBuf| fs::is_raw(f) || outdated.contains(f);
     crate::start_vips();
     let p = Mutex::new(Progress { total: files.len(), dest: dest.to_string_lossy().into_owned(), ..Progress::default() });
     report(&p.lock().unwrap());
@@ -141,10 +141,10 @@ pub fn run(exe: Option<&Path>, files: &[PathBuf], rows: &[Row], dest: &Path, rep
                 for _ in 0..workers {
                     s.spawn(|| {
                         while let Some(&(f, names)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
-                            let result = if fs::is_raw(f) && exe.is_none() {
+                            let result = if renders(f) && exe.is_none() {
                                 Err(convert::MISSING.into())
                             } else {
-                                export(f, rows, names, &temp)
+                                export(f, renders(f), rows, names, &temp)
                             };
                             let mut p = p.lock().unwrap();
                             if let Err(e) = result {
@@ -157,9 +157,9 @@ pub fn run(exe: Option<&Path>, files: &[PathBuf], rows: &[Row], dest: &Path, rep
                 }
             });
         };
-        // Raw files go through DNG Converter a batch at a time; everything else in one go, so no thread waits for the
+        // What DNG Converter renders goes through it a batch at a time; everything else in one go, so no thread waits for the
         // slowest photo of a batch.
-        let (raws, others): (Vec<_>, Vec<_>) = files.iter().zip(&names).partition(|(f, _)| fs::is_raw(f));
+        let (raws, others): (Vec<_>, Vec<_>) = files.iter().zip(&names).partition(|(f, _)| renders(f));
         pool(&others);
         // As many as Convert runs at once; two of the same name (from two folders) never in one run: their DNGs would
         // share a name in the temp folder.
@@ -219,7 +219,7 @@ mod tests {
         ];
         let out = dir.join("Export");
         let last = Mutex::new(Progress::default());
-        run(None, &[photos[0].clone(), photos[1].clone(), dir.join("notes.pdf")], &rows, &out, |p| *last.lock().unwrap() = p.clone());
+        run(None, &[photos[0].clone(), photos[1].clone(), dir.join("notes.pdf")], &HashSet::new(), &rows, &out, |p| *last.lock().unwrap() = p.clone());
         let p = last.into_inner().unwrap();
         let size = |n: &str| {
             let img = VipsImage::new_from_file(out.join(n).to_str().unwrap()).unwrap();
@@ -233,6 +233,35 @@ mod tests {
         assert_eq!(sizes, [(200, 150); 4]);
         assert!(webp.starts_with(b"RIFF") && &webp[8..12] == b"WEBP");
         assert!(webp.windows(4).any(|w| w == b"ICCP"), "the P3 profile is embedded");
+    }
+
+    /// A copy of a DNG, 3 stops darker since its preview was rendered, exports dark: DNG Converter renders a DNG's
+    /// settings as they are now, and its own preview is only right without the change.
+    #[test]
+    #[ignore = "needs DNG Converter and the test photos (INDEX_TEST_DNG)"]
+    fn outdated_dngs_export_with_their_settings() {
+        let Some(exe) = convert::converter() else { return eprintln!("skipped: no DNG Converter") };
+        let dngs = std::fs::read_dir(crate::test_photos("INDEX_TEST_DNG")).into_iter().flatten().flatten().map(|e| e.path());
+        let Some(photo) = dngs.into_iter().find(|p| fs::ext(p) == "dng" && fs::is_local(p)) else { return eprintln!("skipped: no DNG on this PC") };
+        let dir = std::env::temp_dir().join(format!("index-export-outdated-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join("photo.dng");
+        std::fs::copy(&photo, &copy).unwrap();
+        let darker = crate::xmp::sliders(&[("Exposure2012".into(), -4.0)]).unwrap();
+        crate::xmp::update(&copy, |x| crate::xmp::set_develop(x, &darker)).unwrap();
+        let rows = [Row { size: Fit::Edge(400), format: Format::Png, suffix: String::new(), quality: 100, profile: Profile::Srgb }];
+        let brightness = |outdated: HashSet<PathBuf>, to: &str| {
+            let failed = Mutex::new(Vec::new());
+            run(Some(&exe), std::slice::from_ref(&copy), &outdated, &rows, &dir.join(to), |p| *failed.lock().unwrap() = p.failed.clone());
+            assert!(failed.lock().unwrap().is_empty(), "{failed:?}");
+            let img = VipsImage::new_from_file(dir.join(to).join("photo.png").to_str().unwrap()).unwrap();
+            vips_pipeline::libvips::ops::avg(&img).unwrap()
+        };
+        let (old, new) = (brightness(HashSet::new(), "old"), brightness([copy.clone()].into(), "new"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        eprintln!("brightness: {old:.0} from its preview, {new:.0} rendered");
+        assert!(new < old * 0.6, "{old} then {new}");
     }
 
     /// Times exporting the first `$INDEX_BENCH_N` (default 20) DNG and JPEG files of `$INDEX_BENCH` (read only) as
@@ -252,7 +281,7 @@ mod tests {
         ];
         let start = std::time::Instant::now();
         let last = Mutex::new(Progress::default());
-        run(None, &files, &rows, &dir, |p| *last.lock().unwrap() = p.clone());
+        run(None, &files, &HashSet::new(), &rows, &dir, |p| *last.lock().unwrap() = p.clone());
         let p = last.into_inner().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         eprintln!("export {} photos: {:.2?} ({} failed)", p.done, start.elapsed(), p.failed.len());

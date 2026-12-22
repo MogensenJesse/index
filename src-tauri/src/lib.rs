@@ -25,6 +25,7 @@ mod watch;
 mod win;
 mod xmp;
 
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -402,23 +403,23 @@ fn run_convert(app: &tauri::AppHandle, _busy: Busy, exe: &Path, files: &[PathBuf
 }
 
 /// Exports photos as JPEG, PNG, WebP or AVIF files into `dest` in the background, once per row, with `export-progress`
-/// events.
+/// events. The `outdated` ones among them are DNGs whose settings changed since their preview was rendered.
 /// Never overwrites a file (see export.rs).
 #[tauri::command]
-async fn export_photos(paths: Vec<String>, rows: Vec<export::Row>, dest: String, app: tauri::AppHandle) -> Result<(), String> {
+async fn export_photos(paths: Vec<String>, outdated: HashSet<PathBuf>, rows: Vec<export::Row>, dest: String, app: tauri::AppHandle) -> Result<(), String> {
     if paths.is_empty() || rows.is_empty() {
         return Err("Nothing to export.".into());
     }
     let busy = Busy::take(&EXPORTING, "An export is already running.")?;
     let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    std::thread::spawn(move || run_export(&app, busy, &files, &rows, Path::new(&dest)));
+    std::thread::spawn(move || run_export(&app, busy, &files, &outdated, &rows, Path::new(&dest)));
     Ok(())
 }
 
 /// Exports with `export-progress` events and returns how it went; waits, as `run_convert` does.
-fn run_export(app: &tauri::AppHandle, _busy: Busy, files: &[PathBuf], rows: &[export::Row], dest: &Path) -> export::Progress {
+fn run_export(app: &tauri::AppHandle, _busy: Busy, files: &[PathBuf], outdated: &HashSet<PathBuf>, rows: &[export::Row], dest: &Path) -> export::Progress {
     let last = Mutex::new(export::Progress::default());
-    export::run(convert::converter().as_deref(), files, rows, dest, |p| {
+    export::run(convert::converter().as_deref(), files, outdated, rows, dest, |p| {
         let _ = app.emit("export-progress", p);
         *last.lock().unwrap() = p.clone();
     });

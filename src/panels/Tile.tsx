@@ -76,7 +76,7 @@ interface TileProps {
   stackSize: number;
   stackPos: number;
   stackOpen: boolean;
-  /** Settings were pasted after the preview was rendered. */
+  /** Its settings changed after the preview was rendered. */
   outdated: boolean;
   /** The search box's text, trimmed. */
   query: string;

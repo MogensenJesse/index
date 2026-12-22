@@ -102,8 +102,9 @@ export const api = {
   /** Starts converting raw files of one folder to DNG; progress arrives through onConvertProgress. */
   convertToDng: (paths: string[], compression: Compression) => invoke<void>("convert_to_dng", { paths, compression }),
   onConvertProgress: (handler: (p: ConvertProgress) => void) => listen<ConvertProgress>("convert-progress", (e) => handler(e.payload)),
-  /** Starts exporting photos into `dest`, once per row; progress arrives through onExportProgress. */
-  exportPhotos: (paths: string[], rows: ExportRowJob[], dest: string) => invoke<void>("export_photos", { paths, rows, dest }),
+  /** Starts exporting photos into `dest`, once per row; progress arrives through onExportProgress. `outdated`: the DNGs
+   * among them whose settings changed since their preview was rendered, which are rendered first. */
+  exportPhotos: (paths: string[], outdated: string[], rows: ExportRowJob[], dest: string) => invoke<void>("export_photos", { paths, outdated, rows, dest }),
   onExportProgress: (handler: (p: ExportProgress) => void) => listen<ExportProgress>("export-progress", (e) => handler(e.payload)),
   /** Windows' folder picker, opened at `start`; null when cancelled. */
   pickFolder: (start?: string) => invoke<string | null>("pick_folder", { start }),
@@ -194,6 +195,8 @@ export const api = {
   onMcpDid: (handler: (e: { text: string; undo: boolean }) => void) => listen<{ text: string; undo: boolean }>("mcp-did", (e) => handler(e.payload)),
   /** Claude asks Index to open a folder with these photos selected. */
   onMcpShow: (handler: (e: { folder: string; paths: string[] }) => void) => listen<{ folder: string; paths: string[] }>("mcp-show", (e) => handler(e.payload)),
+  /** Index changed these DNGs' Camera Raw settings: [path, before, after], the settings as a number. */
+  onSettingsChanged: (handler: (changes: SettingsChange[]) => void) => listen<SettingsChange[]>("settings-changed", (e) => handler(e.payload)),
   /** Camera Raw rendered a photo as its settings are now: [path, when]. */
   onPreviewsUpdated: (handler: (path: string, at: number) => void) => listen<[string, number]>("previews-updated", (e) => handler(...e.payload)),
   /** Fires when the open folder's files change (an edit elsewhere, a conversion, a download). */
@@ -201,6 +204,8 @@ export const api = {
   /** Photos of `folder` read after its listing came back (it had them `pending`). */
   onFilesRead: (handler: (e: FilesRead) => void) => listen<FilesRead>("files-read", (e) => handler(e.payload)),
 };
+
+export type SettingsChange = [path: string, was: string, now: string];
 
 /** The open tabs' folders and the index of the one in front, kept between runs (tabs.json). */
 export interface SavedTabs {
@@ -213,6 +218,7 @@ export interface SavedTabs {
 export interface McpView {
   folder: string | null;
   selected: string[];
+  outdated: string[];
   exportRows: unknown[];
   exportDest: string | null;
   dngCompression: Compression;

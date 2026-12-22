@@ -3,13 +3,29 @@ import type { FileEntry } from "./api";
 import { file as photo } from "./testing";
 import { IMPORT_DEFAULTS } from "./dialogs/importPlan";
 import { NO_FILTERS } from "./arrange";
-import { chosenNow, filledIn, gridNow, mergeSaved, nextPhoto, unchanged, useApp } from "./store";
+import { chosenNow, filledIn, gridNow, isOutdated, mergeSaved, nextPhoto, unchanged, useApp } from "./store";
 
 const items = ["a", "b", "c", "d", "e"].map((p) => ({ path: p }));
 const state = () => {
   const s = useApp.getState();
   return { selected: [...s.selected].sort().join(""), anchor: s.anchor, lead: s.lead };
 };
+
+test("a DNG is outdated once its settings change, until they're back or Camera Raw rendered it", () => {
+  const dng = { ...photo("a.dng"), preview: { date: 1000, full: true } };
+  const { settingsChanged } = useApp.getState();
+  const now = () => isOutdated(dng, useApp.getState().outdated);
+  settingsChanged([[dng.path, "1", "2"]]); // My Style
+  expect(now()).toBe(true);
+  settingsChanged([[dng.path, "2", "3"]]); // then a paste
+  settingsChanged([[dng.path, "3", "2"]]); // undone: still My Style's
+  expect(now()).toBe(true);
+  settingsChanged([[dng.path, "2", "1"]]);
+  expect(now()).toBe(false);
+  settingsChanged([[dng.path, "1", "2"]]);
+  expect(isOutdated({ ...dng, preview: { date: Date.now(), full: true } }, useApp.getState().outdated)).toBe(false);
+  useApp.setState({ outdated: {} });
+});
 
 describe("selection", () => {
   beforeEach(() => useApp.getState().clearSelection());
