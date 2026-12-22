@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.6.0
+
 ### New
 - **Settings** panel, opened with Ctrl+, or from the ⋯ menu: the theme, next photo after rating and the preview cache in one place
 - **Next photo after rating**: turn it on in Settings, and rating or labelling one photo moves on to the next
