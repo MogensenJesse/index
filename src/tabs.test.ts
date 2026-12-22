@@ -44,6 +44,19 @@ describe("tabs", () => {
     expect(s().back).toEqual([]); // its own history
   });
 
+  test("favorites, tabs and history follow a folder that's renamed or moved", async () => {
+    await s().open("C:\\a\\b");
+    await s().newTab("C:\\c");
+    useApp.setState({ pinned: ["C:\\a", "C:\\c"], outdated: { "C:\\a\\b\\x.dng": { at: 1, was: "1" } } });
+    s().pathsMoved([["C:\\a", "C:\\z"]], false);
+    expect([s().pinned, folders(), Object.keys(s().outdated)]).toEqual([["C:\\z", "C:\\c"], ["C:\\z\\b", "C:\\c"], ["C:\\z\\b\\x.dng"]]);
+    await s().switchTab(0);
+    expect([s().folder, s().back.at(-1), s().files.map((f) => f.path)]).toEqual(["C:\\z\\b", "C:\\z", ["C:\\z\\b\\b.nef"]]);
+    s().pathsMoved([["C:\\z\\b", "C:\\b"]], false); // the open one
+    expect(s().folder).toBe("C:\\b");
+    useApp.setState({ pinned: [], outdated: {} });
+  });
+
   test("a dragged tab takes its new place; the one in front stays in front", async () => {
     await s().newTab("C:\\b");
     await s().newTab("C:\\c");

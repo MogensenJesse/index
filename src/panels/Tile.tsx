@@ -40,7 +40,7 @@ function RenameField({ path, name, folder }: { path: string; name: string; folde
       <input className="field" defaultValue={stem} aria-label="New name" autoFocus spellCheck={false}
         onFocus={(e) => e.currentTarget.select()} onBlur={(e) => finish(e.currentTarget.value)}
         onKeyDown={(e) => (stop(e), e.key === "Enter" ? finish(e.currentTarget.value) : e.key === "Escape" && finish(null))}
-        onClick={stop} onDoubleClick={stop} onPointerDown={stop} onContextMenu={stop} />
+        onClick={stop} onDoubleClick={stop} onPointerDown={stop} />
       {ext && <span className="ext">{ext}</span>}
     </span>
   );

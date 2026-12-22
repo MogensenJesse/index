@@ -21,9 +21,9 @@ function PathInput({ folder, done }: { folder: string | null; done: () => void }
   const [value, setValue] = useState(folder ?? "");
   const [error, setError] = useState<string | null>(null);
   async function go() {
-    const path = cleanPath(value);
+    let path = cleanPath(value);
     try {
-      await api.subfolders(path); // fails for a path that isn't a folder
+      path = await api.folderPath(path);
       done();
       useApp.getState().open(path);
     } catch {

@@ -74,6 +74,15 @@ static JOBS: [(&str, &Job, &str); 4] = [
     ("style", &STYLING, "running My Style"),
 ];
 
+static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+/// Tells the page what happened, from code that has no app at hand (in a test: nobody).
+pub(crate) fn tell(event: &str, what: impl serde::Serialize + Clone) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit(event, what);
+    }
+}
+
 /// Work that can take minutes: whether it runs, and whether it was asked to stop, which it does after the photos it's
 /// on; what's done stays.
 struct Job {
@@ -338,7 +347,9 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<listing::
     // Watched from the start: a slow folder's listing can finish after the one opened next.
     *app.state::<AppState>().watched.lock().unwrap() = path.clone();
     let (handle, folder) = (app.clone(), path.clone());
+    let listed = folder.clone();
     let files = blocking(move || {
+        let folder = listed;
         let (meta, watcher, here) = (handle.state::<AppState>().meta, handle.clone(), folder.clone());
         let go_on = move || *watcher.state::<AppState>().watched.lock().unwrap() == here;
         let read = move |mut files: Vec<listing::FileEntry>| {
@@ -350,11 +361,17 @@ async fn list_files(path: String, app: tauri::AppHandle) -> Result<Vec<listing::
         Ok::<_, std::io::Error>(files)
     })
     .await?
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| fs::why_not_open(&folder, &e))?;
     Ok(files)
 }
 
-/// The tabs to start with: last run's whose folders still exist, else Pictures.
+/// A typed folder path as Windows writes it, so it's known as the folder it is; an error when it isn't one.
+#[tauri::command]
+async fn folder_path(path: String) -> Result<String, String> {
+    blocking(move || if Path::new(&path).is_dir() { Ok(win::real_case(&path)) } else { Err("not a folder".into()) }).await?
+}
+
+/// The tabs to start with: last run's whose folders weren't deleted since, else Pictures.
 // Async (off the window's thread): checking folders on a sleeping NAS can take seconds.
 #[tauri::command]
 async fn start_tabs(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<fs::SavedTabs, String> {
@@ -771,6 +788,7 @@ pub fn run() {
             let thumbs = cache.join("thumbs");
             let config = app.path().app_config_dir().unwrap_or_else(|_| std::env::temp_dir().join("index"));
             let local = app.path().app_local_data_dir().unwrap_or_else(|_| cache.clone());
+            let _ = APP.set(app.handle().clone());
             history::init(local.join("history"));
             camera_raw::init(&cache.join("thumbs"), &local, app.handle().clone());
             mcp::serve(app.handle().clone(), &local);
@@ -802,6 +820,7 @@ pub fn run() {
             places,
             subfolders,
             list_files,
+            folder_path,
             convert_to_dng,
             export_photos,
             pick_folder,

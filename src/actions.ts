@@ -144,7 +144,7 @@ export async function undo(id: number | null = null, sure = false, redo = false)
     if (u.gone.length) said.push(`${u.gone.length === 1 ? `${u.gone[0]} is` : `${u.gone.length} are`} no longer there`);
     if (u.failed.length) said.push(`${u.failed.length} not ${u.redo ? "redone" : "undone"}`);
     s.notify(said.join(". "), u.failed.length > 0, undefined, { list: u.failed });
-    s.refresh();
+    u.files ? filesChanged() : s.refresh();
   } catch (e) {
     fail(e);
   }
@@ -187,10 +187,16 @@ export function chosenPaths() {
   return [...folders, ...chosenNow()].map((f) => f.path);
 }
 
-/** Reports what a file job did, then shows the folder as it is now (the watcher would, a moment later). */
+/** Shows the folder and the tree as they are after a file job (the watcher would the folder, a moment later). */
+export function filesChanged() {
+  useApp.setState((s) => ({ fileJobs: s.fileJobs + 1 }));
+  return useApp.getState().refresh();
+}
+
+/** Reports what a file job did, then shows it. */
 function report(job: Promise<string>) {
   const s = useApp.getState();
-  return job.then((text) => s.notify(text), fail).finally(() => s.refresh());
+  return job.then((text) => s.notify(text), fail).finally(filesChanged);
 }
 
 /** Ctrl+C / Ctrl+X: the chosen items onto the Windows clipboard, to paste here or in Explorer. */
@@ -222,7 +228,7 @@ export async function newFolder() {
   if (!s.folder) return;
   try {
     const path = await api.newFolder(s.folder);
-    await s.refresh();
+    await filesChanged();
     s.setLoupe(false); // the new name is typed in the grid
     s.selectPaths([path], path);
     s.setRenaming(path);
@@ -248,7 +254,7 @@ export async function renameTo(path: string, name: string) {
   try {
     const to = await api.renameItem(path, name);
     const chosen = useApp.getState().selected.has(path); // asked before the reload, which gives a gone item's place away
-    await s.refresh();
+    await filesChanged();
     if (chosen) s.selectPaths([to], to);
   } catch (e) {
     fail(e);

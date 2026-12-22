@@ -27,6 +27,17 @@ pub fn reachable(path: &Path) -> bool {
     path.ancestors().last().is_some_and(Path::exists)
 }
 
+/// Why a folder didn't open, in words.
+pub fn why_not_open(folder: &Path, e: &io::Error) -> String {
+    let root = folder.ancestors().last().unwrap_or(folder).display();
+    match e.kind() {
+        _ if !reachable(folder) => format!("Can't reach {root} right now. Is the drive or network connected?"),
+        io::ErrorKind::NotFound => format!("{} isn't there anymore: it was moved, renamed or deleted.", name(folder)),
+        io::ErrorKind::PermissionDenied => format!("Windows doesn't let you open {}.", name(folder)),
+        _ => format!("{} didn't open: {e}", name(folder)),
+    }
+}
+
 /// On a network share: a UNC path, or a drive letter mapped to one.
 pub fn on_network(path: &Path) -> bool {
     use std::path::{Component, Prefix};
@@ -204,13 +215,13 @@ pub fn save_tabs(config: &Path, tabs: &SavedTabs) -> io::Result<()> {
     write_atomic(&config.join("tabs.json"), &serde_json::to_vec(tabs)?)
 }
 
-/// The tabs to start with: last run's whose folders still exist, with the one in front still in front (else the next
-/// one left). With none: `fallback` (the user's Pictures).
+/// The tabs to start with: last run's without those whose folder was deleted since (one on a drive that's off or
+/// unplugged stays), with the one in front still in front (else the next one left). With none: `fallback` (the user's Pictures).
 pub fn start_tabs(config: &Path, fallback: Option<PathBuf>) -> SavedTabs {
     let saved: SavedTabs = fs::read(config.join("tabs.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     // Side by side: a folder on a sleeping NAS takes seconds to answer.
     let there: Vec<bool> = std::thread::scope(|s| {
-        let asked: Vec<_> = saved.folders.iter().map(|f| s.spawn(move || f.is_dir())).collect();
+        let asked: Vec<_> = saved.folders.iter().map(|f| s.spawn(move || !reachable(f) || f.is_dir())).collect();
         asked.into_iter().map(|h| h.join().unwrap_or(false)).collect()
     });
     let folders: Vec<PathBuf> = saved.folders.iter().zip(&there).filter(|(_, t)| **t).map(|(f, _)| f.clone()).collect();
@@ -347,7 +358,13 @@ mod tests {
         let last_gone = start_tabs(&config, pictures.clone());
         fs::remove_dir_all(&a).unwrap();
         let all_gone = start_tabs(&config, pictures.clone());
+        let off = PathBuf::from(r"\\no.such.server.invalid\share\Photos");
+        save_tabs(&config, &SavedTabs { folders: vec![a.clone(), off.clone()], active: 1 }).unwrap();
+        let unreachable = start_tabs(&config, pictures.clone());
         fs::remove_dir_all(&config).unwrap();
+        assert_eq!(unreachable, one(Some(off.clone())), "a share that's off keeps its tab; a deleted folder doesn't");
+        let gone = io::Error::from(io::ErrorKind::NotFound);
+        assert!(why_not_open(&off, &gone).starts_with("Can't reach") && why_not_open(&a, &gone).starts_with("a isn't there"));
         assert_eq!(fresh, one(pictures.clone()));
         assert_eq!(all, SavedTabs { folders: vec![a.clone(), b, c.clone()], active: 1 });
         assert_eq!(front_gone, SavedTabs { folders: vec![a.clone(), c], active: 1 });

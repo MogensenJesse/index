@@ -21,6 +21,11 @@
 - **Online-only photos**: rating or labelling a DNG, JPEG or TIFF that's still in the cloud asks you to download it first, instead of downloading it while every other change waits
 
 ### Fixes
+- **Folder tree** shows folders you made, renamed or moved right away, and lists a branch again each time you open it, so a drive that was asleep no longer stays empty
+- **Favorites, tabs and back** follow a folder you rename or move in Index
+- **Tabs** on a drive or NAS that's off when Index starts stay open instead of disappearing
+- **Folders that don't open** say why in plain words, with Try again and Unpin from Favorites, and a typed path is recognised whatever its capitals
+- **Renaming**: F5 no longer reloads the app and right-click shows the text menu; a file dropped on Index from Explorer no longer replaces the app
 - **Downloads**: with "all" on, photos hidden by a filter and photos that arrive later download too; the button now says what's on ("Downloads: all"), and online-only photos are called that whichever service they're in
 - **Copy Camera Raw settings** in the right-click menu copies from the photo you right-clicked, not the one you clicked last
 - **Tooltips** show in front of dialogs and menus

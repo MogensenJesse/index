@@ -11,7 +11,7 @@ export function connect() {
   const places = () => api.places().then((places) => useApp.setState({ places }), fail);
   places();
   api.prunePreviews(useApp.getState().previewCache).catch(() => {});
-  // The tabs from last time whose folders are still there, else Pictures; saved as they change.
+  // The tabs from last time whose folders weren't deleted, else Pictures; saved as they change.
   let started = false;
   api
     .startTabs()
@@ -37,6 +37,7 @@ export function connect() {
     api.onDownload((e) => useApp.getState().onDownload(e)),
     api.onFilesRead((e) => useApp.getState().onFilesRead(e)),
     api.onSettingsChanged((changes) => useApp.getState().settingsChanged(changes)),
+    api.onPathsMoved((pairs, stems) => useApp.getState().pathsMoved(pairs, stems)),
     api.onPreviewsUpdated((path, rendered) => useApp.setState({ files: useApp.getState().files.map((f) => (f.path === path ? { ...f, rendered } : f)) })),
     api.onClosing(() => useApp.getState().notify("Closing once the photos being worked on are done…", false, undefined, { keep: true })),
     api.onDrivesChanged(places),

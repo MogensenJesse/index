@@ -212,7 +212,8 @@ struct Open {
     redo: bool,
     photos: Vec<Photo>,
     /// The DNGs whose Camera Raw settings changed: path, and the settings before and after as `xmp::fingerprint`s.
-    settings: Vec<(String, u64, u64)>,
+    /// As text: the page, which hears of them, has numbers that don't hold 64 bits.
+    settings: Vec<(String, String, String)>,
 }
 
 thread_local! {
@@ -261,6 +262,15 @@ fn keep(label: String, undoes: Option<u64>, redo: bool, what: Files) {
     if count == 0 {
         return;
     }
+    // Favorites, tabs and what the page knows about these photos follow. A name stem stands for all its files.
+    match &what {
+        Files::Moved(pairs) => crate::tell("paths-moved", (pairs, false)),
+        Files::Renamed { folder, pairs } => {
+            let pairs: Vec<_> = pairs.iter().map(|(old, new)| (folder.join(old), folder.join(new))).collect();
+            crate::tell("paths-moved", (pairs, true));
+        }
+        Files::Stacked { .. } => {}
+    }
     let folder = what.folder().map(|f| f.to_string_lossy().into_owned());
     if let Ok(json) = serde_json::to_vec(&what) {
         add(Entry { label, photos: count, undoes, redo, folder, files: true, ..Entry::default() }, Some(json));
@@ -270,7 +280,9 @@ fn keep(label: String, undoes: Option<u64>, redo: bool, what: Files) {
 impl Drop for Recording {
     fn drop(&mut self) {
         if let Some(op) = OPEN.with(|o| o.borrow_mut().take()) {
-            crate::camera_raw::settings_changed(&op.settings);
+            if !op.settings.is_empty() {
+                crate::tell("settings-changed", op.settings); // the preview inside these DNGs shows the ones from before
+            }
             save(op.label, op.undoes, op.redo, false, op.photos);
         }
     }
@@ -290,7 +302,7 @@ pub(crate) fn wrote(path: &Path, before: Option<&str>, after: Option<&str>) {
             let settings = |x: Option<&str>| x.and_then(|x| xmp::develop(x).ok()).map_or(0, |s| xmp::fingerprint(&s));
             let (was, now) = (settings(before), settings(after));
             if was != now {
-                op.settings.push((path.to_string(), was, now));
+                op.settings.push((path.to_string(), was.to_string(), now.to_string()));
             }
         }
         // Written twice in one operation: what it held before the first write is what undo puts back.

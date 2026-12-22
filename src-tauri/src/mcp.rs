@@ -574,7 +574,7 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
             let paths: Vec<String> = args.get("paths").and_then(|p| serde_json::from_value(p.clone()).ok()).unwrap_or_default();
             let folder = args["folder"].as_str().map(PathBuf::from).or_else(|| paths.first().and_then(|p| Path::new(p).parent().map(Path::to_path_buf)));
             let folder = folder.filter(|f| f.is_dir()).ok_or("Pass a folder, or photos in one.")?;
-            let _ = app.emit("mcp-show", json!({ "folder": folder, "paths": paths }));
+            let _ = app.emit("mcp-show", json!({ "folder": crate::win::real_case(&folder.to_string_lossy()), "paths": paths }));
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();

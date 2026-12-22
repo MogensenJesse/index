@@ -6,7 +6,7 @@ import { createJSONStorage, persist, type PersistStorage } from "zustand/middlew
 import { api, type Compression, type Part, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places, type SettingsChange } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
 import { IMPORT_DEFAULTS, type ImportOptions } from "./dialogs/importPlan";
-import { dirname, stemOf } from "./format";
+import { dirname, movedPath, stemOf } from "./format";
 
 export type Theme = "dark" | "neutral" | "light";
 
@@ -162,6 +162,10 @@ interface AppState {
   setClip: (clip: AppState["clip"]) => void;
   /** Index changed these DNGs' settings now (paste, reset, My Style, undo, Claude). */
   settingsChanged: (changes: SettingsChange[]) => void;
+  /** Files and folders moved or were renamed: favorites, tabs, back and forward and what's outdated go along. */
+  pathsMoved: (pairs: [string, string][], stems: boolean) => void;
+  /** Counts what Index did to files and folders, so the tree lists its open branches again. */
+  fileJobs: number;
   setLoupe: (loupe: boolean) => void;
   setZoom: (zoom: boolean) => void;
   onDownload: (e: DownloadEvent) => void;
@@ -345,6 +349,7 @@ export const useApp = create<AppState>()(
         renaming: null,
         downloadMode: "all",
         outdated: {},
+        fileJobs: 0,
 
         setStacks: async (stacks) => {
           const { folder, stacks: before } = get();
@@ -537,6 +542,23 @@ export const useApp = create<AppState>()(
             else outdated[path] = { at, was: outdated[path]?.was ?? was };
           }
           set({ outdated });
+        },
+        pathsMoved: (pairs, stems) => {
+          const s = get();
+          const at = (path: string) => movedPath(path, pairs, stems);
+          const outdated = Object.fromEntries(Object.entries(s.outdated).map(([p, o]) => [at(p), o]));
+          if (stems) return set({ outdated });
+          const [back, forward] = [s.back.map(at), s.forward.map(at)];
+          const tabs = s.tabs.map((t) => {
+            const folder = t.folder && at(t.folder);
+            if (!t.saved) return { ...t, folder };
+            const saved = { ...t.saved, back: t.saved.back.map(at), forward: t.saved.forward.map(at) };
+            // What it had listed and chosen is at the old place: listed again when the tab comes to the front.
+            if (folder !== t.folder) Object.assign(saved, { files: [], folders: [], selected: new Set(), anchor: null, lead: null });
+            return { ...t, folder, saved };
+          });
+          set({ outdated, back, forward, tabs, pinned: s.pinned.map(at) });
+          if (s.folder && at(s.folder) !== s.folder) load(at(s.folder), { back, forward });
         },
         setLoupe: (loupe) => set({ loupe, zoom: false }),
         setZoom: (zoom) => set({ zoom }),

@@ -50,6 +50,7 @@ input, textarea { user-select: text; }
 
 /* Favorites */
 .favorites { padding: var(--space-6); }
+.empty-state .btn-row { display: flex; justify-content: center; margin-top: var(--space-8); }
 .favorites .pin, .empty-state .pin { margin: var(--space-6) var(--space-2) var(--space-2); }
 
 /* Export: rows of size, format, options; the folder; the button and what happened. */

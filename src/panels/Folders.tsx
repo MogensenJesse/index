@@ -14,26 +14,27 @@ export default function Folders() {
   const roots = useMemo<Folder[]>(() => (drives ?? []).map((d) => ({ name: d.path.slice(0, 2), path: d.path, hasChildren: true })), [drives]);
   const [children, setChildren] = useState<Record<string, Folder[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const requested = useRef(new Set<string>());
   const current = useRef<HTMLDivElement>(null);
   const scrolledTo = useRef<string | null>(null);
   const listed = useApp((s) => s.folders);
   const loading = useApp((s) => s.loading);
+  const error = useApp((s) => s.error);
+  const fileJobs = useApp((s) => s.fileJobs);
 
   // The open folder's subfolders as the grid has them, so one made, renamed or deleted shows here too.
   useEffect(() => {
-    if (folder && !loading) setChildren((c) => ({ ...c, [folder]: listed }));
+    if (folder && !loading && !error) setChildren((c) => ({ ...c, [folder]: listed }));
   }, [listed, loading]);
 
-  const load = (path: string) => {
-    if (requested.current.has(path)) return;
-    requested.current.add(path);
-    api.subfolders(path)
-      .catch(() => [] as Folder[]) // no access, disconnected drive, ...
-      .then((list) => setChildren((c) => ({ ...c, [path]: list })));
-  };
+  // Listed again each time a branch opens, what it had shown meanwhile. One that can't be read (no access, a drive that's
+  // off) keeps what it had, and is asked again the next time.
+  const load = (path: string) => void api.subfolders(path).then((list) => setChildren((c) => ({ ...c, [path]: list })), () => {});
+  // Index moved, renamed, made or deleted something, maybe in a branch that isn't the open folder.
+  useEffect(() => {
+    if (fileJobs) expanded.forEach(load);
+  }, [fileJobs]);
   const toggle = (path: string) => {
-    load(path);
+    if (!expanded.has(path)) load(path);
     setExpanded((e) => {
       const next = new Set(e);
       if (!next.delete(path)) next.add(path);
@@ -44,7 +45,7 @@ export default function Folders() {
   useEffect(() => {
     if (!folder) return;
     const parents = crumbs(folder).slice(0, -1).map((c) => c.path);
-    parents.forEach(load);
+    parents.filter((p) => !children[p]).forEach(load);
     setExpanded((e) => new Set([...e, ...parents]));
   }, [folder]);
 

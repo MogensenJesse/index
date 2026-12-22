@@ -31,6 +31,17 @@ export function when(ms: number) {
 /** "C:\Photos\a.NEF" → "a.NEF". */
 export const basename = (path: string) => path.slice(path.lastIndexOf("\\") + 1);
 
+/** Where `path` is after `pairs` ([from, to]) moved: itself, or along with a folder it's in. `stems`: the pairs are
+ * without extension and stand for every file of that name. */
+export function movedPath(path: string, pairs: [string, string][], stems = false) {
+  const lower = path.toLowerCase();
+  for (const [from, to] of pairs) {
+    const rest = path.slice(from.length);
+    if (lower.startsWith(from.toLowerCase()) && (stems ? /^\.[^.\\]*$/ : /^(\\|$)/).test(rest)) return to + rest;
+  }
+  return path;
+}
+
 /** "C:\Photos\a.NEF" → "C:\Photos". */
 export const dirname = (path: string) => path.slice(0, path.lastIndexOf("\\"));
 

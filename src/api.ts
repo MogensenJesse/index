@@ -91,6 +91,8 @@ export const api = {
   /** The drives with their kind, and the user's known folders (home, Desktop, Documents, ...). */
   places: () => invoke<Places>("places"),
   subfolders: (path: string) => invoke<Folder[]>("subfolders", { path }),
+  /** A typed folder path as Windows writes it; fails for a path that isn't a folder. */
+  folderPath: (path: string) => invoke<string>("folder_path", { path }),
   listFiles: (path: string) => invoke<FileEntry[]>("list_files", { path }),
   /** The tabs from last time whose folders are still there (else Pictures), and the one in front. */
   startTabs: () => invoke<SavedTabs>("start_tabs"),
@@ -201,6 +203,9 @@ export const api = {
   onMcpShow: (handler: (e: { folder: string; paths: string[] }) => void) => listen<{ folder: string; paths: string[] }>("mcp-show", (e) => handler(e.payload)),
   /** Index changed these DNGs' Camera Raw settings: [path, before, after], the settings as a number. */
   onSettingsChanged: (handler: (changes: SettingsChange[]) => void) => listen<SettingsChange[]>("settings-changed", (e) => handler(e.payload)),
+  /** Files and folders went elsewhere or got another name (undo too): [from, to] each; `stems`: names without
+   * extension, for every file of that name. */
+  onPathsMoved: (handler: (pairs: [string, string][], stems: boolean) => void) => listen<[[string, string][], boolean]>("paths-moved", (e) => handler(...e.payload)),
   /** Camera Raw rendered a photo as its settings are now: [path, when]. */
   onPreviewsUpdated: (handler: (path: string, at: number) => void) => listen<[string, number]>("previews-updated", (e) => handler(...e.payload)),
   /** Fires when the open folder's files change (an edit elsewhere, a conversion, a download). */

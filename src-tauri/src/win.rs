@@ -1,11 +1,12 @@
 //! Windows shell calls: open files in their app, show one in Explorer, hide a file, read the clipboard.
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, GetFileVersionInfoSizeW, GetFileVersionInfoW, SetFileAttributesW, VS_FIXEDFILEINFO,
-    VerQueryValueW,
+    FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FindClose, FindFirstFileW, GetFileVersionInfoSizeW, GetFileVersionInfoW,
+    SetFileAttributesW, VS_FIXEDFILEINFO, VerQueryValueW, WIN32_FIND_DATAW,
 };
 use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
 
@@ -14,6 +15,38 @@ use crate::fs;
 /// A NUL-terminated UTF-16 string, as Win32 calls take them.
 pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
+}
+
+/// An existing path with each name in its own letter case, whatever it was typed in. A network share's own name stays as
+/// typed. (Not `canonicalize`, which turns a mapped drive into its share.)
+pub fn real_case(path: &str) -> String {
+    let mut real = PathBuf::new();
+    for part in Path::new(path).components() {
+        let name = match part {
+            Component::Normal(name) => name,
+            Component::Prefix(p) if matches!(p.kind(), std::path::Prefix::Disk(_)) => {
+                real.push(part.as_os_str().to_ascii_uppercase());
+                continue;
+            }
+            _ => {
+                real.push(part);
+                continue;
+            }
+        };
+        // SAFETY: a zeroed WIN32_FIND_DATAW is valid, and the wide path is NUL-terminated and outlives the call.
+        let mut found: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+        // SAFETY: as above.
+        let handle = unsafe { FindFirstFileW(wide(real.join(name)).as_ptr(), &mut found) };
+        if handle == INVALID_HANDLE_VALUE {
+            real.push(name);
+            continue;
+        }
+        // SAFETY: the handle is valid, checked above.
+        unsafe { FindClose(handle) };
+        let len = found.cFileName.iter().position(|&c| c == 0).unwrap_or(found.cFileName.len());
+        real.push(String::from_utf16_lossy(&found.cFileName[..len]));
+    }
+    real.to_string_lossy().into_owned()
 }
 
 /// A program's or DLL's version as its Properties show it ("19.0.1.21").
@@ -131,6 +164,20 @@ pub fn clipboard_text() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each name as it's written on disk; a name that isn't there, and a share's, as typed.
+    #[test]
+    fn typed_paths_get_their_own_letter_case() {
+        let dir = std::env::temp_dir().join(format!("Index-Case-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Été 2026")).unwrap();
+        let real = real_case(&dir.to_string_lossy());
+        let typed = real_case(&dir.join("Été 2026").to_string_lossy().to_lowercase());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(typed, format!(r"{real}\Été 2026"));
+        assert!(real.ends_with(&*fs::name(&dir)));
+        assert_eq!(real_case(r"c:\"), r"C:\");
+        assert_eq!(real_case(r"\\nas.invalid\Home"), r"\\nas.invalid\Home\");
+    }
 
     #[test]
     fn programs_and_scripts_are_not_opened() {

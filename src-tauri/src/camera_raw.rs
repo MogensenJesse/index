@@ -169,15 +169,6 @@ pub fn stamp(files: &mut [crate::listing::FileEntry]) {
     }
 }
 
-/// Tells the page which DNGs' settings Index changed (path, before, after): the preview inside one still shows those
-/// from before.
-pub fn settings_changed(dngs: &[(String, u64, u64)]) {
-    if let Some(s) = SETUP.get().filter(|_| !dngs.is_empty()) {
-        // As text: the page's numbers don't hold 64 bits.
-        let _ = s.app.emit("settings-changed", dngs.iter().map(|(p, was, now)| (p, was.to_string(), now.to_string())).collect::<Vec<_>>());
-    }
-}
-
 /// Renders these photos as their settings are now, after Index changed them: raw files and DNGs on this PC.
 pub fn queue(photos: impl IntoIterator<Item = PathBuf>) {
     if !*AVAILABLE {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { basename, cleanPath, clock, crumbs, formatBytes, plural, stemOf, typeOf, withoutExt } from "./format";
+import { basename, cleanPath, movedPath, clock, crumbs, formatBytes, plural, stemOf, typeOf, withoutExt } from "./format";
 
 describe("format", () => {
   test("plural says 1 photo, not 1 photos", () => {
@@ -37,6 +37,16 @@ describe("format", () => {
       { name: "Users", path: "C:\\Users" },
       { name: "me", path: "C:\\Users\\me" },
     ]);
+  });
+
+  test("a path follows its folder, or its own new name, and no other", () => {
+    const folder: [string, string][] = [["C:\\Photos\\a", "D:\\b"]];
+    expect(["C:\\photos\\A", "C:\\Photos\\a\\x.dng", "C:\\Photos\\a.b\\x.dng", "C:\\Photos"].map((p) => movedPath(p, folder)))
+      .toEqual(["D:\\b", "D:\\b\\x.dng", "C:\\Photos\\a.b\\x.dng", "C:\\Photos"]);
+    // Names swapped at once: each moves once.
+    const stems: [string, string][] = [["C:\\x\\a", "C:\\x\\b"], ["C:\\x\\b", "C:\\x\\a"]];
+    expect(["C:\\x\\a.DNG", "C:\\x\\b.dng", "C:\\x\\a\\1.dng", "C:\\x\\ab.dng"].map((p) => movedPath(p, stems, true)))
+      .toEqual(["C:\\x\\b.DNG", "C:\\x\\a.dng", "C:\\x\\a\\1.dng", "C:\\x\\ab.dng"]);
   });
 
   test("pasted paths are cleaned up", () => {

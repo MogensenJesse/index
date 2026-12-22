@@ -83,6 +83,20 @@ function onKey(e: KeyboardEvent) {
   e.preventDefault();
 }
 
+/** The webview's own keys (reload, print, find, caret browsing, downloads, page source) do nothing wherever the focus
+ * is: a name being edited keeps its keys to itself, so this comes before anything else hears them. */
+function noBrowserKeys(e: KeyboardEvent) {
+  const own = e.ctrlKey && !e.altKey ? "rpfgju".includes(e.key.toLowerCase()) : ["F3", "F5", "F7"].includes(e.key);
+  if (own) e.preventDefault();
+}
+
+/** A file dragged in from Explorer would replace the app with itself: not taken, and shown so. */
+function noFileDrop(e: DragEvent) {
+  if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "none";
+}
+
 /** The mouse's back (3) and forward (4) buttons, like Alt+Left/Right; a middle-click on a folder (data-folder: the
  * tree, Favorites, a tile, a crumb) opens it in a new tab. */
 function onMouse(e: MouseEvent) {
@@ -132,11 +146,17 @@ function onContextMenu(e: MouseEvent) {
 
 /** Listens for the shortcuts; returns the function that stops. */
 export function installShortcuts() {
+  window.addEventListener("keydown", noBrowserKeys, true);
+  window.addEventListener("dragover", noFileDrop);
+  window.addEventListener("drop", noFileDrop);
   window.addEventListener("keydown", onKey);
   window.addEventListener("mouseup", onMouse);
   window.addEventListener("mousedown", noAutoscroll);
   window.addEventListener("contextmenu", onContextMenu);
   return () => {
+    window.removeEventListener("keydown", noBrowserKeys, true);
+    window.removeEventListener("dragover", noFileDrop);
+    window.removeEventListener("drop", noFileDrop);
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("mouseup", onMouse);
     window.removeEventListener("mousedown", noAutoscroll);

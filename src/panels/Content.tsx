@@ -19,6 +19,7 @@ export default function Content() {
   const folder = useApp((s) => s.folder);
   const loading = useApp((s) => s.loading);
   const error = useApp((s) => s.error);
+  const pinned = useApp((s) => !!s.folder && s.pinned.includes(s.folder));
   const total = useApp((s) => s.files.length);
   const folders = useApp((s) => s.folders);
   const thumbSize = useApp((s) => s.thumbSize);
@@ -117,6 +118,7 @@ export default function Content() {
   }
 
   function onContextMenu(e: React.MouseEvent) {
+    if (e.target instanceof HTMLInputElement) return; // a name being edited: keys.ts shows a text field's menu
     e.preventDefault();
     const s = useApp.getState();
     const i = indexAt(e);
@@ -221,6 +223,13 @@ export default function Content() {
         {message ? (
           <div className="empty-state">
             {message}
+            {error && (
+              // Enter and Space press these, rather than open what's selected
+              <div className="btn-row" onKeyDown={(e) => e.stopPropagation()}>
+                <button className="btn sm" onClick={() => useApp.getState().refresh()}>Try again</button>
+                {pinned && <button className="btn sm" onClick={() => useApp.getState().togglePin(folder!)}>Unpin from Favorites</button>}
+              </div>
+            )}
             {filtered && (
               // Enter and Space press it, rather than open what's selected
               <button className="btn sm" onKeyDown={(e) => e.stopPropagation()} onClick={() => useApp.getState().clearFilters()}>Clear filters</button>
