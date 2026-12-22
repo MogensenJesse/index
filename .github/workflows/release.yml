@@ -51,6 +51,13 @@ jobs:
           [ -n "$body" ] || { echo "CHANGELOG.md has no section starting with '## $GITHUB_REF_NAME'"; exit 1; }
           { echo 'body<<CHANGELOG_EOF'; echo "$body"; echo 'CHANGELOG_EOF'; } >> "$GITHUB_OUTPUT"
 
+      # GitHub's Windows Server leaves out the media DLLs every desktop Windows has; the Rust tests don't start without
+      - name: Install Media Foundation
+        shell: pwsh
+        run: |
+          Install-WindowsFeature Server-Media-Foundation
+          Get-Item C:\Windows\System32\mfplat.dll, C:\Windows\System32\mfreadwrite.dll
+
       # libvips for Windows, where vips-pipeline's build.rs looks for it (image-optimizer/vendor/libvips-native)
       - name: Cache libvips
         id: vips
@@ -91,8 +98,9 @@ jobs:
       - run: pnpm test
 
       # The Rust tests, in release like the build below so they share its compiled crates; the ones that need this
-      # PC's test photos are #[ignore]d
-      - run: cargo test --release --manifest-path src-tauri/Cargo.toml --lib
+      # PC's test photos are #[ignore]d. A release build doesn't put the libvips DLLs next to the tests, as a debug one
+      # does, so they're found on the PATH
+      - run: PATH="$(cygpath "$GITHUB_WORKSPACE")/image-optimizer/vendor/libvips-native/bin:$PATH" cargo test --release --manifest-path src-tauri/Cargo.toml --lib
 
       # The updater's files (the installer's signature and latest.json) are made for releases only, so a local build
       # needs no signing key
