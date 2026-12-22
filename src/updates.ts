@@ -4,6 +4,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
+import { api } from "./api";
 import { useApp } from "./store";
 
 const RELEASES_API = "https://api.github.com/repos/MogensenJesse/index/releases?per_page=30";
@@ -82,6 +83,9 @@ export async function checkForUpdate(quiet: boolean) {
 export async function installUpdate() {
   const { update } = useUpdates.getState();
   if (!update) return;
+  // The installer closes Index without asking.
+  const running = await api.runningJobs().catch(() => []);
+  if (running.length) return useUpdates.setState({ error: `Index is still ${running.join(" and ")}. Install when that's done.` });
   useUpdates.setState({ progress: 0, error: "" });
   let [total, done] = [0, 0];
   try {

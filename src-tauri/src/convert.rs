@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -86,12 +87,15 @@ fn shrunk(exe: &Path, temp: &Path, dir: &Path, files: &[&PathBuf]) -> io::Result
     done
 }
 
-/// Converts raw files of one folder, reporting after each batch. Never overwrites a file.
-pub fn run(exe: &Path, files: &[PathBuf], compression: Compression, report: impl Fn(&Progress)) {
+/// Converts raw files of one folder, reporting after each batch, until `stop` is set. Never overwrites a file.
+pub fn run(exe: &Path, files: &[PathBuf], compression: Compression, stop: &AtomicBool, report: impl Fn(&Progress)) {
     let mut p = Progress { total: files.len(), ..Progress::default() };
     report(&p);
     let temp = std::env::temp_dir().join(format!("index-dng-{}", crate::fs::unique())); // its own, emptied per batch
     for batch in files.chunks(BATCH) {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
         // DNG Converter would write a renamed copy next to an existing DNG; leave those files alone.
         let (todo, taken): (Vec<&PathBuf>, Vec<&PathBuf>) = batch.iter().partition(|f| !f.with_extension("dng").exists());
         p.failed.extend(taken.iter().map(|f| format!("{}: a DNG with this name already exists", name(f))));
@@ -186,7 +190,7 @@ mod tests {
         fs::write(copies[1].with_extension("dng"), b"not a dng").unwrap();
         fs::write(copies[0].with_extension("acr"), b"ACR\0 AI data").unwrap(); // the first has AI edits
         let last = std::sync::Mutex::new(Progress::default());
-        run(&exe, &copies, Compression::Rounded, |p| *last.lock().unwrap() = p.clone());
+        run(&exe, &copies, Compression::Rounded, &AtomicBool::new(false), |p| *last.lock().unwrap() = p.clone());
         let p = last.into_inner().unwrap();
         let first = &copies[0];
         let i = tiff::info(&first.with_extension("dng"), true).unwrap();
@@ -219,7 +223,7 @@ mod tests {
             }
             let t = std::time::Instant::now();
             let last = std::sync::Mutex::new(Progress::default());
-            run(&exe, &copies, c, |p| *last.lock().unwrap() = p.clone());
+            run(&exe, &copies, c, &AtomicBool::new(false), |p| *last.lock().unwrap() = p.clone());
             let dngs: u64 = copies.iter().map(|f| fs::metadata(f.with_extension("dng")).map_or(0, |m| m.len())).sum();
             let previews = copies.iter().all(|f| tiff::info(&f.with_extension("dng"), true).is_ok_and(|i| !i.previews.is_empty()));
             println!("{c:?}: {:.0}% of the raw files in {:?}; previews {previews}; failed {:?}", 100.0 * dngs as f64 / raw as f64, t.elapsed(), last.into_inner().unwrap().failed);

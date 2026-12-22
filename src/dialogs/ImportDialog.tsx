@@ -3,7 +3,7 @@
 // SaveOptions.tsx; folders and names: importPlan.ts; the copying: import.rs.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type FileEntry, type ImportProgress } from "../api";
-import { ProgressBar } from "../components/Progress";
+import { ProgressBar, StopButton } from "../components/Progress";
 import { formatBytes, plural } from "../format";
 import { useEvent } from "../hooks";
 import { fail, useApp } from "../store";
@@ -22,6 +22,7 @@ export function ImportDialog() {
   const [source, setSource] = useState<string | null>(null);
   const [files, setFiles] = useState<FileEntry[] | null>(null); // null while the card is read
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [known, setKnown] = useState<Set<string>>(new Set()); // the ones got before
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const goesTo = useRef<string | null>(null); // the folder that holds the photos, opened afterwards
   const running = !!progress && !progress.finished;
@@ -36,16 +37,18 @@ export function ImportDialog() {
     }, fail);
   }, [open]); // only on opening: a run in progress keeps its progress
 
-  // The source's photos, all ticked.
+  // The source's photos, those not got before ticked.
   useEffect(() => {
     if (!open || !source) return;
     let live = true;
     setFiles(null);
     api.scanCard(source).then(
-      (found) => {
+      ([found, before]) => {
         if (!live) return;
+        const got = new Set(before);
         setFiles(found);
-        setPicked(new Set(found.map((f) => f.path)));
+        setKnown(got);
+        setPicked(new Set(found.filter((f) => !got.has(f.path)).map((f) => f.path)));
       },
       (e) => live && (setFiles([]), fail(e)),
     );
@@ -58,9 +61,17 @@ export function ImportDialog() {
   useEffect(() => {
     if (!progress?.finished) return;
     const s = useApp.getState();
-    const stopped = progress.done < progress.total ? `, stopped with ${progress.total - progress.done} still on the card` : "";
-    if (progress.failed.length) return s.notify(`${plural(progress.failed.length, "problem")} getting photos${stopped}`, true);
-    s.notify(`Got ${plural(progress.done, "file")}${stopped}`);
+    const { copied, failed } = progress;
+    const [converted, raws] = progress.converting ?? [0, 0];
+    const left = progress.total - progress.done;
+    const stopped = left ? `, stopped with ${left} still on the card` : converted < raws ? `, stopped with ${raws - converted} not converted to DNG` : "";
+    if (failed.length) {
+      // What's left ticked is what to try again: the copied ones would come in twice.
+      setKnown((k) => new Set([...k, ...copied]));
+      toggle(copied, false);
+      return s.notify(`Got ${plural(copied.length, "file")}, ${plural(failed.length, "problem")}${stopped}`, true);
+    }
+    s.notify(`Got ${plural(copied.length, "file")}${stopped}`);
     close();
     if (goesTo.current && s.importOptions.openWhenDone) s.open(goesTo.current);
   }, [progress?.finished]);
@@ -79,7 +90,7 @@ export function ImportDialog() {
   async function start() {
     const s = useApp.getState();
     // Running from the click on: a second click can't start it again while the names are read.
-    setProgress({ total: plan.length, done: 0, bytes: 0, totalBytes: 0, converting: null, failed: [], finished: false });
+    setProgress({ total: plan.length, done: 0, bytes: 0, totalBytes: 0, converting: null, failed: [], copied: [], finished: false });
     try {
       // Names already in the folders, so numbers carry on past them instead of clashing.
       const folders = foldersOf(plan);
@@ -122,7 +133,7 @@ export function ImportDialog() {
         <button className="btn" onClick={chooseFolder} disabled={running}>Folder…</button>
       </div>
       <p className="dim">
-        {files === null && source ? "Reading the card…" : files ? `${chosen.length} of ${plural(files.length, "photo")} ticked, ${formatBytes(size)}` : "Put a memory card in, or choose a folder."}
+        {files === null && source ? "Reading the card…" : files ? `${chosen.length} of ${plural(files.length, "photo")} ticked, ${formatBytes(size)}${known.size ? ` · ${known.size} already imported` : ""}` : "Put a memory card in, or choose a folder."}
       </p>
       <div className="import-body">
         <ImportGrid days={days} picked={picked} toggle={toggle} />
@@ -133,7 +144,7 @@ export function ImportDialog() {
       <div className="dialog-actions">
         <span className="grow" />
         {running ? (
-          <button className="btn" onClick={() => api.stopImport().catch(fail)}>Stop</button>
+          <StopButton job="import" className="btn" />
         ) : (
           <>
             <button className="btn" onClick={close}>Close</button>

@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -118,9 +118,9 @@ fn export(f: &Path, rendered: bool, rows: &[Row], names: &[PathBuf], temp: &Path
     Ok(())
 }
 
-/// Exports the photos into `dest` (made if missing), several at once, reporting after each photo. `exe` is DNG
+/// Exports the photos into `dest` (made if missing), several at once, reporting after each photo, until `stop` is set. `exe` is DNG
 /// Converter, for raw files and the `outdated` DNGs, whose own preview is older than their settings.
-pub fn run(exe: Option<&Path>, files: &[PathBuf], outdated: &HashSet<PathBuf>, rows: &[Row], dest: &Path, report: impl Fn(&Progress) + Sync) {
+pub fn run(exe: Option<&Path>, files: &[PathBuf], outdated: &HashSet<PathBuf>, rows: &[Row], dest: &Path, stop: &AtomicBool, report: impl Fn(&Progress) + Sync) {
     let renders = |f: &PathBuf| fs::is_raw(f) || outdated.contains(f);
     crate::start_vips();
     let p = Mutex::new(Progress { total: files.len(), dest: dest.to_string_lossy().into_owned(), ..Progress::default() });
@@ -140,7 +140,7 @@ pub fn run(exe: Option<&Path>, files: &[PathBuf], outdated: &HashSet<PathBuf>, r
             std::thread::scope(|s| {
                 for _ in 0..workers {
                     s.spawn(|| {
-                        while let Some(&(f, names)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        while let Some(&(f, names)) = work.get(next.fetch_add(1, Ordering::Relaxed)).filter(|_| !stop.load(Ordering::SeqCst)) {
                             let result = if renders(f) && exe.is_none() {
                                 Err(convert::MISSING.into())
                             } else {
@@ -171,7 +171,7 @@ pub fn run(exe: Option<&Path>, files: &[PathBuf], outdated: &HashSet<PathBuf>, r
                 _ => batches.push(vec![r]),
             }
         }
-        for batch in &batches {
+        for batch in batches.iter().take_while(|_| !stop.load(Ordering::SeqCst)) {
             if let Some(exe) = exe
                 && std::fs::create_dir_all(&temp).is_ok()
             {
@@ -219,8 +219,12 @@ mod tests {
         ];
         let out = dir.join("Export");
         let last = Mutex::new(Progress::default());
-        run(None, &[photos[0].clone(), photos[1].clone(), dir.join("notes.pdf")], &HashSet::new(), &rows, &out, |p| *last.lock().unwrap() = p.clone());
+        run(None, &[photos[0].clone(), photos[1].clone(), dir.join("notes.pdf")], &HashSet::new(), &rows, &out, &AtomicBool::new(false), |p| *last.lock().unwrap() = p.clone());
         let p = last.into_inner().unwrap();
+        let stopped = Mutex::new(Progress::default());
+        run(None, &photos, &HashSet::new(), &rows, &dir.join("Stopped"), &AtomicBool::new(true), |p| *stopped.lock().unwrap() = p.clone());
+        let stopped = stopped.into_inner().unwrap();
+        assert_eq!((stopped.finished, stopped.done, std::fs::read_dir(dir.join("Stopped")).unwrap().count()), (true, 0, 0));
         let size = |n: &str| {
             let img = VipsImage::new_from_file(out.join(n).to_str().unwrap()).unwrap();
             (img.get_width(), img.get_height())
@@ -253,7 +257,7 @@ mod tests {
         let rows = [Row { size: Fit::Edge(400), format: Format::Png, suffix: String::new(), quality: 100, profile: Profile::Srgb }];
         let brightness = |outdated: HashSet<PathBuf>, to: &str| {
             let failed = Mutex::new(Vec::new());
-            run(Some(&exe), std::slice::from_ref(&copy), &outdated, &rows, &dir.join(to), |p| *failed.lock().unwrap() = p.failed.clone());
+            run(Some(&exe), std::slice::from_ref(&copy), &outdated, &rows, &dir.join(to), &AtomicBool::new(false), |p| *failed.lock().unwrap() = p.failed.clone());
             assert!(failed.lock().unwrap().is_empty(), "{failed:?}");
             let img = VipsImage::new_from_file(dir.join(to).join("photo.png").to_str().unwrap()).unwrap();
             vips_pipeline::libvips::ops::avg(&img).unwrap()
@@ -281,7 +285,7 @@ mod tests {
         ];
         let start = std::time::Instant::now();
         let last = Mutex::new(Progress::default());
-        run(None, &files, &HashSet::new(), &rows, &dir, |p| *last.lock().unwrap() = p.clone());
+        run(None, &files, &HashSet::new(), &rows, &dir, &AtomicBool::new(false), |p| *last.lock().unwrap() = p.clone());
         let p = last.into_inner().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         eprintln!("export {} photos: {:.2?} ({} failed)", p.done, start.elapsed(), p.failed.len());

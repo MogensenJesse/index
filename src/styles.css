@@ -69,7 +69,8 @@ input, textarea { user-select: text; }
 .export-options [role="radiogroup"] { margin-inline: -6px; }
 .export-options .menu-item { padding-inline: var(--space-6); }
 .export-dest { display: flex; align-items: center; gap: var(--space-6); }
-.export-go { margin-top: var(--space-8); }
+.export-go { display: flex; gap: var(--space-8); margin-top: var(--space-8); }
+.export-go > .primary { flex: 1; }
 .export .failed { margin-top: var(--space-4); }
 
 /* Filter */
@@ -89,6 +90,7 @@ input, textarea { user-select: text; }
 .style-stat p { margin: 0; }
 .style-panel section { display: grid; gap: var(--space-8); }
 .style-panel > .progress-group { margin-top: -8px; }
+.style-doing { display: flex; align-items: center; gap: var(--space-8); }
 .style-panel .log { flex: 1 0 96px; margin: 0; padding: var(--space-10); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-0);
   color: var(--text-2); font: var(--text-small) / 1.5 var(--font-mono); white-space: pre-wrap; overflow: auto; user-select: text; }
 

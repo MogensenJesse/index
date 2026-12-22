@@ -7,7 +7,7 @@ import { api, type ExportFormat, type ExportProfile, type ExportProgress } from 
 import { SIZE_PRESETS, parseSize } from "../exportSize";
 import { basename, plural } from "../format";
 import { TickItem, menuBelow } from "../components/Menu";
-import { FailedList } from "../components/Progress";
+import { FailedList, StopButton } from "../components/Progress";
 import { GLYPH, Icon } from "../icons";
 import { fail, isOutdated, useApp, useChosen, type ExportRow } from "../store";
 
@@ -131,16 +131,20 @@ export default function Export() {
         )}
       </div>
 
-      <button className="btn primary export-go" disabled={!chosen.length || !!running || sizes.some((s) => !s)} onClick={start}>
-        {running ? <><Icon glyph={GLYPH.sync} spin /> Exporting · {progress.done} of {progress.total}</>
-          : chosen.length ? `Export ${plural(chosen.length, "photo")}` : "Select photos to export"}
-      </button>
+      <div className="export-go">
+        <button className="btn primary" disabled={!chosen.length || !!running || sizes.some((s) => !s)} onClick={start}>
+          {running ? <><Icon glyph={GLYPH.sync} spin /> Exporting · {progress.done} of {progress.total}</>
+            : chosen.length ? `Export ${plural(chosen.length, "photo")}` : "Select photos to export"}
+        </button>
+        {running && <StopButton job="export" className="btn" />}
+      </div>
       {error && <p className="note warn">{error}</p>}
       {progress?.finished && (
         <div className="note">
-          {progress.total - progress.failed.length > 0 && (
+          {progress.done < progress.total && <span>Stopped with {plural(progress.total - progress.done, "photo")} left.</span>}
+          {progress.done - progress.failed.length > 0 && (
             <span>
-              Exported {progress.total - progress.failed.length} ·{" "}
+              Exported {progress.done - progress.failed.length} ·{" "}
               <button className="btn link" onClick={() => api.reveal(progress.dest, true).catch(fail)}>Show in Explorer</button>
             </span>
           )}

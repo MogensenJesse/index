@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### New
+- **Stop** button for converting to DNG, exporting and My Style: it stops after the photos being worked on, and what's done stays
+- **Get photos** remembers what it copied: put the same card in again, and only the new photos are ticked
 - **Settings** panel, opened with Ctrl+, or from the ⋯ menu, at the right of the window: the theme, the options below and the preview cache in one place
 - **Next photo after rating**: turn it on in Settings, and rating or labelling one photo moves on to the next; with several selected, the selection stays
 - **Preview cache**: choose how much room the previews Index keeps may take, from 2 to 20 GB (5 by default), and see how much they take now; past the limit, the ones you looked at longest ago are deleted, and Empty cache deletes them all
@@ -16,6 +18,8 @@
 - **Online-only photos**: rating or labelling a DNG, JPEG or TIFF that's still in the cloud asks you to download it first, instead of downloading it while every other change waits
 
 ### Fixes
+- **Get photos**: Stop also works while converting to DNG, and when some photos fail, only those stay ticked, so trying again no longer copies the rest twice
+- **Closing Index** while it copies, converts, exports or edits photos asks first, then finishes the photos it's on instead of leaving them half done
 - **Undo** no longer gets stuck on a photo you deleted or renamed since, and Ctrl+Z right after a big rating undoes that one, not the change before it
 - **Delete** says what was really deleted when you cancel halfway, and no longer mentions the Recycle Bin for network drives, which have none
 - **Rating and deleting**: when the photo you rate, delete or stack leaves the grid, the next one is selected, instead of the arrow keys starting over at the top of the folder, or the loupe disappearing

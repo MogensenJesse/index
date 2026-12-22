@@ -7,7 +7,7 @@ import { useEvent } from "../hooks";
 import { GLYPH, Icon } from "../icons";
 import { useApp, useArranged, useChosen } from "../store";
 import { TickItem } from "./Menu";
-import { FailedList } from "./Progress";
+import { FailedList, StopButton } from "./Progress";
 
 const hide = (id: string) => document.getElementById(id)?.hidePopover();
 
@@ -57,9 +57,12 @@ export function ConvertButton() {
   if (!folder) return null;
   if (progress && !progress.finished)
     return (
-      <span className="status" role="status" title="Adobe DNG Converter runs in the background; new DNGs appear as each batch finishes.">
-        <Icon glyph={GLYPH.sync} spin /> Converting to DNG · {progress.done} of {progress.total}
-      </span>
+      <>
+        <span className="status" role="status" title="Adobe DNG Converter runs in the background; new DNGs appear as each batch finishes.">
+          <Icon glyph={GLYPH.sync} spin /> Converting to DNG · {progress.done} of {progress.total}
+        </span>
+        <StopButton job="convert" className="btn ghost" />
+      </>
     );
   const problems = error ? [error] : (progress?.failed ?? []);
   const ai = progress?.finished ? progress.ai : [];
@@ -100,7 +103,7 @@ export function ConvertButton() {
   if (clean)
     return (
       <span className="status" role="status">
-        <Icon glyph={GLYPH.check} /> Converted {progress.total} to DNG
+        <Icon glyph={GLYPH.check} /> Converted {progress.done} to DNG{progress.done < progress.total && `, stopped with ${progress.total - progress.done} left`}
       </span>
     );
   if (!targets.length) return null;

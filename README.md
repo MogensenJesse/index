@@ -77,7 +77,8 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   `rename.rs`: batch rename by name stem, two-phase, sidecars along. `stacks.rs`: stacks per folder in a hidden `.index-stacks.json`,
   so QSync carries them along; `filters.rs`: the folder's filters, the same way (`.index-filters.json`). `photoshop.rs`: hands photos to Photoshop's own Image
   Processor over COM, the way Bridge does (`gFilesFromBridge`). `import.rs`: Get photos from a memory card: finds its photos
-  (under DCIM), copies each where `src/dialogs/importPlan.ts` planned (never over a file), then DNG. `download.rs`:
+  (under DCIM), copies each where `src/dialogs/importPlan.ts` planned (never over a file), then DNG; what it copied is kept in
+  `imported.txt` in the settings folder, so a card that goes in again starts with only its new photos ticked. `download.rs`:
   online-only photos download three at a time in grid order. `watch.rs`: a poller that reloads the open folder when
   its files change (every second, every few for a folder that takes long to list, like a big one on a network share)
   and notices drives and memory cards coming and going.
@@ -99,7 +100,9 @@ The Rust side (`src-tauri/src/`) reads and writes the photos; the React side (`s
   Pixels come from the file itself (read by libvips), a DNG's Camera Raw preview, or for a raw file, and a DNG
   whose settings changed since that preview, a DNG Converter render in a temp folder (so the edits are in). Every name is picked before writing starts and never overwrites: a
   clash gets " (2)".
-- `lib.rs`: the commands (file work on the blocking pool, so a slow share holds up no other command) and setup.
+- `lib.rs`: the commands (file work on the blocking pool, so a slow share holds up no other command), the long jobs
+  (convert, export, My Style, import: one of each at a time, each with Stop; closing the window during one asks
+  first) and setup.
 
 In `src/`:
 

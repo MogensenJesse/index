@@ -119,11 +119,16 @@ fn learn(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
     let mut mem = load(&dirs.memory)?;
     let found: Vec<PathBuf> = paths.iter().flat_map(|p| photos(Path::new(p), true, report)).collect();
     let learned = learn_into(&mut mem, found, dirs, &mut None, progress, "Learning", report)?;
-    report.push(format!("Learned {learned} edited photo(s) ({} in memory).", mem.photos.values().filter(|l| l.usable()).count()));
+    report.push(format!("Learned {learned} edited photo(s){} ({} in memory).", stopped(), mem.photos.values().filter(|l| l.usable()).count()));
     if let Some(line) = typical_miss(&mem) {
         report.push(line);
     }
     Ok(())
+}
+
+/// For a summary: what's done before Stop stays.
+fn stopped() -> &'static str {
+    if crate::STYLING.stopped() { ", then stopped" } else { "" }
 }
 
 /// Learns the edited photos among `found` into `mem` (and saves it); returns how many are your style (`usable`).
@@ -167,6 +172,9 @@ fn learn_into(
     let model = loaded_model(loaded, dirs, progress)?;
     let mut learned = 0;
     for (n, chunk) in todo.chunks(BATCH).enumerate() {
+        if crate::STYLING.stopped() {
+            break;
+        }
         let (done, total) = (n * BATCH, todo.len());
         progress(Progress { text: format!("{doing} · {done} of {total}"), done, total });
         let photos: Vec<PathBuf> = chunk.iter().map(|(p, ..)| p.clone()).collect();
@@ -245,6 +253,9 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
     if !todo.is_empty() {
         let model = loaded_model(&mut loaded, dirs, progress)?;
         for (n, chunk) in todo.chunks(BATCH).enumerate() {
+            if crate::STYLING.stopped() {
+                break;
+            }
             let (read, total) = (n * BATCH, todo.len());
             progress(Progress { text: format!("Applying · {read} of {total}"), done: read, total });
             for (photo, before) in chunk.iter().zip(befores(model, chunk, false, report)) {
@@ -298,7 +309,7 @@ fn apply(paths: &[String], dirs: &Dirs, progress: &dyn Fn(Progress), report: &mu
         mem.applied.extend(applied);
         save(&dirs.memory, &mem)?;
     }
-    report.push(format!("Applied your style to {done} photo(s)."));
+    report.push(format!("Applied your style to {done} photo(s){}.", stopped()));
     if ai > 0 {
         report.push(format!("{ai} of them have AI masks to update: in Camera Raw select them in the filmstrip, right-click, Update AI Settings."));
     }
@@ -309,6 +320,9 @@ fn clean(paths: &[String], report: &mut Vec<String>) -> Result<(), String> {
     let mut cleaned = 0;
     let found: Vec<PathBuf> = paths.iter().flat_map(|p| photos(Path::new(p), false, report)).collect();
     for photo in found {
+        if crate::STYLING.stopped() {
+            break;
+        }
         let Some(xmp) = readable(&photo, report) else { continue };
         if unmark(&xmp).is_ok_and(|x| x == xmp) {
             continue; // none to remove; an unreadable XMP is reported by the update below
@@ -318,7 +332,7 @@ fn clean(paths: &[String], report: &mut Vec<String>) -> Result<(), String> {
             Err(e) => report.push(format!("skip {}: {e}", name(&photo))),
         }
     }
-    report.push(format!("Removed helper keywords from {cleaned} photo(s)."));
+    report.push(format!("Removed helper keywords from {cleaned} photo(s){}.", stopped()));
     Ok(())
 }
 

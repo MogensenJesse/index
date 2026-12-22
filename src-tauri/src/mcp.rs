@@ -559,7 +559,7 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<Vec<Value>, String>
             let busy = crate::Busy::take(&crate::CONVERTING, "A conversion is already running.")?;
             let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
             let p = crate::run_convert(app, busy, &exe, &files, compression);
-            let mut said = format!("Converted {} of {} to DNG; the raw files are in the Originals folder", p.done, plural(p.total, "file"));
+            let mut said = format!("Converted {} of {} to DNG; the raw files are in the Originals folder", p.done - p.failed.len().min(p.done), plural(p.total, "file"));
             if !p.ai.is_empty() {
                 said += &format!(". {} had AI edits Camera Raw must update", plural(p.ai.len(), "photo"));
             }

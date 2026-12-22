@@ -44,8 +44,6 @@ struct AppState {
     meta: &'static listing::MetaCache,
     /// Where grid thumbnails of raw and JPEG files are kept.
     thumbs: PathBuf,
-    /// Asks the import that runs to stop after this file.
-    stop_import: AtomicBool,
     /// Develop settings copied with Ctrl+Alt+C, waiting to be pasted.
     clip: Mutex<Vec<xmp::Prop>>,
     /// The app's settings folder (the open tabs are remembered there).
@@ -64,24 +62,97 @@ pub(crate) fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
 }
 
 /// One at a time each: a DNG conversion (an import that converts counts as one), an export, a My Style run, an import.
-static CONVERTING: AtomicBool = AtomicBool::new(false);
-static EXPORTING: AtomicBool = AtomicBool::new(false);
-static STYLING: AtomicBool = AtomicBool::new(false);
-static IMPORTING: AtomicBool = AtomicBool::new(false);
+static CONVERTING: Job = Job::new();
+static EXPORTING: Job = Job::new();
+static STYLING: Job = Job::new();
+static IMPORTING: Job = Job::new();
+/// By the name the page stops them with, and as the question before closing says it.
+static JOBS: [(&str, &Job, &str); 4] = [
+    ("import", &IMPORTING, "getting photos"),
+    ("convert", &CONVERTING, "converting to DNG"),
+    ("export", &EXPORTING, "exporting"),
+    ("style", &STYLING, "running My Style"),
+];
 
-/// One of those flags, taken; dropping it (after a panic too) lets the next run start.
-struct Busy(&'static AtomicBool);
+/// Work that can take minutes: whether it runs, and whether it was asked to stop, which it does after the photos it's
+/// on; what's done stays.
+struct Job {
+    running: AtomicBool,
+    stop: AtomicBool,
+}
+
+impl Job {
+    const fn new() -> Job {
+        Job { running: AtomicBool::new(false), stop: AtomicBool::new(false) }
+    }
+    fn running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+}
+
+/// A job, taken; dropping it (after a panic too) lets the next run start.
+struct Busy(&'static Job);
 
 impl Busy {
-    fn take(flag: &'static AtomicBool, taken: &str) -> Result<Busy, String> {
-        if flag.swap(true, Ordering::SeqCst) { Err(taken.into()) } else { Ok(Busy(flag)) }
+    fn take(job: &'static Job, taken: &str) -> Result<Busy, String> {
+        if job.running.swap(true, Ordering::SeqCst) {
+            return Err(taken.into());
+        }
+        job.stop.store(false, Ordering::SeqCst);
+        Ok(Busy(job))
     }
 }
 
 impl Drop for Busy {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.0.running.store(false, Ordering::SeqCst);
     }
+}
+
+/// Asks a job (named as in `JOBS`) to stop.
+#[tauri::command]
+fn stop(job: String) {
+    JOBS.iter().filter(|(name, ..)| *name == job).for_each(|(_, j, _)| j.stop.store(true, Ordering::SeqCst));
+}
+
+/// What's running now, in words ("exporting").
+#[tauri::command]
+fn running_jobs() -> Vec<&'static str> {
+    JOBS.iter().filter(|(_, j, _)| j.running()).map(|(.., said)| *said).collect()
+}
+
+/// The window was asked to close: while a job runs it asks first, then closes once the job has stopped, so no photo is
+/// left half copied, or converted with its raw file still beside it.
+fn close_asked(window: &tauri::Window, api: &tauri::CloseRequestApi) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    let running = running_jobs();
+    if running.is_empty() {
+        return;
+    }
+    api.prevent_close();
+    if ASKED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let window = window.clone();
+    let what = format!("Index is still {}. What's done stays; the rest isn't started.", running.join(" and "));
+    let buttons = MessageDialogButtons::OkCancelCustom("Stop and close".into(), "Keep going".into());
+    window.dialog().message(what).title("Close Index?").kind(MessageDialogKind::Warning).buttons(buttons).parent(&window).show(move |yes| {
+        if !yes {
+            return ASKED.store(false, Ordering::SeqCst);
+        }
+        JOBS.iter().for_each(|(_, j, _)| j.stop.store(true, Ordering::SeqCst));
+        let _ = window.emit("closing", ());
+        std::thread::spawn(move || {
+            while !running_jobs().is_empty() {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let _ = window.destroy();
+        });
+    });
 }
 
 /// libvips starts with the first export, preview shrink or My Style run and stays up.
@@ -319,11 +390,17 @@ async fn cards() -> Vec<String> {
     blocking(cards).await.unwrap_or_default()
 }
 
-/// The photos and videos on a card (or in a folder) to import, read like a folder's (see import.rs).
+/// The photos and videos on a card (or in a folder) to import, read like a folder's, and the paths of those imported
+/// before (see import.rs).
 #[tauri::command]
-async fn scan_card(source: String, state: State<'_, AppState>) -> Result<Vec<listing::FileEntry>, String> {
-    let meta = state.meta;
-    blocking(move || import::scan(Path::new(&source), meta)).await
+async fn scan_card(source: String, state: State<'_, AppState>) -> Result<(Vec<listing::FileEntry>, Vec<String>), String> {
+    let (meta, seen) = (state.meta, state.config.join(import::SEEN));
+    blocking(move || {
+        let files = import::scan(Path::new(&source), meta);
+        let known = import::known(&seen, &files);
+        (files, known)
+    })
+    .await
 }
 
 /// The file names already in each folder (none for a folder that doesn't exist yet), so an import picks free names.
@@ -355,21 +432,19 @@ async fn import_files(pairs: Vec<(String, String)>, dng: Option<convert::Compres
         Some(_) => Some(Busy::take(&CONVERTING, "A conversion to DNG is already running. Wait for it, or choose Don't convert.")?),
         None => None,
     };
-    state.stop_import.store(false, Ordering::SeqCst);
+    let seen = state.config.join(import::SEEN);
     std::thread::spawn(move || {
         let _busy = (importing, converting);
-        import::run(&pairs, exe.as_ref().map(|(e, c)| (e.as_path(), *c)), &app.state::<AppState>().stop_import, |p| {
+        import::run(&pairs, exe.as_ref().map(|(e, c)| (e.as_path(), *c)), &seen, &IMPORTING.stop, |p| {
+            if p.finished {
+                let folder = pairs.first().and_then(|(_, to)| to.parent());
+                history::note("Get photos", folder, p.copied.len(), "Index doesn't undo this: delete the copies yourself, the photos are still on the card".into());
+            }
             let _ = app.emit("import-progress", p);
         });
         folder_changed(&app); // the open folder may be one the photos went to
     });
     Ok(())
-}
-
-/// Stops the import after the file being copied.
-#[tauri::command]
-fn stop_import(state: State<'_, AppState>) {
-    state.stop_import.store(true, Ordering::SeqCst);
 }
 
 /// Converts raw files of one folder to DNG in the background, with `convert-progress` events; the originals move to
@@ -390,7 +465,7 @@ async fn convert_to_dng(paths: Vec<String>, compression: convert::Compression, a
 /// Waits till it's done: the command runs it in a thread of its own, Claude's tool waits for it.
 fn run_convert(app: &tauri::AppHandle, _busy: Busy, exe: &Path, files: &[PathBuf], compression: convert::Compression) -> convert::Progress {
     let last = Mutex::new(convert::Progress::default());
-    convert::run(exe, files, compression, |p| {
+    convert::run(exe, files, compression, &CONVERTING.stop, |p| {
         let _ = app.emit("convert-progress", p);
         folder_changed(app); // new DNGs in, originals out
         *last.lock().unwrap() = p.clone();
@@ -419,7 +494,7 @@ async fn export_photos(paths: Vec<String>, outdated: HashSet<PathBuf>, rows: Vec
 /// Exports with `export-progress` events and returns how it went; waits, as `run_convert` does.
 fn run_export(app: &tauri::AppHandle, _busy: Busy, files: &[PathBuf], outdated: &HashSet<PathBuf>, rows: &[export::Row], dest: &Path) -> export::Progress {
     let last = Mutex::new(export::Progress::default());
-    export::run(convert::converter().as_deref(), files, outdated, rows, dest, |p| {
+    export::run(convert::converter().as_deref(), files, outdated, rows, dest, &EXPORTING.stop, |p| {
         let _ = app.emit("export-progress", p);
         *last.lock().unwrap() = p.clone();
     });
@@ -548,7 +623,7 @@ async fn undo(id: Option<u64>, sure: bool, redo: bool, app: tauri::AppHandle) ->
     let hwnd = hwnd(&app);
     blocking(move || {
         // Its changes are one operation only once it's done: until then this would undo the one before.
-        if id.is_none() && STYLING.load(Ordering::SeqCst) {
+        if id.is_none() && STYLING.running() {
             return Err("My Style is still working: undo when it's done.".into());
         }
         let undone = if redo { history::redo(hwnd)? } else { history::undo(id, sure, hwnd)? };
@@ -686,6 +761,11 @@ pub fn run() {
             tauri_plugin_window_state::Builder::default().with_state_flags(flags).build()
         })
         .manage(download::Queue::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                close_asked(window, api);
+            }
+        })
         .setup(|app| {
             let cache = app.path().app_cache_dir().unwrap_or_else(|_| std::env::temp_dir().join("index-cache"));
             let thumbs = cache.join("thumbs");
@@ -698,7 +778,6 @@ pub fn run() {
                 watched: Mutex::default(),
                 meta: Box::leak(Box::new(listing::MetaCache::saved_in(cache.join("meta")))), // read on in the background
                 thumbs,
-                stop_import: AtomicBool::new(false),
                 clip: Mutex::default(),
                 config,
             });
@@ -762,7 +841,8 @@ pub fn run() {
             scan_card,
             names_in,
             import_files,
-            stop_import
+            stop,
+            running_jobs
         ])
         .run(context)
         .expect("error while running tauri application");

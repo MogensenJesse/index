@@ -59,6 +59,11 @@ pub fn download(dir: &Path, progress: impl Fn(f64)) -> Result<PathBuf, String> {
         .spawn()
         .map_err(|e| format!("the image model didn't start downloading ({e})"))?;
     let status = loop {
+        if crate::STYLING.stopped() {
+            let _ = child.kill().and_then(|()| child.wait()); // lets go of the file
+            let _ = std::fs::remove_file(&part);
+            return Err("Stopped: the image model isn't downloaded yet.".into());
+        }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             break status;
         }

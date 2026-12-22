@@ -115,14 +115,18 @@ export const api = {
   /** Memory cards: removable drives with a DCIM folder. */
   cards: () => invoke<string[]>("cards"),
   /** The photos and videos on a card (under its DCIM) or in a folder, read like a folder's. */
-  scanCard: (source: string) => invoke<FileEntry[]>("scan_card", { source }),
+  scanCard: (source: string) => invoke<[files: FileEntry[], known: string[]]>("scan_card", { source }),
   /** The file names in each folder (none for a folder that isn't there yet). */
   namesIn: (folders: string[]) => invoke<string[][]>("names_in", { folders }),
   /** Copies [from, to] pairs, never over a file, then converts the raw files to DNG when `dng`; progress arrives
    * through onImportProgress. */
   importFiles: (pairs: [string, string][], dng: Compression | null) => invoke<void>("import_files", { pairs, dng }),
-  /** Stops the import after the file being copied. */
-  stopImport: () => invoke<void>("stop_import"),
+  /** Stops a long job after the photos it's on; what's done stays. Its progress says when it has. */
+  stop: (job: Job) => invoke<void>("stop", { job }),
+  /** The long jobs running now, in words ("exporting"). */
+  runningJobs: () => invoke<string[]>("running_jobs"),
+  /** The window closes once the jobs it was asked to stop have. */
+  onClosing: (handler: () => void) => listen("closing", handler),
   onImportProgress: (handler: (p: ImportProgress) => void) => listen<ImportProgress>("import-progress", (e) => handler(e.payload)),
   /** A drive came or went. */
   onDrivesChanged: (handler: () => void) => listen("drives-changed", () => handler()),
@@ -204,6 +208,8 @@ export const api = {
   /** Photos of `folder` read after its listing came back (it had them `pending`). */
   onFilesRead: (handler: (e: FilesRead) => void) => listen<FilesRead>("files-read", (e) => handler(e.payload)),
 };
+
+export type Job = "import" | "convert" | "export" | "style";
 
 export type SettingsChange = [path: string, was: string, now: string];
 
@@ -341,6 +347,8 @@ export interface ImportProgress {
   converting: [number, number] | null;
   /** "file name: reason" per file not copied or converted. */
   failed: string[];
+  /** Once finished: the paths on the card that were copied. */
+  copied: string[];
   finished: boolean;
 }
 

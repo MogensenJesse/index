@@ -2,7 +2,7 @@
 // report of the last run.
 import { useEffect, useState } from "react";
 import { updateAiEdits } from "../actions";
-import { ProgressBar } from "../components/Progress";
+import { ProgressBar, StopButton } from "../components/Progress";
 import { plural } from "../format";
 import { useApp, useArranged, useChosen } from "../store";
 import { TIP, loadLearned, style, styleable, useStyle } from "../myStyle";
@@ -44,7 +44,10 @@ export default function Style() {
         <div className="progress-group">
           {/* Without a count (loading the model, starting), the bar keeps moving. */}
           <ProgressBar done={progress.done} total={progress.total} label={progress.text} />
-          <span className="dim">{progress.text}</span>
+          <div className="style-doing">
+            <span className="dim grow">{progress.text}</span>
+            <StopButton job="style" />
+          </div>
         </div>
       )}
 
