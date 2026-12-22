@@ -2,17 +2,34 @@
 // with their components (they need what's on screen); both step with arrange.ts's nextIndex.
 import { copyFiles, copySettings, deleteChosen, newFolder, pasteFiles, pasteSettings, rate, stackChosen, startRename, toggleLabel, undo, unstackChosen } from "./actions";
 import { api } from "./api";
-import { LABELS } from "./arrange";
-import { showPanel } from "./layout";
+import { LABELS, nextIndex } from "./arrange";
+import { gridEl, showPanel } from "./layout";
 import { chosenNow, gridNow, useApp, type MenuEntry } from "./store";
 
-/** Where Ctrl+A selects text: text fields, not checkboxes, sliders or buttons. */
+/** Where typing goes: text fields, not checkboxes, sliders or buttons. */
 const TEXT_FIELD = "textarea, [contenteditable]:not([contenteditable=false]), input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=color], [type=file])";
+
+/** What uses the arrow keys itself. */
+const OWN_ARROWS = "input, textarea, select, dialog, [contenteditable]:not([contenteditable=false]), [role=menu], [popover], [role=tab], .content .grid";
+/** What Space and Enter press. */
+const PRESSED = "button, a, [role=button], [role=checkbox]";
+
+/** Hands a key that moves in the grid, or opens what's chosen there, to it: a click on a tab, a folder or the preview
+ * takes the focus away, but not the keys. */
+function toGrid(e: KeyboardEvent, target: Element | null) {
+  const moves = nextIndex(e.key, 0, 1, 1) !== null;
+  const opens = (e.key === " " || e.key === "Enter") && !target?.closest(PRESSED);
+  if (e.ctrlKey || e.altKey || !(moves || opens) || target?.closest(OWN_ARROWS)) return false;
+  const grid = gridEl();
+  grid?.focus();
+  grid?.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, bubbles: true, cancelable: true }));
+  return !!grid;
+}
 
 function onKey(e: KeyboardEvent) {
   const s = useApp.getState();
   const target = e.target instanceof Element ? e.target : null;
-  const typing = target?.closest("input, textarea, select, dialog");
+  const typing = target?.closest(`${TEXT_FIELD}, select, dialog`);
   // Letters by the letter, not the key's place (on AZERTY the A is where QWERTY has its Q); digits by place, since
   // AZERTY's need Shift.
   const letter = e.key.length === 1 ? e.key.toLowerCase() : "";
@@ -24,6 +41,7 @@ function onKey(e: KeyboardEvent) {
   else if (e.key === "F5" || (e.ctrlKey && e.key === "r")) {
     // swallowed
   } else if (e.ctrlKey && letter === "f") {
+    if (s.loupe) s.setLoupe(false); // the box is behind it
     const box = document.querySelector<HTMLInputElement>(".search input");
     box?.focus();
     box?.select();
@@ -33,7 +51,7 @@ function onKey(e: KeyboardEvent) {
   else if (e.ctrlKey && !e.altKey && letter === "a" && !target?.closest(TEXT_FIELD)) {
     if (!target?.closest("dialog")) {
       s.selectAll(gridNow());
-      document.querySelector<HTMLElement>(".content .grid")?.focus();
+      gridEl()?.focus();
     }
   }
   // Tabs, as in browsers; not under a dialog.
@@ -41,7 +59,9 @@ function onKey(e: KeyboardEvent) {
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "t" && !s.dialog) s.newTab();
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "w" && !s.dialog) s.closeTab(s.tab);
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key === "," && !s.dialog) showPanel("settings");
-  else if (typing) return;
+  else if (!s.menu && toGrid(e, target)) {
+    // the grid did it
+  } else if (typing) return;
   else if (e.ctrlKey && !e.altKey && !e.shiftKey && letter === "z") undo();
   else if (e.ctrlKey && !e.altKey && (letter === "y" || (e.shiftKey && letter === "z"))) undo(null, true, true);
   else if (e.ctrlKey && e.altKey && letter === "c") copySettings();

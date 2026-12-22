@@ -74,8 +74,9 @@ export function ContextMenu() {
       host,
     );
   if (!folder) return null;
+  const loupe = useApp.getState().loupe;
   const photos = at.here ? [] : chosenNow();
-  const subs = at.here ? [] : folders.filter((f) => selected.has(f.path));
+  const subs = at.here || loupe ? [] : folders.filter((f) => selected.has(f.path));
   const paths = at.here ? [folder] : chosenPaths();
   if (!paths.length) return null;
   const item = (label: ReactNode, keys: string, run: () => void, disabled = false) => (
@@ -94,7 +95,14 @@ export function ContextMenu() {
       {at.here && item("Open in new tab", "Ctrl+T", () => newTab())}
       {photos.length > 0 && item("Open in Camera Raw", "Enter", () => openFiles(photos.map((f) => f.path)))}
       {photos.length > 0 && item("Open in Image Processor…", "", () => imageProcessor(photos.map((f) => f.path)))}
-      {photos.length > 0 && item("Export…", "", () => showPanel("export"))}
+      {photos.length > 0 && item("Export…", "", () => {
+        if (loupe) {
+          // The panel exports the selection: the loupe's photo.
+          useApp.getState().selectPaths([photos[0].path], photos[0].path);
+          useApp.getState().setLoupe(false);
+        }
+        showPanel("export");
+      })}
       {raws.length > 0 && item("Convert to DNG", "", () => api.convertToDng(raws, dngCompression).catch(fail))}
       {item(at.here ? "Open in Explorer" : "Show in Explorer", "", () => api.reveal(paths[0], !!at.here).catch(fail))}
       {item(paths.length > 1 ? `Copy ${paths.length} paths` : "Copy path", "", copyPaths)}

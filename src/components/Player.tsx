@@ -4,6 +4,7 @@ import { useState, type CSSProperties } from "react";
 import { previewUrl, type FileEntry } from "../api";
 import { clock } from "../format";
 import { GLYPH, Icon } from "../icons";
+import { gridEl } from "../layout";
 
 export const togglePlay = (v: HTMLVideoElement) => (v.paused ? void v.play() : v.pause());
 
@@ -16,7 +17,7 @@ export function Player({ file, onDoubleClick }: { file: FileEntry; onDoubleClick
   const [muted, setMuted] = useState(false);
   if (failed) return <span className="none">Can't play this here. Enter opens it in its app.</span>;
   return (
-    <div className={playing ? "player playing" : "player"} onFocus={() => document.querySelector<HTMLElement>(".content .grid")?.focus()}>
+    <div className={playing ? "player playing" : "player"} onFocus={() => gridEl()?.focus()}>
       <video
         ref={setVideo}
         src={previewUrl(file, "video")}

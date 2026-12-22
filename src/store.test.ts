@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { FileEntry } from "./api";
 import { file as photo } from "./testing";
 import { IMPORT_DEFAULTS } from "./dialogs/importPlan";
-import { filledIn, gridNow, mergeSaved, nextPhoto, unchanged, useApp } from "./store";
+import { NO_FILTERS } from "./arrange";
+import { chosenNow, filledIn, gridNow, mergeSaved, nextPhoto, unchanged, useApp } from "./store";
 
 const items = ["a", "b", "c", "d", "e"].map((p) => ({ path: p }));
 const state = () => {
@@ -101,6 +102,88 @@ test("rating one photo goes to the next when that's on; not the last, not severa
   expect(nextPhoto(files.slice(0, 2))).toBeUndefined();
   useApp.setState({ nextAfterRating: false });
   expect(nextPhoto([files[0]])).toBeUndefined();
+});
+
+test("the next photo after a collapsed stack is one tile on, and a stack there is chosen whole", () => {
+  const files = ["a", "b", "c", "d"].map((n) => photo(`${n}.nef`));
+  useApp.setState({ files, stacks: [["a", "b"], ["c", "d"]], expanded: new Set(), nextAfterRating: true });
+  nextPhoto(files.slice(0, 2))?.();
+  expect(state()).toMatchObject({ selected: files[2].path + files[3].path, lead: files[2].path });
+  useApp.setState({ stacks: [], nextAfterRating: false });
+});
+
+describe("the current photo leaves the grid", () => {
+  const [a, b, c, d] = ["a", "b", "c", "d"].map((n) => photo(`${n}.nef`));
+  const names = () => {
+    const name = (p: string | null) => p && p.slice(p.lastIndexOf("\\") + 1);
+    const s = useApp.getState();
+    return { lead: name(s.lead), selected: [...s.selected].map(name) };
+  };
+  const rate = (...rated: FileEntry[]) => useApp.setState({ files: useApp.getState().files.map((f) => (rated.some((r) => r.path === f.path) ? { ...f, rating: 3 } : f)) });
+  beforeEach(() => useApp.setState({ files: [a, b, c, d], folders: [], stacks: [], expanded: new Set(), filters: NO_FILTERS, selected: new Set([b.path]), lead: b.path, anchor: b.path, loupe: false }));
+
+  test("rated under a filter: the next one is chosen, after the last the one before", () => {
+    useApp.setState({ filters: { ...NO_FILTERS, rating: ["No rating"] } });
+    rate(b);
+    expect(names()).toEqual({ lead: "c.nef", selected: ["c.nef"] });
+    rate(c);
+    rate(d);
+    expect(names()).toEqual({ lead: "a.nef", selected: ["a.nef"] });
+    rate(a);
+    expect(names()).toEqual({ lead: null, selected: [] });
+  });
+
+  test("several rated at once: the first left after them; some of them left: those stay chosen", () => {
+    useApp.setState({ filters: { ...NO_FILTERS, rating: ["No rating"] }, selected: new Set([a.path, b.path]) });
+    rate(a, b);
+    expect(names().lead).toBe("c.nef");
+    useApp.getState().selectPaths([c.path, d.path], c.path);
+    rate(c);
+    expect(names().lead).toBe("d.nef");
+  });
+
+  test("deleted: the next one; converted: its DNG", () => {
+    useApp.setState({ files: [a, c, d] });
+    expect(names()).toEqual({ lead: "c.nef", selected: ["c.nef"] });
+    useApp.setState({ files: [a, photo("c.dng", { raw: false }), d] });
+    expect(names()).toEqual({ lead: "c.dng", selected: ["c.dng"] });
+  });
+
+  test("the last photo deleted: never a folder instead", () => {
+    useApp.setState({ files: [b], folders: [{ name: "x", path: "C:\\test\\x", hasChildren: false }] });
+    useApp.setState({ files: [] });
+    expect(names()).toEqual({ lead: null, selected: [] });
+  });
+
+  test("stacked: the stack's top photo, the stack chosen whole", () => {
+    useApp.setState({ stacks: [["a", "b"]] });
+    expect(names()).toEqual({ lead: "a.nef", selected: ["b.nef", "a.nef"] });
+  });
+
+  test("a filter ticked moves the keys' place, not the selection", () => {
+    useApp.setState({ files: [a, b, { ...c, rating: 3 }, d] });
+    useApp.setState({ filters: { ...NO_FILTERS, rating: ["★★★"] } });
+    expect(names()).toEqual({ lead: "c.nef", selected: ["b.nef"] });
+  });
+
+  test("Shift+click whose start is gone chooses only the photo clicked", () => {
+    useApp.setState({ anchor: "C:\\test\\gone.nef" });
+    useApp.getState().select([a, b, c, d], 3, "range");
+    expect(names()).toEqual({ lead: "d.nef", selected: ["d.nef"] });
+  });
+
+  test("the loupe's keys act on the photo it shows, not on all that are chosen", () => {
+    useApp.setState({ selected: new Set([a.path, b.path, c.path]) });
+    expect(chosenNow().length).toBe(3);
+    useApp.setState({ loupe: true });
+    expect(chosenNow().map((f) => f.name)).toEqual(["b.nef"]);
+  });
+
+  test("Ctrl+A gives the keys a place when they had none", () => {
+    useApp.getState().clearSelection();
+    useApp.getState().selectAll(gridNow());
+    expect(names().lead).toBe("a.nef");
+  });
 });
 
 describe("saved settings", () => {

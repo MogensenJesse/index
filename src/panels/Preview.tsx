@@ -28,7 +28,11 @@ export default function Preview() {
           sizes={["large", "thumb"]}
           zoom={zoom}
           onZoom={setZoom}
-          onDoubleClick={() => useApp.getState().setLoupe(true)}
+          onDoubleClick={() => {
+            const s = useApp.getState();
+            s.selectPaths(s.selected, one.path); // the current item may be a folder chosen with it
+            s.setLoupe(true);
+          }}
         />
       </div>
     );

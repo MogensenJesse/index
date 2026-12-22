@@ -86,6 +86,9 @@ export function showPanel(id: string) {
   else if (dock) addPanel(dock, PANELS.find((p) => p.id === id)!);
 }
 
+/** The grid in Content, which takes the arrow keys; null when Content is closed. */
+export const gridEl = () => document.querySelector<HTMLElement>(".content .grid");
+
 export function togglePanel(id: string) {
   const panel = dock?.getPanel(id);
   if (panel) panel.api.close();

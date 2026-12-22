@@ -188,10 +188,12 @@ export function folderMenu(path: string): MenuEntry[] {
 
 // --- File tools ---------------------------------------------------------------------------------------------------
 
-/** What the file tools act on: the selected folders, then the chosen photos (a collapsed stack's hidden ones too). */
+/** What the file tools act on: the selected folders, then the chosen photos (a collapsed stack's hidden ones too); in
+ * the loupe its photo. */
 export function chosenPaths() {
   const s = useApp.getState();
-  return [...s.folders.filter((f) => s.selected.has(f.path)).map((f) => f.path), ...chosenNow().map((f) => f.path)];
+  const folders = s.loupe ? [] : s.folders.filter((f) => s.selected.has(f.path));
+  return [...folders, ...chosenNow()].map((f) => f.path);
 }
 
 /** Reports what a file job did, then shows the folder as it is now (the watcher would, a moment later). */
@@ -230,6 +232,7 @@ export async function newFolder() {
   try {
     const path = await api.newFolder(s.folder);
     await s.refresh();
+    s.setLoupe(false); // the new name is typed in the grid
     s.selectPaths([path], path);
     s.setRenaming(path);
   } catch (e) {
@@ -241,8 +244,10 @@ export async function newFolder() {
 export function startRename() {
   const s = useApp.getState();
   const paths = chosenPaths();
-  if (paths.length === 1) s.setRenaming(paths[0]);
-  else if (chosenNow().length) s.setDialog("rename");
+  if (paths.length === 1) {
+    s.setLoupe(false); // the name is edited in the grid
+    s.setRenaming(paths[0]);
+  } else if (chosenNow().length) s.setDialog("rename");
 }
 
 /** Gives the item `name` (a photo's without its extension), then selects it under its new name. */
@@ -251,8 +256,9 @@ export async function renameTo(path: string, name: string) {
   s.setRenaming(null);
   try {
     const to = await api.renameItem(path, name);
+    const chosen = useApp.getState().selected.has(path); // asked before the reload, which gives a gone item's place away
     await s.refresh();
-    if (useApp.getState().selected.has(path)) s.selectPaths([to], to);
+    if (chosen) s.selectPaths([to], to);
   } catch (e) {
     fail(e);
   }

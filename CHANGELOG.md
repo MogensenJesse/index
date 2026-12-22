@@ -9,14 +9,17 @@
 
 ### Changed
 - **My Style** no longer leaves backup files next to your photos: History already keeps what Apply replaced, and Ctrl+Z puts it back
+- **Loupe** shows the photo's stars and label, and rating, labelling and Delete there change only the photo you see, even with several selected or a stack collapsed
 - **Online-only photos**: rating or labelling a DNG, JPEG or TIFF that's still in the cloud asks you to download it first, instead of downloading it while every other change waits
 
 ### Fixes
+- **Rating and deleting**: when the photo you rate, delete or stack leaves the grid, the next one is selected, instead of the arrow keys starting over at the top of the folder, or the loupe disappearing
+- **Keyboard**: the arrow keys move in the grid wherever you clicked last, ratings and Ctrl+Z also work right after you moved a slider or ticked a box, and Shift+click no longer selects from the top when its first photo is gone
 - **Batch rename and Auto-stack** act on the folder they were opened on, even when you press back or forward while they're open
 - **Safer writes**: a sidecar or JPEG whose metadata can't be read in full is no longer written over, and a photo is no longer lost when the power goes out while Index writes into it
 - **Ratings and labels** of videos, PSDs and other files no longer show those of a raw photo with the same name, rating one no longer makes Index read the others again, and a deleted file's rating no longer passes to a new file with its name
 - **My Style** no longer stays "already running" after an error, nor fails on some mixes of shoots; Convert and Export recover the same way
-- **Loupe**: Esc in a zoomed photo goes back to fit, and a second Esc closes the loupe
+- **Loupe**: Esc in a zoomed photo goes back to fit, and a second Esc closes the loupe; Ctrl+Z undoes instead of zooming
 - **Paste settings** shows the masks of the photo you copied from last, not the one before
 - **Stacks**: arrow keys select a collapsed stack's photos, as a click does; renaming keeps photos with accented names in their stack
 - **Grid and panels**: JPEG thumbnails in wide colour spaces (Display P3, Adobe RGB) keep their colours, Metadata, Filter, My Style and Favorites get their scrollbar, and tooltips no longer show old text

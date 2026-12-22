@@ -6,7 +6,7 @@ import { createJSONStorage, persist, type PersistStorage } from "zustand/middlew
 import { api, type Compression, type Part, type DownloadEvent, type ExportFormat, type ExportProfile, type FileEntry, type FilesRead, type Folder, type Places } from "./api";
 import { NO_FILTERS, arrange, awaitsDownload, type Arrangement, type Facet, type Filters } from "./arrange";
 import { IMPORT_DEFAULTS, type ImportOptions } from "./dialogs/importPlan";
-import { dirname } from "./format";
+import { dirname, stemOf } from "./format";
 
 export type Theme = "dark" | "neutral" | "light";
 
@@ -482,15 +482,21 @@ export const useApp = create<AppState>()(
             const removed = next.has(path);
             for (const p of whole(path)) removed ? next.delete(p) : next.add(p);
             set({ selected: next, anchor: path, lead: removed ? ([...next].pop() ?? null) : path });
-          } else if (mode === "range" && s.anchor) {
-            const from = Math.max(0, visible.findIndex((f) => f.path === s.anchor));
+          } else if (mode === "range" && visible.some((f) => f.path === s.anchor)) {
+            const from = visible.findIndex((f) => f.path === s.anchor);
             const [a, b] = from < index ? [from, index] : [index, from];
             set({ selected: new Set(visible.slice(a, b + 1).flatMap((f) => whole(f.path))), lead: path });
           } else {
             set({ selected: new Set(whole(path)), anchor: path, lead: path });
           }
         },
-        selectAll: (visible) => set({ selected: new Set(visible.map((f) => f.path)) }),
+        selectAll: (visible) => {
+          const s = get();
+          const selected = new Set(visible.map((f) => f.path));
+          // The keys, the loupe and Copy settings need a current item: the first one when there was none.
+          const lead = s.lead && selected.has(s.lead) ? s.lead : ((arranged(s).visible[0] ?? s.folders[0])?.path ?? null);
+          set({ selected, lead, anchor: lead });
+        },
         selectPaths: (paths, lead) => set({ selected: new Set(paths), ...(lead === undefined ? {} : { lead, anchor: lead }) }),
         clearSelection: () => set({ selected: new Set(), anchor: null, lead: null }),
         setMenu: (menu) => set({ menu }),
@@ -549,21 +555,24 @@ export const useApp = create<AppState>()(
   ),
 );
 
-/** The selected files in grid order (collapsed stacks' hidden photos included), for shortcuts and menus. */
+/** The selected files in grid order (collapsed stacks' hidden photos included), for shortcuts and menus. In the loupe
+ * only the photo on screen: the others can't be seen changing. */
 export function chosenNow() {
   const s = useApp.getState();
-  return arranged(s).ordered.filter((f) => s.selected.has(f.path));
+  return s.loupe ? s.files.filter((f) => f.path === s.lead) : arranged(s).ordered.filter((f) => s.selected.has(f.path));
 }
 
-/** With "next photo after rating" on and one photo chosen: what selects the photo after it in the grid. Found before
- * the rating, which a filter may hide the photo for. */
+/** With "next photo after rating" on and one tile chosen (a photo, or a collapsed stack): what selects the one after it
+ * in the grid. Found before the rating, which a filter may hide the photo for. */
 export function nextPhoto(files: { path: string }[]): (() => void) | undefined {
   const s = useApp.getState();
-  if (!s.nextAfterRating || files.length !== 1) return;
-  const { visible } = arranged(s);
-  const i = visible.findIndex((f) => f.path === files[0].path);
-  const after = i < 0 ? undefined : visible[i + 1];
-  if (after) return () => useApp.getState().selectPaths([after.path], after.path);
+  if (!s.nextAfterRating || !files.length) return;
+  const { visible, stackOf } = arranged(s);
+  const stack = stackOf.get(files[0].path);
+  const oneStack = stack && !s.expanded.has(stack.key) && files.every((f) => stackOf.get(f.path) === stack);
+  if (files.length > 1 && !oneStack) return;
+  const i = visible.findIndex((f) => files.some((c) => c.path === f.path));
+  if (i >= 0 && visible[i + 1]) return () => useApp.getState().select(visible, i + 1, "single");
 }
 
 /** Every file in grid order, for actions on "all" when nothing is selected. */
@@ -601,6 +610,41 @@ function arranged(s: Arrangement) {
 }
 
 export const useArranged = () => useApp(arranged);
+
+/** Keeps your place when the current item leaves the grid (rated under a filter, deleted, converted, stacked): the
+ * keys would otherwise start over at the top. A raw file's place goes to its new DNG, a stacked photo's to its stack's
+ * top photo, any other to the next one still shown, else the one before. That one is selected too when the files
+ * changed and nothing chosen is left; after a filter only the keys' place moves. */
+function keepPlace(s: AppState, p: AppState) {
+  const { lead } = s;
+  if (!lead || s.folder !== p.folder || s.tab !== p.tab) return;
+  const filesChanged = s.files !== p.files || s.folders !== p.folders;
+  if (!filesChanged && s.filters === p.filters && s.stacks === p.stacks && s.expanded === p.expanded) return;
+  const folder = p.folders.some((f) => f.path === lead);
+  const { visible, stackOf } = arranged(s);
+  const now: { path: string }[] = folder ? s.folders : visible;
+  if (now.some((f) => f.path === lead)) return;
+  const stack = stackOf.get(lead);
+  if (stack) {
+    const top = stack.files[0].path;
+    // A collapsed stack is chosen whole.
+    const selected = s.selected.has(lead) ? new Set([...s.selected, ...stack.files.map((f) => f.path)]) : s.selected;
+    return useApp.setState({ lead: top, anchor: top, selected });
+  }
+  const before: { path: string }[] = folder ? p.folders : arrange(p).visible;
+  const at = before.findIndex((f) => f.path === lead);
+  if (at < 0) return;
+  const raw = s.files.some((f) => f.path === lead) ? undefined : p.files.find((f) => f.path === lead && f.raw);
+  const dng = raw && visible.find((f) => f.dng && stemOf(f.name) === stemOf(raw.name));
+  const left = new Set(now.map((f) => f.path));
+  const chosenLeft = filesChanged && now.some((f) => s.selected.has(f.path));
+  const fits = (f: { path: string }) => left.has(f.path) && (!chosenLeft || s.selected.has(f.path));
+  const next = dng ?? before.slice(at + 1).find(fits) ?? before.slice(0, at).findLast(fits);
+  if (!next) useApp.setState({ lead: null, anchor: null, ...(filesChanged ? { selected: new Set<string>() } : {}) });
+  else if (!filesChanged || chosenLeft) useApp.setState({ lead: next.path, anchor: next.path });
+  else useApp.getState().select([next], 0, "single");
+}
+useApp.subscribe(keepPlace);
 
 /** Everything the grid shows, in order: subfolders, then photos. Selection, search and the keyboard work on it. */
 export function useGridItems(): { path: string; name: string }[] {
